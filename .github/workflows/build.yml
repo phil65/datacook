@@ -163,7 +163,7 @@ jobs:
           "./binaries/${{ matrix.asset_name }}" self restore
 
       - name: Upload binary artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: binary-${{ matrix.asset_name }}
           path: binaries/${{ matrix.asset_name }}
@@ -199,7 +199,7 @@ jobs:
         run: uv build
 
       - name: Download standalone binaries
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: binary-*
           path: release-binaries
