@@ -3,7 +3,7 @@
 import ast
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from datacook.engine import categories
 from datacook.engine.ops import base, series
@@ -132,6 +132,16 @@ class Aggregation(base.Params):
         return self.name or f"{self.column}_{self.func}"
 
 
+def validate_aggregation_names(aggregations: list[Aggregation]) -> list[Aggregation]:
+    seen: set[str] = set()
+    for aggregation in aggregations:
+        name = aggregation.output_name
+        if name in seen:
+            raise ValueError(f"Duplicate aggregation output name: {name!r}")
+        seen.add(name)
+    return aggregations
+
+
 class GroupByAggregate(base.Op):
     id = "groupby_aggregate"
     title = _("Group and aggregate")
@@ -146,6 +156,11 @@ class GroupByAggregate(base.Op):
         aggregations: list[Aggregation] = Field(title=N_("Aggregations"), min_length=1)
         dropna: bool = Field(True, title=N_("Drop missing keys"))
         sort: bool = Field(True, title=N_("Sort groups"))
+
+        @field_validator("aggregations")
+        @classmethod
+        def _unique_aggregation_names(cls, aggregations: list[Aggregation]) -> list[Aggregation]:
+            return validate_aggregation_names(aggregations)
 
     @classmethod
     def _named(cls, params: Params) -> dict[str, tuple[str, str]]:
