@@ -151,8 +151,11 @@ class PlotView(QtWidgets.QWidget):
                     )
                 case CategoryLayer():
                     positions = np.arange(len(layer.labels), dtype=float)
+                    # NaN (an all-null group): no bar; +-inf: to the edge of the y range
+                    low, high = data.y_bounds or (0.0, 1.0)
+                    heights = np.nan_to_num(layer.heights, nan=0.0, posinf=high, neginf=low)
                     item = pg.BarGraphItem(
-                        x=positions, height=layer.heights, width=0.8, brush=color, pen=None
+                        x=positions, height=heights, width=0.8, brush=color, pen=None
                     )
                     bottom.setTicks([list(zip(positions, layer.labels, strict=True))])
                 case DensityLayer():

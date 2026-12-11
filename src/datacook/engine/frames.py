@@ -197,8 +197,9 @@ def plot_values(frame: Frame, column: str) -> tuple[np.ndarray, AxisKind]:
     elif pd.api.types.is_datetime64_any_dtype(dtype):
         if getattr(dtype, "tz", None) is not None:
             series = series.dt.tz_convert(None)
-        stamps = series.to_numpy(dtype="datetime64[ns]")
-        values = stamps.view(np.int64).astype(np.float64) / 1e9
+        stamps = series.to_numpy()  # its own unit: datetime64[ns] overflows outside 1677-2262
+        unit, _count = np.datetime_data(stamps.dtype)
+        values = stamps.view(np.int64).astype(np.float64) / _TIME_UNITS[unit]
         values[np.isnat(stamps)] = np.nan
         return values, "time"
     elif pd.api.types.is_bool_dtype(dtype) or (

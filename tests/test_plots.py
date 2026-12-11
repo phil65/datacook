@@ -221,6 +221,20 @@ def test_plot_values_dates_are_epoch_seconds() -> None:
     np.testing.assert_array_equal(frames.plot_values(frame, "date")[0], [86400.0, np.nan, np.nan])
 
 
+def test_plot_values_dates_outside_the_nanosecond_range() -> None:
+    """Datetimes keep their unit: no overflow through datetime64[ns]."""
+    stamps = pd.to_datetime(["1500-01-01", "2500-01-01", None]).as_unit("us")
+    for unit in ("s", "ms", "us"):
+        frame = pd.DataFrame({"t": stamps.as_unit(unit)})
+        values, kind = frames.plot_values(frame, "t")
+        assert kind == "time"
+        expected = [
+            (dt.datetime(year, 1, 1) - dt.datetime(1970, 1, 1)).total_seconds()
+            for year in (1500, 2500)
+        ]
+        np.testing.assert_array_equal(values, [*expected, np.nan])
+
+
 def test_plot_values_rejects_text() -> None:
     frame = pd.DataFrame({"s": ["a"], "c": pd.Categorical(["x"])})
     for column in ("s", "c"):
@@ -351,10 +365,19 @@ def test_histogram_and_bar() -> None:
     assert list(cats.heights) == sorted(cats.heights, reverse=True)
 
 
+def test_bar_bounds_ignore_non_finite_heights() -> None:
+    frame = pd.DataFrame({"g": ["a", "b", "c", "d"], "v": [1.0, np.inf, np.nan, -2.0]})
+    data = BarPlot.prepare(BarPlot.Params(x="g", y="v", agg="max"), PlotSource(frame), View())
+    assert data.y_bounds == (-2.0, 1.0)
+    layer = data.layers[0]
+    assert isinstance(layer, CategoryLayer)
+    assert dict(zip(layer.labels, layer.heights, strict=True))["b"] == np.inf  # data as is
+
+
 # --- generated code ----------------------------------------------------------------------
 
 GOLDEN = [
-    (LinePlot.record(y=["v"]), 'df.plot.line(y=["v"], ax=ax)'),
+    (LinePlot.record(y=["v"]), 'df.plot.line(y=["v"], use_index=False, ax=ax)'),
     (LinePlot.record(x="t", y=["v", "w"]), 'df.plot.line(x="t", y=["v", "w"], ax=ax)'),
     (ScatterPlot.record(x="v", y="w"), 'df.plot.scatter(x="v", y="w", s=2, ax=ax)'),
     (HistogramPlot.record(column="w", bins=20), 'df["w"].plot.hist(bins=20, ax=ax)'),
@@ -425,6 +448,44 @@ def test_line_and_scatter_code_plot_the_frame_columns() -> None:
     assert data is frame
     data, kind, kwargs = _run_code(ScatterPlot.record(x="v", y="w"), frame)
     assert (kind, kwargs["x"], kwargs["y"]) == ("scatter", "v", "w")
+
+
+def test_line_code_without_x_plots_over_the_row_number() -> None:
+    """The dock draws over 0..n-1, so the code must not use a sorted / filtered index."""
+    frame = _frame(50).sort_values("v")
+    data, kind, kwargs = _run_code(LinePlot.record(y=["v"]), frame)
+    assert kind == "line"
+    assert kwargs["use_index"] is False  # pandas: x = range(len(df))
+    prepared = LinePlot.prepare(LinePlot.Params(y=["v"]), PlotSource(frame), View())
+    layer = prepared.layers[0]
+    assert isinstance(layer, XYLayer)
+    np.testing.assert_array_equal(layer.x, np.arange(len(frame)))
+    np.testing.assert_array_equal(layer.y, data["v"].to_numpy(float))
+
+
+@pytest.mark.parametrize(
+    ("values", "error"),
+    [
+        (pd.array([True, False, None], dtype="bool[pyarrow]"), TypeError),
+        (np.array([True, False, True]), TypeError),
+        (np.array([1.0, np.inf, 2.0]), ValueError),
+        (np.array([1.0, -np.inf, np.nan]), ValueError),
+    ],
+)
+def test_histogram_rejects_what_pandas_hist_cannot_draw(values: Any, error: type) -> None:
+    """`Series.plot.hist` fails on booleans and +-inf: prepare says so instead of drawing."""
+    frame = pd.DataFrame({"c": values})
+    with pytest.raises(error, match="'c'"):
+        HistogramPlot.prepare(HistogramPlot.Params(column="c"), PlotSource(frame), View())
+
+
+def test_histogram_defaults_skip_booleans() -> None:
+    columns = [("flag", "bool[pyarrow]"), ("v", "double[pyarrow]")]
+    assert HistogramPlot.defaults(columns, "flag") == {"column": "v"}
+    assert not HistogramPlot.accepts("bool")
+    assert HistogramPlot.accepts("timestamp[us][pyarrow]")
+    assert not HistogramPlot.accepts("string[pyarrow]")
+    assert BarPlot.accepts("string[pyarrow]")
 
 
 def test_plot_script_follows_the_node_variable() -> None:

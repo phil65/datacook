@@ -230,6 +230,11 @@ class PlotKind:
         return {}
 
     @classmethod
+    def accepts(cls, dtype: str) -> bool:
+        """Can the `primary` field take a column of this dtype (app: follow the column)?"""
+        return dtype_kind(dtype) != "other"
+
+    @classmethod
     def record(cls, params: PlotParams | None = None, /, **kwargs: Any) -> PlotRecord:
         return PlotRecord(cls.id, params if params is not None else cls.Params(**kwargs))
 
@@ -240,6 +245,7 @@ _NUMERIC = re.compile(
     r"^(u?int\d*|float\d*|double|halffloat|decimal\d*|bool|boolean|Int\d+|UInt\d+|Float\d+)\b"
 )
 _TIME = re.compile(r"^(timestamp|date\d*|datetime64)")
+_BOOL = re.compile(r"^bool(ean)?\b")
 
 
 def dtype_kind(dtype: str) -> Literal["number", "time", "other"]:
@@ -249,6 +255,11 @@ def dtype_kind(dtype: str) -> Literal["number", "time", "other"]:
     if _NUMERIC.match(dtype):
         return "number"
     return "other"
+
+
+def is_bool(dtype: str) -> bool:
+    """`bool`, `boolean`, `bool[pyarrow]` (`dtype_kind` counts them as numbers)."""
+    return _BOOL.match(dtype) is not None
 
 
 def pick(

@@ -164,3 +164,20 @@ def test_without_pyqtgraph_the_dock_still_gives_the_code(qtbot, app, fake, monke
     assert dock.record is not None
     dock.copy_code()
     assert '["v"].plot.hist(bins=50, ax=ax)' in dock.last_code
+
+
+def test_bars_with_infinite_or_missing_heights_draw(qtbot, app, fake, dock) -> None:
+    frame = pd.DataFrame({"g": ["a", "b", "c", "d"], "v": [1.0, np.inf, np.nan, -2.0]})
+    app.state.current = _root(app, fake, frame)
+    dock.set_kind("bar")
+    dock.set_params(x="g", y="v", agg="max")
+    _wait(
+        qtbot, app, lambda: dock.view.data is not None and isinstance(_layer(dock), CategoryLayer)
+    )
+    dock.view.plot.grab()  # paints
+    [item] = dock.view.items()
+    rect = item.boundingRect()
+    assert np.isfinite([rect.top(), rect.bottom(), rect.left(), rect.right()]).all()
+    (_x0, _x1), (y0, y1) = dock.view.view_box.viewRange()
+    assert y0 < -2.0
+    assert 1.0 < y1 < 10.0

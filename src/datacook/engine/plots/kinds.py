@@ -11,6 +11,7 @@ Generated code uses the pandas plotting API (matplotlib backend), one figure per
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self
 
 from pydantic import Field, model_validator
+lazy import numpy as np
 
 from datacook.engine.ops.base import format_call, literal
 from datacook.engine.plots import reduce
@@ -23,6 +24,8 @@ from datacook.engine.plots.base import (
     PlotParams,
     View,
     XYLayer,
+    dtype_kind,
+    is_bool,
     pick,
 )
 from datacook.i18n import N_, _
@@ -128,8 +131,11 @@ class LinePlot(PlotKind):
 
     @classmethod
     def to_code(cls, params: Params, var: str) -> str:
+        # no x: `prepare` draws over the row number, not over a sorted / filtered index
         kwargs: dict[str, Any] = {} if params.x is None else {"x": params.x}
-        kwargs |= {"y": list(params.y), "ax": AX}
+        kwargs |= {"y": list(params.y)}
+        kwargs |= {"use_index": False} if params.x is None else {}
+        kwargs |= {"ax": AX}
         return _figure(format_call(f"{var}.plot.line", [], kwargs))
 
     @classmethod
@@ -217,8 +223,19 @@ class HistogramPlot(PlotKind):
         bins: int = Field(50, ge=1, le=10_000, title=N_("Bins"))
 
     @classmethod
+    def accepts(cls, dtype: str) -> bool:
+        return dtype_kind(dtype) != "other" and not is_bool(dtype)
+
+    @classmethod
     def prepare(cls, params: Params, source: PlotSource, view: View) -> PlotData:
+        # the generated `Series.plot.hist` fails on these, so the dock does not draw them
+        if is_bool(str(source.frame[params.column].dtype)):
+            msg = f"{params.column!r} is boolean: use a bar chart for its counts"
+            raise TypeError(msg)
         values, kind = source.values(params.column)
+        if np.isinf(values).any():
+            msg = f"{params.column!r} has infinite values (pandas cannot bin them)"
+            raise ValueError(msg)
         edges, counts = reduce.histogram(values, params.bins)
         layer = BinsLayer(params.column, edges, counts.astype(float))
         return PlotData(
@@ -238,6 +255,7 @@ class HistogramPlot(PlotKind):
 
     @classmethod
     def defaults(cls, columns: Sequence[tuple[str, str]], selected: str | None) -> dict[str, Any]:
+        columns = [(name, dtype) for name, dtype in columns if not is_bool(dtype)]
         column = pick(columns, "number", prefer=selected)
         return {"column": column} if column else {}
 
@@ -254,6 +272,10 @@ class BarPlot(PlotKind):
     )
     icon = "mdi.chart-bar"
     primary = "x"
+
+    @classmethod
+    def accepts(cls, dtype: str) -> bool:
+        return True
 
     class Params(PlotParams):
         x: str = Field(title=N_("Categories"), json_schema_extra={"widget": "column"})
@@ -276,7 +298,7 @@ class BarPlot(PlotKind):
         labels, heights = frames.category_values(
             source.frame, params.x, params.y, params.agg, params.top, params.order
         )
-        finite = heights[heights == heights]  # noqa: PLR0124 (NaN filter)
+        finite = heights[np.isfinite(heights)]  # NaN: an all-null group; +-inf: no bound
         low = min(0.0, float(finite.min(initial=0.0)))
         high = max(0.0, float(finite.max(initial=0.0)))
         layer = CategoryLayer(params.y or params.x, tuple(labels), heights)

@@ -34,7 +34,6 @@ from datacook.engine.plots import (
     PlotSource,
     View,
     default_plots,
-    dtype_kind,
     plot_code,
     plot_script,
 )
@@ -276,8 +275,8 @@ class PlotDock(QtWidgets.QWidget):
         kinds = dict(self.column_dtypes())
         if not field or column not in kinds:
             return
-        if self.kind.id != "bar" and dtype_kind(kinds[str(column)]) == "other":
-            return  # not numeric: keep the plot
+        if not self.kind.accepts(kinds[str(column)]):
+            return  # e.g. text for a histogram: keep the plot
         annotation = self.kind.Params.model_fields[field].annotation
         value: Any = [column] if getattr(annotation, "__origin__", None) is list else column
         self.set_params(**{field: value})
