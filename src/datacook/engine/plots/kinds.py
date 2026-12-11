@@ -1,6 +1,7 @@
-"""Built-in plot kinds: line, scatter, histogram, bar (entry point group `datacook.plots`).
+"""Built-in plot kinds (entry point group `datacook.plots`).
 
-Generated code uses the pandas plotting API (matplotlib backend), one figure per plot:
+Line, scatter, histogram, bar, box, heatmap. Generated code uses the pandas plotting API
+or matplotlib's `Axes` directly (box, heatmap), one figure per plot:
 
     fig, ax = plt.subplots()
     df.plot.line(x="time", y=["price"], ax=ax)
@@ -14,7 +15,7 @@ through unrelated rows would mean nothing). The generated code loops over the gr
 
     top = df["sensor"].value_counts().index[:8]
     for i, name in enumerate(top):
-        df[df["sensor"].isin([name])].plot.scatter(..., color=f"C{i}", label=str(name), ax=ax)
+        df[df["sensor"].isin([name])].plot.scatter(..., color=f"C{i}", label=name, ax=ax)
 """
 
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self
@@ -26,9 +27,11 @@ from datacook.engine.ops.base import format_call, literal
 from datacook.engine.plots import reduce
 from datacook.engine.plots.base import (
     BinsLayer,
+    BoxLayer,
     CategoryLayer,
     DensityLayer,
     GroupDensityLayer,
+    MatrixLayer,
     PlotData,
     PlotKind,
     PlotParams,
@@ -537,3 +540,208 @@ class BarPlot(PlotKind):
     def defaults(cls, columns: Sequence[tuple[str, str]], selected: str | None) -> dict[str, Any]:
         x = pick(columns, "other", prefer=selected) or pick(columns, "number", prefer=selected)
         return {"x": x} if x else {}
+
+
+class BoxPlot(PlotKind):
+    id = "box"
+    title = _("Box plot")
+    description = _(
+        "Quartiles, whiskers (1.5 IQR) and outliers of a numeric column, "
+        "per value of a category column (the most frequent ones)."
+    )
+    icon = "mdi.chart-box-outline"
+    primary = "column"
+
+    class Params(PlotParams):
+        column: str = Field(title=N_("Values"), json_schema_extra={"widget": "column"})
+        by: str | None = Field(
+            None, title=N_("Group by (empty: one box)"), json_schema_extra={"widget": "column"}
+        )
+        groups: int = Field(10, ge=1, le=100, title=N_("Boxes"))
+
+    @classmethod
+    def accepts(cls, dtype: str) -> bool:
+        return dtype_kind(dtype) == "number" and not is_bool(dtype)
+
+    @classmethod
+    def prepare(cls, params: Params, source: PlotSource, view: View) -> PlotData:
+        if is_bool(str(source.frame[params.column].dtype)):
+            msg = f"{params.column!r} is boolean: use a bar chart for its counts"
+            raise TypeError(msg)
+        values, kind = source.values(params.column)
+        if kind != "number":
+            msg = f"{params.column!r} is not numeric"
+            raise TypeError(msg)
+        if np.isinf(values).any():
+            msg = f"{params.column!r} has infinite values (no quartiles)"
+            raise ValueError(msg)
+        if params.by is None:
+            labels: tuple[str, ...] = (params.column,)
+            parts = [values]
+            rest = 0
+        else:
+            groups = source.groups(params.by, params.groups)
+            group_rows = source.group_rows(params.by, params.groups)
+            labels = groups.labels
+            parts = [values[rows] for rows in group_rows.members]
+            rest = len(group_rows.other)
+        stats = [reduce.box_stats(part) for part in parts]
+        layer = BoxLayer(
+            labels,
+            *(np.array([getattr(b, f) for b in stats]) for f in ("q1", "median", "q3")),
+            *(np.array([getattr(b, f) for b in stats]) for f in ("low", "high")),
+            fliers=tuple(b.fliers for b in stats),
+            outliers=np.array([b.outliers for b in stats]),
+            counts=np.array([b.count for b in stats]),
+        )
+        ends = [
+            r
+            for b in stats
+            for r in ((b.low, b.high), reduce.finite_range(b.fliers))
+            if r is not None and np.isfinite(r[0])
+        ]
+        notes = []
+        if not all(b.exact for b in stats):
+            text = _("quartiles of boxes over {limit:,} values from a random sample of as many")
+            notes.append(str(text).format(limit=reduce.EXACT_QUANTILES))
+        if (drawn := sum(len(b.fliers) for b in stats)) < (total := int(layer.outliers.sum())):
+            text = _("{drawn:,} of {total:,} outliers drawn (the most extreme)")
+            notes.append(str(text).format(drawn=drawn, total=total))
+        if rest:
+            notes.append(str(_("{rows:,} rows in other groups not drawn")).format(rows=rest))
+        return PlotData(
+            (layer,),
+            x_label=params.by or "",
+            y_label=params.column,
+            y_bounds=_expand(_union(ends)),
+            rows=source.rows,
+            note=", ".join(notes),
+            points=len(labels),
+        )
+
+    @classmethod
+    def to_code(cls, params: Params, var: str) -> str:
+        column = literal(params.column)
+        if params.by is None:
+            call = f"ax.boxplot([{var}[{column}].dropna()], tick_labels=[{column}])"
+            return _figure(call)
+        by = literal(params.by)
+        return "\n".join([
+            "fig, ax = plt.subplots()",
+            f"top = {var}[{by}].value_counts().index[:{params.groups}]",
+            f"boxes = [{var}.loc[{var}[{by}].isin([name]), {column}].dropna() for name in top]",
+            "ax.boxplot(boxes, tick_labels=[str(name) for name in top])",
+        ])
+
+    @classmethod
+    def defaults(cls, columns: Sequence[tuple[str, str]], selected: str | None) -> dict[str, Any]:
+        columns = [(name, dtype) for name, dtype in columns if not is_bool(dtype)]
+        column = pick(columns, "number", prefer=selected)
+        return {"column": column} if column else {}
+
+
+class HeatmapPlot(PlotKind):
+    id = "heatmap"
+    title = _("Heatmap")
+    description = _(
+        "A table of two category columns (the most frequent values of each): rows per "
+        "cell, or an aggregate of a value column, as colours."
+    )
+    icon = "mdi.grid"
+    primary = "value"
+    imports = ("import matplotlib.pyplot as plt", "import numpy as np")
+
+    class Params(PlotParams):
+        x: str = Field(title=N_("Columns"), json_schema_extra={"widget": "column"})
+        y: str = Field(title=N_("Rows"), json_schema_extra={"widget": "column"})
+        value: str | None = Field(
+            None, title=N_("Values (empty: rows)"), json_schema_extra={"widget": "column"}
+        )
+        agg: Aggregation = Field("count", title=N_("Aggregation"))
+        top: int = Field(30, ge=1, le=500, title=N_("Values per axis"))
+
+        @model_validator(mode="after")
+        def _check(self) -> Self:
+            if self.value is None and self.agg != "count":
+                msg = "choose a value column for this aggregation"
+                raise ValueError(msg)
+            if self.x == self.y:
+                msg = "choose two different columns"
+                raise ValueError(msg)
+            return self
+
+    @classmethod
+    def accepts(cls, dtype: str) -> bool:
+        return dtype_kind(dtype) == "number"
+
+    @classmethod
+    def prepare(cls, params: Params, source: PlotSource, view: View) -> PlotData:
+        """Cells from the axes' group codes (memoized: a new aggregation reuses them).
+
+        Same result as the generated `groupby([y, x])...unstack()`: axes sorted like
+        `groupby` sorts keys, only values that have rows in some cell, NaN for empty cells.
+        """
+        xg = source.groups(params.x, params.top)
+        yg = source.groups(params.y, params.top)
+        nx, ny = len(xg.labels), len(yg.labels)
+        keep = (xg.codes >= 0) & (yg.codes >= 0)
+        cells = np.full(len(keep), -1, dtype=np.intp)
+        cells[keep] = yg.ranks[yg.codes[keep]] * nx + xg.ranks[xg.codes[keep]]
+        flat = frames.cell_aggregate(source.frame, params.value, cells, nx * ny, params.agg)
+        rows = np.bincount(cells[keep], minlength=nx * ny).reshape(ny, nx)
+        used_x, used_y = rows.any(axis=0), rows.any(axis=1)
+        values = flat.reshape(ny, nx)[np.ix_(used_y, used_x)]
+        x_labels = [xg.labels[k] for k in np.argsort(xg.ranks)]
+        y_labels = [yg.labels[k] for k in np.argsort(yg.ranks)]
+        layer = MatrixLayer(
+            params.value or str(_("rows")),
+            tuple(label for label, used in zip(x_labels, used_x, strict=True) if used),
+            tuple(label for label, used in zip(y_labels, used_y, strict=True) if used),
+            values,
+        )
+        finite = values[np.isfinite(values)]
+        note = ""
+        if finite.size:
+            text = _("{agg}: {low:,.4g} to {high:,.4g}")
+            agg = f"{params.agg}({params.value})" if params.value else str(_("rows"))
+            note = str(text).format(agg=agg, low=finite.min(), high=finite.max())
+        return PlotData(
+            (layer,),
+            x_label=params.x,
+            y_label=params.y,
+            rows=source.rows,
+            note=note,
+            points=values.size,
+        )
+
+    @classmethod
+    def to_code(cls, params: Params, var: str) -> str:
+        x, y = literal(params.x), literal(params.y)
+        keep = list(dict.fromkeys([params.y, params.x, *([params.value] if params.value else [])]))
+        if params.value is None:
+            table = "cells.groupby({by}, observed=True).size().unstack()"
+        else:
+            table = (
+                "cells.groupby({by}, observed=True)"
+                f"[{literal(params.value)}].{params.agg}().unstack()"
+            )
+        return "\n".join([
+            "fig, ax = plt.subplots()",
+            f"cols = {var}[{x}].value_counts().index[:{params.top}]",
+            f"rows = {var}[{y}].value_counts().index[:{params.top}]",
+            f"cells = {var}.loc[{var}[{x}].isin(cols) & {var}[{y}].isin(rows), {literal(keep)}]",
+            "table = " + table.format(by=literal([params.y, params.x])),
+            "values = table.to_numpy(dtype=float, na_value=np.nan)",
+            'image = ax.imshow(values, aspect="auto", origin="lower", interpolation="nearest")',
+            "ax.set_xticks(range(len(table.columns)), [str(c) for c in table.columns])",
+            "ax.set_yticks(range(len(table.index)), [str(i) for i in table.index])",
+            "fig.colorbar(image, ax=ax)",
+        ])
+
+    @classmethod
+    def defaults(cls, columns: Sequence[tuple[str, str]], selected: str | None) -> dict[str, Any]:
+        categories = [name for name, dtype in columns if dtype_kind(dtype) == "other"]
+        found: dict[str, Any] = {}
+        if len(categories) >= 2:  # noqa: PLR2004
+            found = {"x": categories[0], "y": categories[1]}
+        return found

@@ -11,6 +11,8 @@ points. Numbers for 10M rows on the reference machine: `docs/design/visualizatio
 - `density`: scatter plots with more points than `max_points`: counts per pixel cell
   (datashader-style), drawn as an image.
 - `group_density`: the same per colour group (one `bincount` per chunk over group x cell).
+- `box_stats`: quartiles (exact up to `EXACT_QUANTILES` values, else from a sample),
+  whiskers, outliers (matplotlib's `boxplot` rules).
 - `histogram`: counts per equal-width bin (`np.histogram` with the finite range).
 """
 
@@ -233,3 +235,71 @@ def histogram(values: np.ndarray, bins: int) -> tuple[np.ndarray, np.ndarray]:
     with np.errstate(invalid="ignore"):  # NaN compares outside the range: not counted
         counts, edges = np.histogram(values, bins=bins, range=(lo, hi))
     return edges, counts
+
+
+EXACT_QUANTILES = 2_000_000
+"""Box plots: quartiles are exact up to this many values per box, else from a random
+sample of this size (rank error about 0.03 % of the values, 1 sigma)."""
+
+MAX_FLIERS = 1000
+"""Box plots: at most this many outliers drawn per box (the lowest and highest ones)."""
+
+
+@dataclass(frozen=True, slots=True)
+class BoxStats:
+    """matplotlib's `boxplot` statistics (`whis=1.5`) of one box."""
+
+    q1: float
+    median: float
+    q3: float
+    low: float
+    """Lower whisker end: the smallest value >= q1 - 1.5 IQR (q1 if there is none)."""
+    high: float
+    fliers: np.ndarray
+    """Outliers to draw (all, or the `MAX_FLIERS` most extreme ones)."""
+    outliers: int
+    count: int
+    exact: bool
+    """False: the quartiles come from a sample (more than `EXACT_QUANTILES` values)."""
+
+
+def box_stats(
+    values: np.ndarray,
+    exact_limit: int = EXACT_QUANTILES,
+    max_fliers: int = MAX_FLIERS,
+    seed: int = 0,
+) -> BoxStats:
+    """Box statistics of `values` (NaN = missing, left out), like `matplotlib.cbook`.
+
+    Quartiles: `np.percentile` (linear) of all values, or of a seeded random sample of
+    `exact_limit` values when there are more. Whiskers, outlier counts and the drawn
+    outliers always come from all values (one pass each, no copies beyond the masks).
+    """
+    finite = values[~np.isnan(values)]
+    n = len(finite)
+    if n == 0:
+        nan = float("nan")
+        return BoxStats(nan, nan, nan, nan, nan, np.empty(0), 0, 0, True)
+    exact = n <= exact_limit
+    sample = finite if exact else finite[np.random.default_rng(seed).integers(0, n, exact_limit)]
+    q1, median, q3 = (float(q) for q in np.percentile(sample, [25, 50, 75]))
+    iqr = q3 - q1
+    low_fence, high_fence = q1 - 1.5 * iqr, q3 + 1.5 * iqr
+    low = float(np.min(finite, where=finite >= low_fence, initial=np.inf))
+    high = float(np.max(finite, where=finite <= high_fence, initial=-np.inf))
+    low = q1 if low > q1 else low  # also "none inside the fence" (inf)
+    high = q3 if high < q3 else high
+    below, above = finite < low, finite > high
+    n_below, n_above = int(np.count_nonzero(below)), int(np.count_nonzero(above))
+    if n_below + n_above <= max_fliers:
+        fliers = finite[below | above]
+    else:  # the most extreme ones, split like the outliers
+        k_below = round(max_fliers * n_below / (n_below + n_above))
+        k_above = max_fliers - k_below
+        lows, highs = finite[below], finite[above]
+        if 0 < k_below < len(lows):
+            lows = np.partition(lows, k_below - 1)[:k_below]
+        if 0 < k_above < len(highs):
+            highs = np.partition(highs, len(highs) - k_above)[-k_above:]
+        fliers = np.concatenate([lows[:k_below], highs[max(len(highs) - k_above, 0) :]])
+    return BoxStats(q1, median, q3, low, high, fliers, n_below + n_above, n, exact)

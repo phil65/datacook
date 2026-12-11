@@ -235,12 +235,13 @@ def category_values(
     return labels, result.to_numpy(dtype=np.float64, na_value=np.nan)
 
 
-def category_codes(frame: Frame, column: str, top: int) -> tuple[list[str], np.ndarray]:
-    """Colour groups: the `top` most frequent values of `column` and a code per row.
+def category_codes(frame: Frame, column: str, top: int) -> tuple[list[str], np.ndarray, np.ndarray]:
+    """Groups of a column: the `top` most frequent values, a code per row, sort ranks.
 
     The values are `df[column].value_counts().index[:top]` (the same call as the generated
     plot code); `codes[i]` is the position of row i's value among them, -1 for any other
     value and for nulls (`~df[column].isin(top)` in the code). Codes are int16.
+    `ranks[k]`: the position of value k when sorted like `groupby` sorts its keys.
     """
     series = frame[column]
     values = series.value_counts().index[:top]
@@ -255,4 +256,29 @@ def category_codes(frame: Frame, column: str, top: int) -> tuple[list[str], np.n
             codes = None
     if codes is None:
         codes = pd.Index(values).get_indexer(series)
-    return [str(v) for v in values], np.asarray(codes, dtype=np.int16)
+    ranks = np.empty(len(values), dtype=np.intp)
+    ranks[np.asarray(pd.Index(values).argsort())] = np.arange(len(values))
+    return [str(v) for v in values], np.asarray(codes, dtype=np.int16), ranks
+
+
+def cell_aggregate(
+    frame: Frame, column: str | None, cells: np.ndarray, size: int, agg: str
+) -> np.ndarray:
+    """Per cell `0 .. size - 1`: rows (`column` None) or `<agg>` of `column`; NaN: no rows.
+
+    `cells[i]` is row i's cell, -1 for rows left out. Aggregates are pandas' own
+    (`Series.groupby(cells).<agg>()`, grouped by integer cell ids, so fast for any key
+    type), with its rules: `sum` of all-null values is 0, `count` counts non-null values.
+    """
+    keep = cells >= 0
+    rows = np.bincount(cells[keep], minlength=size)
+    if column is None:
+        out = rows.astype(np.float64)
+    else:
+        values = frame[column][keep]
+        grouped = pd.Series(values.array).groupby(cells[keep], sort=False)
+        result = getattr(grouped, agg)()
+        out = np.full(size, np.nan)
+        out[result.index.to_numpy()] = result.to_numpy(dtype=np.float64, na_value=np.nan)
+    out[rows == 0] = np.nan
+    return out

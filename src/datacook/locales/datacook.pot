@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: DataCook\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-11 19:59+0100\n"
+"POT-Creation-Date: 2026-12-11 20:07+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -738,6 +738,7 @@ msgstr ""
 #: datacook/engine/ops/rows.py:62 datacook/engine/ops/rows.py:76
 #: datacook/engine/ops/rows.py:116 datacook/engine/ops/timeseries.py:566
 #: datacook/engine/ops/timeseries.py:579 datacook/engine/ops/timeseries.py:591
+#: datacook/engine/plots/kinds.py:656
 msgid "Rows"
 msgstr ""
 
@@ -779,7 +780,7 @@ msgid "Items"
 msgstr ""
 
 #: datacook/app/docks/schema.py:349 datacook/engine/categories.py:21
-#: datacook/engine/ops/categorical.py:99 datacook/engine/plots/kinds.py:489
+#: datacook/engine/ops/categorical.py:99 datacook/engine/plots/kinds.py:492
 msgid "Categories"
 msgstr ""
 
@@ -797,6 +798,7 @@ msgstr ""
 #: datacook/engine/ops/sources.py:652 datacook/engine/ops/sources.py:1341
 #: datacook/engine/ops/timeseries.py:608 datacook/engine/ops/values.py:36
 #: datacook/engine/ops/values.py:54 datacook/engine/ops/values.py:85
+#: datacook/engine/plots/kinds.py:655
 msgid "Columns"
 msgstr ""
 
@@ -847,7 +849,7 @@ msgstr ""
 #: datacook/engine/ops/dates.py:108 datacook/engine/ops/rows.py:191
 #: datacook/engine/ops/strings.py:193 datacook/engine/ops/strings.py:353
 #: datacook/engine/ops/strings.py:385 datacook/engine/ops/timeseries.py:361
-#: datacook/engine/plots/kinds.py:430
+#: datacook/engine/plots/kinds.py:433
 msgid "Column"
 msgstr ""
 
@@ -2367,7 +2369,7 @@ msgid "Keep the rows whose value in a column is one of the given values."
 msgstr ""
 
 #: datacook/engine/ops/rows.py:192 datacook/engine/ops/values.py:82
-#: datacook/engine/plots/kinds.py:143
+#: datacook/engine/plots/kinds.py:146 datacook/engine/plots/kinds.py:556
 msgid "Values"
 msgstr ""
 
@@ -3086,7 +3088,7 @@ msgid ""
 "given edges (histogram classes)."
 msgstr ""
 
-#: datacook/engine/ops/stats.py:373 datacook/engine/plots/kinds.py:431
+#: datacook/engine/ops/stats.py:373 datacook/engine/plots/kinds.py:434
 msgid "Bins"
 msgstr ""
 
@@ -3495,120 +3497,166 @@ msgstr ""
 msgid "New value (empty: missing)"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:89
+#: datacook/engine/plots/kinds.py:92
 msgid "Colour by"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:90
+#: datacook/engine/plots/kinds.py:93
 msgid "A category column: one colour per value (the most frequent ones)."
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:100
+#: datacook/engine/plots/kinds.py:103
 msgid "Colour groups"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:101
+#: datacook/engine/plots/kinds.py:104
 msgid "Values of the colour column with their own colour; the rest is other."
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:133
+#: datacook/engine/plots/kinds.py:136
 msgid "Line"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:134
+#: datacook/engine/plots/kinds.py:137
 msgid "One line per value column over a sorted x column or the row number."
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:147
+#: datacook/engine/plots/kinds.py:150
 msgid "X axis (empty: row number)"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:185 datacook/engine/plots/kinds.py:247
+#: datacook/engine/plots/kinds.py:188 datacook/engine/plots/kinds.py:250
 msgid "row"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:243
+#: datacook/engine/plots/kinds.py:246 datacook/engine/plots/kinds.py:611
 msgid "{rows:,} rows in other groups not drawn"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:286
+#: datacook/engine/plots/kinds.py:289
 msgid "min / max per pixel"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:287
+#: datacook/engine/plots/kinds.py:290
 msgid "x not sorted: every k-th row"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:294
+#: datacook/engine/plots/kinds.py:297
 msgid "Scatter"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:296
+#: datacook/engine/plots/kinds.py:299
 msgid ""
 "One point per row; with more points than the limit, points per pixel "
 "(density)."
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:303
+#: datacook/engine/plots/kinds.py:306
 msgid "X axis"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:304
+#: datacook/engine/plots/kinds.py:307
 msgid "Y axis"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:308
+#: datacook/engine/plots/kinds.py:311
 msgid "Points before density"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:309
+#: datacook/engine/plots/kinds.py:312
 msgid "More points in view than this: drawn as points per pixel."
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:340
+#: datacook/engine/plots/kinds.py:343
 msgid "{points:,} points: points per pixel"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:391
+#: datacook/engine/plots/kinds.py:394
 msgid "{points:,} points: points per pixel, coloured by group"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:424
+#: datacook/engine/plots/kinds.py:427
 msgid "Histogram"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:425
+#: datacook/engine/plots/kinds.py:428
 msgid "Distribution of one numeric column: rows per value range."
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:452 datacook/engine/plots/kinds.py:516
+#: datacook/engine/plots/kinds.py:455 datacook/engine/plots/kinds.py:519
+#: datacook/engine/plots/kinds.py:697 datacook/engine/plots/kinds.py:706
 msgid "rows"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:476
+#: datacook/engine/plots/kinds.py:479
 msgid "Bar"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:478
+#: datacook/engine/plots/kinds.py:481
 msgid ""
 "One bar per category: rows per value, or an aggregate of a value column; the "
 "largest bars first."
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:491
+#: datacook/engine/plots/kinds.py:494 datacook/engine/plots/kinds.py:658
 msgid "Values (empty: rows)"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:493
+#: datacook/engine/plots/kinds.py:496 datacook/engine/plots/kinds.py:660
 msgid "Aggregation"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:494
+#: datacook/engine/plots/kinds.py:497
 msgid "Bars"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:495
+#: datacook/engine/plots/kinds.py:498
 msgid "Order"
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:547
+msgid "Box plot"
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:549
+msgid ""
+"Quartiles, whiskers (1.5 IQR) and outliers of a numeric column, per value of "
+"a category column (the most frequent ones)."
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:558
+msgid "Group by (empty: one box)"
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:560
+msgid "Boxes"
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:605
+msgid ""
+"quartiles of boxes over {limit:,} values from a random sample of as many"
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:608
+msgid "{drawn:,} of {total:,} outliers drawn (the most extreme)"
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:645
+msgid "Heatmap"
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:647
+msgid ""
+"A table of two category columns (the most frequent values of each): rows per "
+"cell, or an aggregate of a value column, as colours."
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:661
+msgid "Values per axis"
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:705
+msgid "{agg}: {low:,.4g} to {high:,.4g}"
 msgstr ""
 
 #: datacook/engine/recipes.py:115

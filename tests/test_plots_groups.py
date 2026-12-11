@@ -60,7 +60,8 @@ def _calls(record: PlotRecord, frame: pd.DataFrame) -> list[tuple[Any, str, dict
 )
 def test_category_codes_match_value_counts_and_isin(values: Any) -> None:
     frame = pd.DataFrame({"g": values})
-    labels, codes = frames.category_codes(frame, "g", 2)
+    labels, codes, ranks = frames.category_codes(frame, "g", 2)
+    assert [labels[k] for k in np.argsort(ranks)] == sorted(labels)
     top = frame["g"].value_counts().index[:2]
     assert labels == [str(v) for v in top]
     assert codes.dtype == np.int16

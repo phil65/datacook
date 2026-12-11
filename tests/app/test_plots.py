@@ -12,9 +12,11 @@ from datacook.app.mainwindow import MainWindow
 from datacook.engine.ops import sources
 from datacook.engine.plots import (
     BinsLayer,
+    BoxLayer,
     CategoryLayer,
     DensityLayer,
     GroupDensityLayer,
+    MatrixLayer,
     XYLayer,
 )
 from tests.app.conftest import check_invariant, drain
@@ -94,6 +96,10 @@ def test_dock_plots_the_current_node_and_follows_the_column(qtbot, app, fake, do
         ("line", {"x": "t", "y": ["v"], "color": "g"}, XYLayer),
         ("scatter", {"x": "v", "y": "w", "color": "g"}, XYLayer),
         ("scatter", {"x": "v", "y": "w", "color": "g", "max_points": 10}, GroupDensityLayer),
+        ("box", {"column": "v", "by": "g"}, BoxLayer),
+        ("box", {"column": "w"}, BoxLayer),
+        ("heatmap", {"x": "g", "y": "v", "top": 5}, MatrixLayer),
+        ("heatmap", {"x": "g", "y": "v", "value": "w", "agg": "mean"}, MatrixLayer),
     ],
 )
 def test_kinds_draw_their_layers(qtbot, app, fake, dock, kind, params, layer_type) -> None:
@@ -107,7 +113,11 @@ def test_kinds_draw_their_layers(qtbot, app, fake, dock, kind, params, layer_typ
         assert len(dock.view.data.layers) == (3 if "color" in params else 2)
     if "color" in params:  # one legend entry per group
         assert len(dock.view.legend.items) == 3
-        dock.view.plot.grab()  # paints (the coloured density image too)
+    dock.view.plot.grab()  # paints (coloured density, boxes, matrix + colour bar)
+    if kind == "heatmap":  # the colour bar goes with the next plot
+        assert dock.view._colorbar is not None
+        dock.set_kind("histogram")
+        _wait(qtbot, app, lambda: dock.view.data is not None and dock.view._colorbar is None)
 
 
 def test_large_line_is_reduced_and_zoom_refines(qtbot, app, fake, dock) -> None:

@@ -11,12 +11,14 @@ from typing import TYPE_CHECKING
 
 from datacook.engine.plots.base import (
     BinsLayer,
+    BoxLayer,
     CategoryLayer,
     DensityLayer,
     GroupDensityLayer,
     GroupRows,
     Groups,
     Layer,
+    MatrixLayer,
     PlotData,
     PlotKind,
     PlotParams,
@@ -67,12 +69,14 @@ def plot_script(
 
 __all__ = [
     "BinsLayer",
+    "BoxLayer",
     "CategoryLayer",
     "DensityLayer",
     "GroupDensityLayer",
     "GroupRows",
     "Groups",
     "Layer",
+    "MatrixLayer",
     "PlotData",
     "PlotKind",
     "PlotParams",

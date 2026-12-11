@@ -167,6 +167,8 @@ line = "datacook.engine.plots.kinds:LinePlot"
 scatter = "datacook.engine.plots.kinds:ScatterPlot"
 histogram = "datacook.engine.plots.kinds:HistogramPlot"
 bar = "datacook.engine.plots.kinds:BarPlot"
+box = "datacook.engine.plots.kinds:BoxPlot"
+heatmap = "datacook.engine.plots.kinds:HeatmapPlot"
 
 [project.entry-points."datacook.writers"]
 csv = "datacook.engine.formats:WriteCsv"

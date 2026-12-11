@@ -659,7 +659,14 @@ def kind_frame(n: int) -> Any:
 def kind_cases() -> list[tuple[str, Any, Any]]:
     """(label, plot record, zoomed view or None) per measured kind / option."""
     from datacook.engine.plots import View
-    from datacook.engine.plots.kinds import BarPlot, HistogramPlot, LinePlot, ScatterPlot
+    from datacook.engine.plots.kinds import (
+        BarPlot,
+        BoxPlot,
+        HeatmapPlot,
+        HistogramPlot,
+        LinePlot,
+        ScatterPlot,
+    )
 
     zoom_x = (1.6e9, 1.6e9 + 3600.0)  # one hour of 10M seconds from 2020-01-01
     return [
@@ -677,6 +684,10 @@ def kind_cases() -> list[tuple[str, Any, Any]]:
         ),
         ("histogram", HistogramPlot.record(column="w", bins=100), None),
         ("bar (value counts)", BarPlot.record(x="g"), None),
+        ("box, one box (sampled quartiles)", BoxPlot.record(column="w"), None),
+        ("box by g (10 boxes)", BoxPlot.record(column="w", by="g"), None),
+        ("heatmap g x h, rows", HeatmapPlot.record(x="g", y="h"), None),
+        ("heatmap g x h, mean(w)", HeatmapPlot.record(x="g", y="h", value="w", agg="mean"), None),
     ]
 
 
