@@ -249,6 +249,7 @@ class PlotView(QtWidgets.QWidget):
         total = counts.sum(axis=0)
         colors = [QtGui.QColor(c) for c in _group_colors(layer)]
         palette = np.array([(c.red(), c.green(), c.blue()) for c in colors], dtype=np.float32)
+        palette = palette.reshape(-1, 3)  # no groups: (0, 3), not (0,)
         with np.errstate(invalid="ignore", divide="ignore"):
             rgb = np.tensordot(counts, palette, axes=(0, 0)) / total[..., None]
         level = np.log1p(total) / max(float(np.log1p(total.max())), 1e-9)
@@ -296,8 +297,11 @@ class PlotView(QtWidgets.QWidget):
             xs = lines[:, [0, 2]].ravel()
             ys = lines[:, [1, 3]].ravel()
             self._add(pg.PlotDataItem(xs, ys, connect="pairs", pen=pg.mkPen(self._text, width=1)))
-        fliers_x = np.concatenate([np.full(len(f), x[i]) for i, f in enumerate(layer.fliers)])
-        fliers_y = np.concatenate(layer.fliers) if layer.fliers else np.empty(0)
+        # no boxes at all (an empty frame, an all-null group column): nothing to concatenate
+        fliers_x = np.concatenate(
+            [np.empty(0)] + [np.full(len(f), x[i]) for i, f in enumerate(layer.fliers)]
+        )
+        fliers_y = np.concatenate([np.empty(0), *layer.fliers])
         if len(fliers_y):
             self._add(
                 pg.ScatterPlotItem(

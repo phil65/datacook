@@ -282,3 +282,29 @@ def test_a_preview_plot_says_it_shows_only_the_first_rows(qtbot, app, fake, dock
     app.state.current = _root(app, fake)
     _wait(qtbot, app, lambda: "500 rows" in dock.status.text())
     assert "preview" not in dock.status.text()
+
+
+@pytest.mark.parametrize(
+    ("kind", "params", "frame"),
+    [
+        ("box", {"column": "v", "by": "g"}, pd.DataFrame({"v": [1.0, 2.0], "g": [None, None]})),
+        ("box", {"column": "v", "by": "g"}, pd.DataFrame({"v": [], "g": []}, dtype=float)),
+        (  # all-null colour column, x all NaN: no group and no "other" in the density
+            "scatter",
+            {"x": "v", "y": "w", "color": "g", "max_points": 2},
+            pd.DataFrame({"v": [np.nan] * 5, "w": [1.0] * 5, "g": [None] * 5}),
+        ),
+    ],
+    ids=["box-null-groups", "box-empty-frame", "group-density-no-groups"],
+)
+def test_plots_without_any_group_draw(qtbot, kind, params, frame) -> None:
+    from datacook.app.widgets.plotview import PlotView
+    from datacook.engine.plots import PlotSource, View, default_plots
+
+    plot_kind = default_plots()[kind]
+    data = plot_kind.prepare(plot_kind.Params(**params), PlotSource(frame), View(200, 100))
+    view = PlotView()
+    qtbot.addWidget(view)
+    view.show_data(data, fit=True)
+    assert view.data is data
+    view.plot.grab()
