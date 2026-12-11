@@ -70,6 +70,11 @@ feature without a row saying where it went or which owner decision dropped it. O
     create from a path / subtree, `plan` / `apply` / `apply_many` / `import_files`, merge,
     `RecipeLibrary` (folder of recipe files). Required columns come from
     `ops.base.column_refs` (the params' column hints).
+  - `plots/`: plots as records (`PlotRecord` = kind id + frozen params with column hints),
+    `PlotKind.prepare` (frame -> small `PlotData` for the view; `reduce.py`: min / max per
+    pixel, density grid, histogram) and `to_code` (pandas / matplotlib), entry point group
+    `datacook.plots` (`default_plots()`). Design + backend measurements:
+    `docs/design/visualization.md`.
   - `codegen.py` / `parser.py`: script for a node path or the whole tree / back to steps;
     `codegen.render()` / `Session.render_code()` also return each node's line span.
   - `formats.py`: format registry (extension -> reader op / writer + Params + extra) and the
@@ -87,7 +92,8 @@ feature without a row saying where it went or which owner decision dropped it. O
   edit); `mainwindow.py` is the shell. Qt-free: `protocols`, `settings`, `pins`,
   `eventqueue`, `jobs`, `testing` (`FakeSession`). Memory invariant: views hold full frames
   only of pinned nodes (`app.held_ids() <= app.pins.pinned_ids()`). Docks in `docks/`
-  (`nodetree`, `dataview`, `params`, `schema`, `code`, `messages`, `recipes`), widgets in
+  (`nodetree`, `dataview`, `params`, `schema`, `code`, `messages`, `recipes`, `plots`: pyqtgraph from
+  the extra `plots`), widgets in
   `widgets/`, `actions.py` (Steps menu + command palette from the op registry), `controllers/project.py`
   (File menu, project files, reader dialog, exports, unsaved-changes prompt). The app runs on
   a plain `QApplication` (why: `application.py` docstring).
@@ -117,6 +123,7 @@ feature without a row saying where it went or which owner decision dropped it. O
 | Task | Location |
 | --- | --- |
 | Add an op | `src/datacook/engine/ops/` + entry point in `pyproject.toml` + a case in `tests/op_cases.py` / golden code in `tests/test_ops.py` |
+| Add a plot kind | `src/datacook/engine/plots/kinds.py` + entry point `datacook.plots` + golden code / data check in `tests/test_plots.py` |
 | Add a reader / writer | `ops/sources.py` (reader op) / `formats.py` (writer) + entry point |
 | Cache, events, threading | `src/datacook/engine/session.py`, `cache.py` |
 | App state / sync, a new dock | `src/datacook/app/README.md`, `uimodules.py`, `tests/app/test_flows.py` |

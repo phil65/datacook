@@ -147,7 +147,20 @@ def test_hidden_dock_does_no_work_until_shown(qtbot, app, fake) -> None:
     assert isinstance(dock, plots.PlotDock)
     app.state.current = _root(app, fake)  # the dock is a tab behind Code
     drain(app)
-    assert dock.view is not None
-    assert dock.view.data is None
+    assert dock.view is None  # nothing prepared, the renderer (pyqtgraph) not even created
     window.docks["plots"].raise_()
     _wait(qtbot, app, lambda: dock.view.data is not None)
+
+
+def test_without_pyqtgraph_the_dock_still_gives_the_code(qtbot, app, fake, monkeypatch) -> None:
+    monkeypatch.setattr(plots, "plot_view_class", lambda: None)
+    dock = plots.PlotDock(app)
+    qtbot.addWidget(dock)
+    dock.show()
+    app.state.current = _root(app, fake)
+    drain(app)
+    assert dock.view is None
+    assert "plots" in dock.placeholder.text()
+    assert dock.record is not None
+    dock.copy_code()
+    assert '["v"].plot.hist(bins=50, ax=ax)' in dock.last_code

@@ -10,7 +10,7 @@ points. Numbers for 10M rows on the reference machine: `docs/design/visualizatio
 - `stride`: line plots with unsorted x (row order matters, no pixel buckets): every k-th row.
 - `density`: scatter plots with more points than `max_points`: counts per pixel cell
   (datashader-style), drawn as an image.
-- `histogram`: counts per bin with equal-width bins (`np.histogram` edges).
+- `histogram`: counts per equal-width bin (`np.histogram` with the finite range).
 """
 
 from dataclasses import dataclass
@@ -149,20 +149,16 @@ def density(
 def histogram(values: np.ndarray, bins: int) -> tuple[np.ndarray, np.ndarray]:
     """(edges, counts) with `bins` equal-width bins over the finite values.
 
-    The edges are `np.histogram`'s (what `Series.plot.hist(bins=...)` draws); the counting
-    is a `bincount` of the bin indices (faster than `np.histogram` on millions of values).
-    Values on an inner edge go to the right bin, the maximum to the last one.
+    The same bins as `Series.plot.hist(bins=...)` (`np.histogram` of the non-missing
+    values); NaN and +-inf are not counted. The range comes from one min / max pass, so
+    `np.histogram` takes its fast equal-width path without copying out the NaN.
     """
-    finite = values[np.isfinite(values)]
-    if finite.size == 0:
+    bounds = finite_range(values)
+    if bounds is None:
         return np.linspace(0.0, 1.0, bins + 1), np.zeros(bins, dtype=np.int64)
-    lo, hi = float(finite.min()), float(finite.max())
+    lo, hi = bounds
     if lo == hi:
         lo, hi = lo - 0.5, hi + 0.5
-    edges = np.linspace(lo, hi, bins + 1)
-    index = ((finite - lo) * (bins / (hi - lo))).astype(np.intp)
-    np.minimum(index, bins - 1, out=index)
-    # float rounding at the edges: move values to the bin np.histogram puts them in
-    index -= finite < edges[index]
-    index += (finite >= edges[index + 1]) & (index < bins - 1)
-    return edges, np.bincount(index, minlength=bins)
+    with np.errstate(invalid="ignore"):  # NaN compares outside the range: not counted
+        counts, edges = np.histogram(values, bins=bins, range=(lo, hi))
+    return edges, counts

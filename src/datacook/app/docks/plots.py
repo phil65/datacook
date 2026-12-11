@@ -19,6 +19,7 @@
 """
 
 import functools
+import importlib.util
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -109,8 +110,10 @@ class PlotDock(QtWidgets.QWidget):
         self.form_area.setWidgetResizable(True)
         self.form_area.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
         self.form_area.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        view_class = plot_view_class()
-        self.view: PlotView | None = view_class() if view_class is not None else None
+        self.view: PlotView | None = None
+        """The renderer, created when the first plot is drawn (importing pyqtgraph costs
+        ~0.15 s, not worth paying at start-up while the dock is a hidden tab)."""
+        self.can_draw = importlib.util.find_spec("pyqtgraph") is not None
         self.placeholder = QtWidgets.QLabel()
         self.placeholder.setObjectName("plot-placeholder")
         self.placeholder.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
@@ -129,13 +132,11 @@ class PlotDock(QtWidgets.QWidget):
         buttons.addWidget(self.copy_button)
         left_box.addLayout(buttons)
         right = QtWidgets.QWidget()
-        right_box = QtWidgets.QVBoxLayout(right)
-        right_box.setContentsMargins(0, 0, 0, 2)
-        right_box.setSpacing(2)
-        if self.view is not None:
-            right_box.addWidget(self.view, 1)
-        right_box.addWidget(self.placeholder, 1)
-        right_box.addWidget(self.status)
+        self._right_box = QtWidgets.QVBoxLayout(right)
+        self._right_box.setContentsMargins(0, 0, 0, 2)
+        self._right_box.setSpacing(2)
+        self._right_box.addWidget(self.placeholder, 1)
+        self._right_box.addWidget(self.status)
         splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
         splitter.addWidget(left)
         splitter.addWidget(right)
@@ -155,8 +156,6 @@ class PlotDock(QtWidgets.QWidget):
         self.kind_combo.currentIndexChanged.connect(self._on_kind_chosen)
         self.copy_button.clicked.connect(self.copy_code)
         self.fit_button.clicked.connect(lambda: self.refresh(fit=True))
-        if self.view is not None:
-            self.view.view_changed.connect(self._on_view_changed)
         app.nodes.slot.holder.changed.connect(self._on_node_holder_changed)
         app.preview.slot.holder.changed.connect(self._on_preview_holder_changed)
         app.state.display_changed.connect(self._on_display_changed)
@@ -301,6 +300,8 @@ class PlotDock(QtWidgets.QWidget):
             self._dirty = True
             return
         self._dirty = False
+        if self.record is not None and self.source is not None:
+            self._ensure_view()
         self.placeholder.setVisible(self.view is None or self.record is None)
         if self.view is not None:
             self.view.setVisible(self.record is not None)
@@ -326,6 +327,17 @@ class PlotDock(QtWidgets.QWidget):
             on_done=functools.partial(self._on_prepared, key, fit),
         )
         self._set_status(str(_("Preparing plot…")))
+
+    def _ensure_view(self) -> None:
+        if self.view is not None or not self.can_draw:
+            return
+        view_class = plot_view_class()
+        if view_class is None:
+            self.can_draw = False
+            return
+        self.view = view_class()
+        self.view.view_changed.connect(self._on_view_changed)
+        self._right_box.insertWidget(0, self.view, 1)
 
     def _on_view_changed(self, view: View) -> None:
         if self.kind.zoomable and self.record is not None:
@@ -363,7 +375,7 @@ class PlotDock(QtWidgets.QWidget):
     def _set_status(self, text: str = "", *, error: bool = False) -> None:
         self.status.setText(text)
         self.status.setProperty("error", error)
-        if self.view is None:
+        if not self.can_draw:
             text = str(
                 _('Install the "plots" extra (pip install "datacook-app[plots]") to draw plots.')
             )
