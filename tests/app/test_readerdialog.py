@@ -151,6 +151,26 @@ def test_reader_dialog_auto_detects_german_csv_and_shows_raw(
         dialog.stop()
 
 
+def test_reader_dialog_proposes_parsing_iso_timestamps(
+    real_app: AppController, tmp_path: pathlib.Path, qtbot
+) -> None:
+    csv_path = tmp_path / "events.csv"
+    csv_path.write_text(
+        "id,ts,day\n1,2024-01-01 10:00:00,2024-01-01\n2,2024-01-02 11:30:00,2024-01-02\n",
+        encoding="utf-8",
+    )
+    dialog = ReaderDialog(real_app, sources.ReadCsv, str(csv_path))
+    qtbot.addWidget(dialog)
+    try:
+        qtbot.waitUntil(lambda: dialog.viewer.holder.df is not None, timeout=5000)
+        params = dialog.params()
+        assert isinstance(params, sources.ReadCsv.Params)
+        assert params.parse_dates == ["ts"]  # date-only columns stay text
+        assert pd.api.types.is_datetime64_any_dtype(dialog.viewer.holder.df["ts"])
+    finally:
+        dialog.stop()
+
+
 def test_reader_dialog_preview_caps_nrows_without_altering_record(
     real_app: AppController, tmp_path: pathlib.Path, qtbot
 ) -> None:
