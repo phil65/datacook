@@ -26,6 +26,9 @@ Status: research note and prototype (WP5.1 "plots"), 2026-12-11. Prototype: bran
   runnable script (the steps + the plot). Kinds come from the entry point group
   `datacook.plots`.
 
+![The prototype Plot dock on 2M rows: line (min / max per pixel), scatter (density),
+histogram, bar](img/plot-dock.png)
+
 ## Options measured
 
 Machine: Ryzen 7 7840-class laptop (16 threads, Radeon 780M iGPU), Linux, Python 3.15.2,
