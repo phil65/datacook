@@ -150,6 +150,8 @@ class PlotView(QtWidgets.QWidget):
         bottom.setTicks(None)
         left = self.plot_item.getAxis("left")
         left.setTicks(None)
+        grid = not any(isinstance(layer, MatrixLayer) for layer in data.layers)
+        self.plot_item.showGrid(x=grid, y=grid, alpha=0.15)  # no lines across the cells
         self.plot_item.setLabel("bottom", data.x_label, color=self._text.name())
         self.plot_item.setLabel("left", data.y_label, color=self._text.name())
         for i, layer in enumerate(data.layers):

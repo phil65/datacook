@@ -685,10 +685,10 @@ class HeatmapPlot(PlotKind):
         yg = source.groups(params.y, params.top)
         nx, ny = len(xg.labels), len(yg.labels)
         keep = (xg.codes >= 0) & (yg.codes >= 0)
-        cells = np.full(len(keep), -1, dtype=np.intp)
+        cells = np.full(len(keep), -1, dtype=np.int32)  # int32: 40 MB per 10M rows
         cells[keep] = yg.ranks[yg.codes[keep]] * nx + xg.ranks[xg.codes[keep]]
-        flat = frames.cell_aggregate(source.frame, params.value, cells, nx * ny, params.agg)
-        rows = np.bincount(cells[keep], minlength=nx * ny).reshape(ny, nx)
+        flat, counts = frames.cell_aggregate(source.frame, params.value, cells, nx * ny, params.agg)
+        rows = counts.reshape(ny, nx)
         used_x, used_y = rows.any(axis=0), rows.any(axis=1)
         values = flat.reshape(ny, nx)[np.ix_(used_y, used_x)]
         x_labels = [xg.labels[k] for k in np.argsort(xg.ranks)]

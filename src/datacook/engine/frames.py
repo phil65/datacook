@@ -256,22 +256,23 @@ def category_codes(frame: Frame, column: str, top: int) -> tuple[list[str], np.n
             codes = None
     if codes is None:
         codes = pd.Index(values).get_indexer(series)
-    ranks = np.empty(len(values), dtype=np.intp)
+    ranks = np.empty(len(values), dtype=np.int32)
     ranks[np.asarray(pd.Index(values).argsort())] = np.arange(len(values))
     return [str(v) for v in values], np.asarray(codes, dtype=np.int16), ranks
 
 
 def cell_aggregate(
     frame: Frame, column: str | None, cells: np.ndarray, size: int, agg: str
-) -> np.ndarray:
-    """Per cell `0 .. size - 1`: rows (`column` None) or `<agg>` of `column`; NaN: no rows.
+) -> tuple[np.ndarray, np.ndarray]:
+    """Per cell `0 .. size - 1`: (value, rows); the value is NaN for a cell without rows.
 
-    `cells[i]` is row i's cell, -1 for rows left out. Aggregates are pandas' own
-    (`Series.groupby(cells).<agg>()`, grouped by integer cell ids, so fast for any key
-    type), with its rules: `sum` of all-null values is 0, `count` counts non-null values.
+    The value is the rows (`column` None) or `<agg>` of `column`. `cells[i]` is row i's
+    cell, -1 for rows left out. Aggregates are pandas' own (`Series.groupby(cells)
+    .<agg>()`, grouped by integer cell ids, so fast for any key type), with its rules:
+    `sum` of all-null values is 0, `count` counts non-null values.
     """
     keep = cells >= 0
-    rows = np.bincount(cells[keep], minlength=size)
+    rows = np.bincount(cells + 1, minlength=size + 1)[1:]  # -1 -> bin 0, no masked copy
     if column is None:
         out = rows.astype(np.float64)
     else:
@@ -281,4 +282,4 @@ def cell_aggregate(
         out = np.full(size, np.nan)
         out[result.index.to_numpy()] = result.to_numpy(dtype=np.float64, na_value=np.nan)
     out[rows == 0] = np.nan
-    return out
+    return out, rows

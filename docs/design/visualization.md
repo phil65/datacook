@@ -2,6 +2,8 @@
 
 Status: research note and prototype (WP5.1 "plots"), 2026-12-11. Prototype: branch
 `autorun/visualization` (engine `datacook.engine.plots`, dock `datacook.app.docks.plots`).
+Round 2 (branch `autorun/visualization-2`): saved plots (project files, exported script),
+colour by category, box plot, heatmap; the kinds table below.
 
 ## Summary
 
@@ -28,6 +30,69 @@ Status: research note and prototype (WP5.1 "plots"), 2026-12-11. Prototype: bran
 
 ![The prototype Plot dock on 2M rows: line (min / max per pixel), scatter (density),
 histogram, bar](img/plot-dock.png)
+
+## Plot kinds
+
+What each kind computes in the engine and what its generated code calls. Timings: `prepare`
+on a 10M-row arrow frame (`tools/bench_plots.py kinds`: timestamp, two float columns, a
+30-value Zipf-like category column `g`, a 12-value one `h`), view 1200 × 700 px. *Cold* is
+the first plot of these columns (column conversion, group codes), *warm* a re-prepare on
+the memoized columns (another parameter, Fit), *zoomed* a pan / zoom re-prepare. Peak is
+the peak of the cold prepare's allocations (tracemalloc; numpy reports to it). Load
+average about 3 on 16 threads, ±30 %.
+
+| kind | engine (reduction) | generated code | cold | warm | zoomed | peak |
+|---|---|---|---:|---:|---:|---:|
+| line | min / max per pixel column (sorted x), else every k-th row | `df.plot.line(x=, y=[...])` | 42 ms | 6 ms | 0.3 ms | 153 MB ¹ |
+| line, colour by `g` (8 groups) | per group min / max; zoom gathers only the group rows in view | loop: `df[df[g].isin([name])].plot.line(color=f"C{i}")` | 540 ms | 106 ms | 6 ms | 191 MB |
+| scatter (density) | markers up to 20k points, else points per pixel (`bincount`) | `df.plot.scatter(x=, y=, s=2)` | 167 ms | 130 ms | 72 ms | 23 MB |
+| scatter, colour by `g` | markers per group, else points per pixel and group, one RGBA image | loop like line, rest grey (`"0.6"`) | 632 ms | 298 ms | 139 ms | 216 MB |
+| histogram | `np.histogram` over the finite range | `df[c].plot.hist(bins=)` | 99 ms | 82 ms | – | 10 MB |
+| bar | `value_counts` / `groupby().agg()`, top N | the same pandas calls + `.plot.bar()` | 138 ms | 140 ms | – | 0 MB |
+| box, one box | quartiles from a 2M sample (exact up to 2M values), whiskers and outliers from all values | `ax.boxplot([df[c].dropna()])` | 132 ms | 126 ms | – | 111 MB |
+| box by `g` (10 boxes) | the same per group (rows from the memoized group codes) | `ax.boxplot([df.loc[df[g].isin([n]), c].dropna() for n in top])` | 692 ms | 269 ms | – | 163 MB |
+| heatmap `g` × `h`, rows | cells from both axes' group codes, `bincount` | `groupby([y, x]).size().unstack()` + `ax.imshow` | 596 ms | 99 ms | – | 210 MB |
+| heatmap `g` × `h`, mean(w) | the same, `Series.groupby(cell id).mean()` | `groupby([y, x])[v].mean().unstack()` + `ax.imshow` | 736 ms | 191 ms | – | 234 MB |
+
+¹ Mostly the timestamp column as float64 seconds (80 MB) and its temporaries; numeric
+arrow columns without nulls are not copied.
+
+- **Cold costs are the group codes.** `value_counts` + arrow `index_in` on a 10M-row string
+  column take about 400 ms; they are memoized in `PlotSource` (`groups`, `group_rows`), so
+  another aggregation, more / fewer boxes of the same column or a zoom does not pay
+  them again. The heatmap was 6.5 s with the generated code's string-key
+  `groupby([y, x])`; computing cells from the codes and grouping by an integer cell id
+  gives the same table (tested) in 0.2 to 0.7 s.
+- **Colour by category** (`color`, `groups` ≤ 10 = matplotlib's tab10 cycle): the most
+  frequent values (`value_counts()`, as in the code) get a colour each; other values and
+  nulls are "other" (grey markers; no line, since a line through rows of unrelated groups
+  means nothing). Lines with sorted x cut each group's row numbers to the view's row slice
+  (`searchsorted` on the ascending row numbers), so zooming costs what the view shows (6 ms).
+  Long data sorted by group, then time, has unsorted x overall but sorted x per group; it
+  still gets min / max buckets. A big coloured scatter is `reduce.group_density`: one
+  `bincount` over group × cell per 2M-row chunk (about 1.6× a plain density), drawn as
+  one RGBA image whose cells mix the groups' colours, more opaque with more points.
+- **Box plot** statistics follow matplotlib's `boxplot` (whis = 1.5; tested against its
+  rules): exact quartiles up to `reduce.EXACT_QUANTILES` = 2M values per box, else from a
+  seeded random sample of 2M (rank error about 0.03 % of the values, 1 sigma; the status
+  line says so). Whiskers and outlier counts always use all values (`np.min(where=)`, no
+  copies); at most 1000 outliers per box are drawn, the most extreme ones (status line).
+- **Heatmap** is a pivot of two category columns (top N values per axis), counts or an
+  aggregate of a value column, with label ticks and a colour bar; axes sorted like
+  `groupby` sorts keys. Two continuous columns are the scatter's density; binned numeric
+  axes are not done (below).
+
+Screenshots (offscreen grabs of the dock, synthetic sensor data):
+
+![Line coloured by sensor: 7 sensors, 5 groups drawn, min / max per pixel](img/plot-line-colour.png)
+
+![The same zoomed to two weeks: each group's rows in view, unreduced](img/plot-line-colour-zoom.png)
+
+![Scatter of 2M points coloured by sensor: points per pixel and group](img/plot-scatter-colour.png)
+
+![Box plot of temperature per sensor, 2M rows](img/plot-box.png)
+
+![Heatmap: mean temperature per weekday and hour, 2M rows](img/plot-heatmap.png)
 
 ## Options measured
 
@@ -228,6 +293,18 @@ frames.plot_values / category_values (the only pandas access)
   (7c30904).
 - **Without pyqtgraph** (no `plots` extra) the dock still edits plots and copies their
   code, and it says which extra to install.
+- **Saved plots** are node metadata like name and comment: `Node.plots` (plot records),
+  set with `Session.update(node, plots=...)` (event CHANGED, nothing invalidated). The
+  project file stores them per node (`"plots": [{"plot": ..., "params": ...}]`, left out
+  when empty). The exported script (File > Export script, the script writer's "Include
+  plots") puts each plot's code right after its step's block, where the step's variable
+  holds that step's frame even when later steps reuse the variable, and ends with
+  `plt.show()`; importing such a script skips the plot blocks. In the app the edits are
+  undoable (`CommandController.add_plot / edit_plot / remove_plot`, consecutive edits of
+  one plot merge), and undoing a deleted step brings its plots back. The dock lists the
+  current node's plots; selecting a node with plots shows its first one; a shown saved
+  plot takes the form's edits, and "follow selected column" only drives the unsaved plot
+  (clicking through columns must not edit a saved plot).
 
 ### What belongs where
 
@@ -242,20 +319,21 @@ frames.plot_values / category_values (the only pandas access)
 - **datacook**: records, kinds, codegen integration, the dock, project / recipe
   persistence.
 
-### Next steps (not in the prototype)
+### Next steps
 
-1. Persist plots: `plots: [{node, plot, params, name}]` in the project file, undoable
-   add / edit / remove commands, plots in the exported script (after their node's block).
-   The engine already has `PlotRecord.to_json` / `from_json` and `plot_script`.
-2. Several plots: a plot list per node (tabs in the dock, or one dock per plot), plus
-   "plot this column" from the Columns dock context menu.
-3. More kinds, from the old app (`docs/feature-inventory.md`): box plot (quartiles in the
-   engine → a new `BoxLayer`), scatter matrix (small multiples of density grids),
-   correlation heatmap (`DensityLayer`-like image with labels), regression line, cluster
-   colouring.
-4. Colour by a category column (scatter: one layer per category up to N, then "other").
+Done in round 2: saved plots (project, exported script, undo), several plots per node
+(the saved list), colour by category, box plot, heatmap.
+
+1. "Plot this column" from the Columns dock context menu; a plot badge in the node tree.
+2. More kinds: scatter matrix (small multiples of density grids over up to ~5 columns,
+   sampled), correlation heatmap (a `MatrixLayer` of `df.corr()`), regression line.
+3. Heatmap with binned numeric axes (the density binning per axis; the generated code
+   then needs the same bin edges, e.g. `np.histogram2d` with explicit edges).
+4. Recipes do not carry plots yet, and importing an exported script drops its plots
+   (skipped, not read back into `Node.plots`).
 5. Theme: pyqtgraph colours follow the Qt palette (light / dark); date axis labels use the
-   system locale, not the app language.
+   system locale, not the app language; the "other" group label is not translated (it is
+   also the label in the generated code).
 
 ## Reproducing
 

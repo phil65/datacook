@@ -391,7 +391,9 @@ class PlotDock(QtWidgets.QWidget):
             combo.clear()
             combo.addItem(str(_("Unsaved plot")), -1)
             for i, record in enumerate(self.node_plots()):
-                combo.addItem(_saved_label(i, record, self.registry), i)
+                label = _saved_label(i, record, self.registry)
+                combo.addItem(label, i)
+                combo.setItemData(combo.count() - 1, label, QtCore.Qt.ItemDataRole.ToolTipRole)
             index = -1 if self.saved_index is None else self.saved_index
             combo.setCurrentIndex(combo.findData(index))
         finally:
