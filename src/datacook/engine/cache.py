@@ -83,6 +83,11 @@ class FrameCache:
             self._refs[address] += 1
         return self._evict(keep=key)
 
+    def fits(self, buffers: dict[int, int]) -> bool:
+        """True if a frame with these buffers fits in the budget without evicting anything."""
+        extra = sum(size for address, size in buffers.items() if address not in self._sizes)
+        return self._used + extra <= self.budget
+
     def discard(self, key: str) -> bool:
         entry = self._entries.pop(key, None)
         if entry is None:

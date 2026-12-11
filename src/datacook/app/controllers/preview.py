@@ -148,6 +148,7 @@ class PreviewController(QtCore.QObject):
     def cancel(self) -> None:
         """Close the preview without committing."""
         self.jobs.cancel(SLOT)
+        self.session.drop_evaluated()  # the full result kept for a commit (engine)
         self.pins.release(SLOT)
         self.slot.clear()
         self._requested = self._pending = self._awaiting = self._base = None

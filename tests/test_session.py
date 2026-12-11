@@ -516,3 +516,166 @@ def test_session_close_prevents_post_close_caching() -> None:
     session.materialize(src.id)
     session.close()
     assert session.cached_ids() == ()
+
+
+class _Counting(combine.GroupByAggregate):
+    """Group-by (no head path: previews compute it in full) counting its applications."""
+
+    id = "counting_groupby"
+    calls = 0
+
+    @classmethod
+    def apply(cls, params: Any, *inputs: pd.DataFrame) -> pd.DataFrame:
+        cls.calls += 1
+        return super().apply(params, *inputs)
+
+
+class _CountingSort(rows.SortRows):
+    """Sort (head path: previews compute only the shown rows) counting full applications."""
+
+    id = "counting_sort"
+    calls = 0
+
+    @classmethod
+    def apply(cls, params: Any, *inputs: pd.DataFrame) -> pd.DataFrame:
+        cls.calls += 1
+        return super().apply(params, *inputs)
+
+
+class _CountingFilter(rows.FilterRows):
+    """Filter (head path) counting full applications."""
+
+    id = "counting_filter"
+    calls = 0
+
+    @classmethod
+    def apply(cls, params: Any, *inputs: pd.DataFrame) -> pd.DataFrame:
+        cls.calls += 1
+        return super().apply(params, *inputs)
+
+
+_COUNTING = (_Counting, _CountingSort, _CountingFilter)
+
+
+@pytest.fixture
+def counting() -> Session:
+    from datacook.engine.ops import default_ops
+
+    registry = default_ops()
+    for op in _COUNTING:
+        registry.register(op)
+        op.calls = 0
+    with Session(registry=registry) as s:
+        yield s
+
+
+def _group(by: str = "g") -> Any:
+    return _Counting.record(by=[by], aggregations=[{"column": "x", "func": "sum"}])
+
+
+def _grouped(session: Session, n: int = 20):
+    data = {"g": [i % 4 for i in range(n)], "k": list(range(n)), "x": [float(i) for i in range(n)]}
+    return session.add(sources.InlineData.record(data=data))
+
+
+def test_commit_reuses_the_previewed_result(counting: Session) -> None:
+    session = counting
+    src = _grouped(session)
+    record = _group()
+    preview = session.evaluate(record, [src], head=3)
+    assert _Counting.calls == 1
+    assert session.memory().cached_nodes == 1  # the kept result is no cached node
+    assert session.cached_ids() == (src.id,)
+    node = session.add(record, [src])
+    frame = session.materialize(node.id)
+    assert _Counting.calls == 1  # committed: no second computation
+    assert frame["g"].tolist() == [0, 1, 2, 3]
+    assert frame["x_sum"].tolist()[:3] == preview["x_sum"].tolist() == [40.0, 45.0, 50.0]
+    # used once: an identical second node computes
+    other = session.add(record, [src])
+    session.materialize(other.id)
+    assert _Counting.calls == 2
+
+
+def test_kept_preview_result_needs_same_record_and_generations(counting: Session) -> None:
+    session = counting
+    src = _grouped(session)
+    record = _group()
+    session.evaluate(record, [src], head=3)
+    session.materialize(session.add(_group("k"), [src]).id)  # other params
+    assert _Counting.calls == 2
+    session.evaluate(record, [src], head=3)
+    data = {"g": [1, 1, 2], "k": [0, 1, 2], "x": [1.0, 2.0, 3.0]}
+    session.update(src.id, params=type(src.record.params)(data=data))
+    node = session.add(record, [src])
+    assert session.materialize(node.id)["x_sum"].tolist() == [3.0, 3.0]  # parent changed
+    assert _Counting.calls == 4
+
+
+def test_kept_preview_result_is_budgeted_and_droppable(counting: Session) -> None:
+    session = counting
+    src = _grouped(session, n=1000)
+    session.materialize(src.id)
+    record = _group("k")
+    session.set_memory_budget(session.memory().used)  # nothing more fits
+    session.evaluate(record, [src])
+    assert session.memory().used == session.memory().budget  # not kept, nothing evicted
+    assert session.cached_ids() == (src.id,)
+    session.set_memory_budget(2**30)
+    before = session.memory().used
+    session.evaluate(record, [src])
+    used = session.memory().used
+    assert used > before
+    assert session.cached_ids() == (src.id,)
+    session.drop_evaluated()
+    assert session.memory().used < used
+    session.materialize(session.add(record, [src]).id)
+    assert _Counting.calls == 3
+
+
+@pytest.mark.parametrize(
+    ("record", "expected"),
+    [
+        (
+            _CountingSort.record(by=["x"], ascending=False),
+            lambda df: df.sort_values("x", ascending=False),
+        ),
+        (_CountingSort.record(by=["g", "k"]), lambda df: df.sort_values(["g", "k"])),
+        (_CountingFilter.record(expr="x > 20"), lambda df: df.query("x > 20")),
+    ],
+    ids=["sort", "sort-keys", "filter"],
+)
+def test_head_preview_is_never_committed(counting: Session, record: Any, expected: Any) -> None:
+    """A preview that computed only the shown rows: the commit computes the full op."""
+    import pandas as pd
+
+    session = counting
+    src = _grouped(session, n=200)
+    op = session.registry[record.op_id]
+    preview = session.evaluate(record, [src], head=5)
+    assert len(preview) == 5
+    assert op.calls == 0  # the head path ran, not the full op
+    frame = session.materialize(session.add(record, [src]).id)
+    assert op.calls == 1  # computed on commit
+    pd.testing.assert_frame_equal(frame, expected(session.materialize(src.id)))
+    assert len(frame) == (179 if record.op_id == "counting_filter" else 200)
+    pd.testing.assert_frame_equal(preview, frame.head(5))
+
+
+def test_head_preview_drops_an_older_kept_result(counting: Session) -> None:
+    session = counting
+    src = _grouped(session, n=200)
+    session.materialize(src.id)
+    used = session.memory().used
+    session.evaluate(_group(), [src], head=3)  # full: kept
+    assert session.memory().used > used
+    session.evaluate(_CountingSort.record(by=["x"]), [src], head=3)  # head only
+    assert session.memory().used == used
+    session.materialize(session.add(_group(), [src]).id)
+    assert _Counting.calls == 2  # the kept result was released, so computed again
+
+
+def test_readers_are_not_kept(session: Session) -> None:
+    record = sources.InlineData.record(data={"k": [1, 2]})
+    session.evaluate(record, [])
+    assert session.memory().used == 0

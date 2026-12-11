@@ -96,6 +96,8 @@ class FakeSession:
         """Every request made, in order (resolved ones included)."""
         self.events: list[Event] = []
         """Every event emitted, in order."""
+        self.dropped_evaluated = 0
+        """Calls of `drop_evaluated()`."""
 
     @property
     def registry(self) -> Registry[type[Op]]:
@@ -333,6 +335,10 @@ class FakeSession:
     def cached_ids(self) -> tuple[str, ...]:
         with self._lock:
             return tuple(self._cache)
+
+    def drop_evaluated(self) -> None:
+        """The engine releases its kept preview result; the fake only counts the calls."""
+        self.dropped_evaluated += 1
 
     def is_cached(self, node_id: str) -> bool:
         with self._lock:
