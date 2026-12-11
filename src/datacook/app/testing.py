@@ -492,4 +492,5 @@ class FakeSession:
             if wanted is None or node.id in wanted:
                 lines.append(f"# {node.name or node.op_id}")
                 spans[node.id] = (len(lines), len(lines))
-        return Script("\n".join(lines) + "\n", spans)
+        variables = dict.fromkeys(spans, "df")
+        return Script("\n".join(lines) + "\n", spans, variables)

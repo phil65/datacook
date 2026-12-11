@@ -8,7 +8,7 @@ parent's first input (merge) or when the parent is named (named nodes keep their
 """
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import re
 from typing import TYPE_CHECKING
 
@@ -53,6 +53,8 @@ class Script:
     spans: dict[str, tuple[int, int]]
     """`{node_id: (first, last)}`: 1-based, inclusive line numbers of the node's block
     (its `# label` comment line through its last code line)."""
+    variables: dict[str, str] = field(default_factory=dict)
+    """`{node_id: variable}`: the variable holding each node's frame after its block."""
 
 
 def render(
@@ -103,7 +105,7 @@ def render(
         spans[node_id] = (line, line + n_lines - 1)
         line += n_lines + 1  # blank line between parts
         parts.append(block)
-    return Script("\n\n".join(parts) + "\n", spans)
+    return Script("\n\n".join(parts) + "\n", spans, variables)
 
 
 def script(

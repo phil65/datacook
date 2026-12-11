@@ -1,0 +1,265 @@
+"""Plot kinds, plot records and the data a renderer draws (Qt-free).
+
+A plot is declarative, like a step: a `PlotRecord` (plot kind id + frozen `Params`, column
+names carry the same UI hints as op params) on one node's frame. Its kind
+
+- `prepare(params, source, view)` turns the frame into `PlotData`: small arrays sized by
+  the view (pixels, bins), never by the rows (`reduce`); runs on a worker thread;
+- `to_code(params, var)` gives the pandas / matplotlib code that draws the same plot from
+  the script's variable `var`, so a plot is code like every step.
+
+Renderers (the app's plot dock) only know `PlotData` and its layers, not the kinds: a new
+kind (entry point group `datacook.plots`) needs no renderer change as long as it returns
+the existing layer types.
+"""
+
+from dataclasses import dataclass, field
+import re
+import threading
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
+
+import pydantic
+lazy import numpy as np
+
+from datacook.i18n import LazyText
+lazy from datacook.engine import frames
+lazy from datacook.engine.plots import reduce
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+    from datacook.engine.frames import AxisKind, Frame
+    from datacook.engine.registry import Registry
+
+
+class PlotParams(pydantic.BaseModel):
+    """Base for plot parameters: immutable, unknown keys rejected (like op `Params`).
+
+    An empty string counts as "not set" (an empty column chooser): optional fields get
+    None, required ones fail validation.
+    """
+
+    model_config = pydantic.ConfigDict(frozen=True, extra="forbid")
+
+    @pydantic.model_validator(mode="before")
+    @classmethod
+    def _empty_is_unset(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            return {k: None if v == "" else v for k, v in data.items()}
+        return data
+
+
+@dataclass(frozen=True, slots=True)
+class PlotRecord:
+    """What a saved plot stores: the plot kind id plus its (immutable) params."""
+
+    plot_id: str
+    params: PlotParams
+
+    def to_json(self) -> dict[str, Any]:
+        return {"plot": self.plot_id, "params": self.params.model_dump(mode="json")}
+
+    @classmethod
+    def from_json(
+        cls, data: Mapping[str, Any], registry: Registry[type[PlotKind]] | None = None
+    ) -> PlotRecord:
+        from datacook.engine.plots import default_plots
+
+        kind = (registry if registry is not None else default_plots())[data["plot"]]
+        return cls(kind.id, kind.Params.model_validate(data.get("params", {})))
+
+
+@dataclass(frozen=True, slots=True)
+class View:
+    """What the renderer shows: its size in pixels and the visible data ranges.
+
+    `None` ranges = everything (the first render, "zoom to fit").
+    """
+
+    width: int = 1000
+    height: int = 600
+    x_range: tuple[float, float] | None = None
+    y_range: tuple[float, float] | None = None
+
+
+# --- what renderers draw -----------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class XYLayer:
+    """Points of one series, connected (`"line"`) or not (`"markers"`)."""
+
+    name: str
+    x: np.ndarray
+    y: np.ndarray
+    style: Literal["line", "markers"] = "line"
+
+
+@dataclass(frozen=True, slots=True)
+class BinsLayer:
+    """Bars over numeric bins (histogram): `edges` has one more entry than `heights`."""
+
+    name: str
+    edges: np.ndarray
+    heights: np.ndarray
+
+
+@dataclass(frozen=True, slots=True)
+class CategoryLayer:
+    """One bar per label (bar chart)."""
+
+    name: str
+    labels: tuple[str, ...]
+    heights: np.ndarray
+
+
+@dataclass(frozen=True, slots=True)
+class DensityLayer:
+    """Points per pixel cell (`counts[row, col]`, row 0 = lowest y), drawn as an image."""
+
+    name: str
+    counts: np.ndarray
+    x_range: tuple[float, float]
+    y_range: tuple[float, float]
+
+
+type Layer = XYLayer | BinsLayer | CategoryLayer | DensityLayer
+
+
+@dataclass(frozen=True, slots=True)
+class PlotData:
+    layers: tuple[Layer, ...]
+    x_label: str = ""
+    y_label: str = ""
+    x_kind: AxisKind = "number"
+    """`"time"`: x values are seconds since the epoch (a date axis)."""
+    x_bounds: tuple[float, float] | None = None
+    """Full data range in x (zoom to fit, pan limits); None for category axes."""
+    y_bounds: tuple[float, float] | None = None
+    rows: int = 0
+    """Rows of the frame."""
+    note: str = ""
+    """How the data was reduced, for a status line (e.g. "min / max per pixel")."""
+    points: int = field(default=0)
+    """Points / bars / cells handed to the renderer."""
+
+
+# --- frame access ------------------------------------------------------------------------
+
+
+class PlotSource:
+    """A frame plus memoized plot columns (float64 arrays), shared by successive prepares.
+
+    Zooming re-runs `prepare` on the same frame; the column conversion (a copy only for
+    arrow columns with nulls, timestamps) and the sortedness check happen once. Thread-safe.
+    """
+
+    def __init__(self, frame: Frame) -> None:
+        self.frame = frame
+        self._lock = threading.Lock()
+        self._values: dict[str, tuple[np.ndarray, AxisKind]] = {}
+        self._sorted: dict[str, bool] = {}
+        self._ranges: dict[str, tuple[float, float] | None] = {}
+
+    @property
+    def rows(self) -> int:
+        return len(self.frame)
+
+    def column_names(self) -> list[str]:
+        return [str(c) for c in self.frame.columns]
+
+    def values(self, column: str) -> tuple[np.ndarray, AxisKind]:
+        with self._lock:
+            if column not in self._values:
+                self._values[column] = frames.plot_values(self.frame, column)
+            return self._values[column]
+
+    def row_numbers(self) -> np.ndarray:
+        with self._lock:
+            if "\0rows" not in self._values:
+                self._values["\0rows"] = (np.arange(self.rows, dtype=np.float64), "number")
+            return self._values["\0rows"][0]
+
+    def is_sorted(self, column: str | None) -> bool:
+        if column is None:
+            return True
+        values, _kind = self.values(column)
+        with self._lock:
+            if column not in self._sorted:
+                self._sorted[column] = reduce.is_sorted(values)
+            return self._sorted[column]
+
+    def range(self, column: str) -> tuple[float, float] | None:
+        values, _kind = self.values(column)
+        with self._lock:
+            if column not in self._ranges:
+                self._ranges[column] = reduce.finite_range(values)
+            return self._ranges[column]
+
+
+# --- plot kinds --------------------------------------------------------------------------
+
+
+class PlotKind:
+    """Base class of plot kinds; subclasses set the metadata and the two classmethods."""
+
+    id: ClassVar[str]
+    title: ClassVar[LazyText]
+    description: ClassVar[LazyText] = LazyText("")
+    icon: ClassVar[str] = "mdi.chart-line"
+    Params: ClassVar[type[PlotParams]] = PlotParams
+    primary: ClassVar[str] = ""
+    """The params field that follows the selected column (app: "use selected column")."""
+    zoomable: ClassVar[bool] = False
+    """True: `prepare` depends on `View` ranges (re-run on zoom / pan)."""
+    imports: ClassVar[tuple[str, ...]] = ("import matplotlib.pyplot as plt",)
+
+    @classmethod
+    def prepare(cls, params: Any, source: PlotSource, view: View) -> PlotData:
+        raise NotImplementedError
+
+    @classmethod
+    def to_code(cls, params: Any, var: str) -> str:
+        """Statements drawing the plot from the frame variable `var` (matplotlib backend)."""
+        raise NotImplementedError
+
+    @classmethod
+    def defaults(cls, columns: Sequence[tuple[str, str]], selected: str | None) -> dict[str, Any]:
+        """Params for a new plot of this kind from `(name, dtype)` columns (may be partial)."""
+        return {}
+
+    @classmethod
+    def record(cls, params: PlotParams | None = None, /, **kwargs: Any) -> PlotRecord:
+        return PlotRecord(cls.id, params if params is not None else cls.Params(**kwargs))
+
+
+# --- dtype classification (from summaries, without the frame) ----------------------------
+
+_NUMERIC = re.compile(
+    r"^(u?int\d*|float\d*|double|halffloat|decimal\d*|bool|boolean|Int\d+|UInt\d+|Float\d+)\b"
+)
+_TIME = re.compile(r"^(timestamp|date\d*|datetime64)")
+
+
+def dtype_kind(dtype: str) -> Literal["number", "time", "other"]:
+    """Classify a dtype name from a `FrameSummary` (`"double[pyarrow]"`, `"datetime64[us]"`)."""
+    if _TIME.match(dtype):
+        return "time"
+    if _NUMERIC.match(dtype):
+        return "number"
+    return "other"
+
+
+def pick(
+    columns: Sequence[tuple[str, str]],
+    kind: Literal["number", "time", "other"],
+    *,
+    prefer: str | None = None,
+    skip: Sequence[str] = (),
+) -> str | None:
+    """`prefer` if it has that kind, else the first column of that kind (not in `skip`)."""
+    kinds = {name: dtype_kind(dtype) for name, dtype in columns}
+    if prefer is not None and kinds.get(prefer) == kind:
+        return prefer
+    return next((n for n, k in kinds.items() if k == kind and n not in skip), None)

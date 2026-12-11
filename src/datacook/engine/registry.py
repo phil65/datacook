@@ -1,8 +1,8 @@
-"""Entry-point registries for ops (`datacook.ops`) and writers (`datacook.writers`).
+"""Entry-point registries for ops, writers and plot kinds.
 
-Built-in ops and writers are registered through the package's own entry points, exactly
-like third-party plugins. A registry loads its group once (thread-safe) and can also take
-explicit classes (tests, embedding).
+Groups `datacook.ops`, `datacook.writers`, `datacook.plots`. Built-ins are registered
+through the package's own entry points, exactly like third-party plugins. A registry loads
+its group once (thread-safe) and can also take explicit classes (tests, embedding).
 """
 
 import threading
@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
 OPS_GROUP = "datacook.ops"
 WRITERS_GROUP = "datacook.writers"
+PLOTS_GROUP = "datacook.plots"
 
 
 class HasId(Protocol):

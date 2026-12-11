@@ -1,0 +1,422 @@
+"""Plot dock: one plot of the displayed frame, as a declarative record + generated code.
+
+- Shows the frame of the *displayed* slot (`app.state.display`: current node or preview),
+  like the Columns dock; a new frame re-prepares the plot (and fits the view).
+- The plot is a `PlotRecord` (engine `plots`): a kind from the registry (entry points
+  `datacook.plots`) and its params, edited in a `ParamsForm` with the same column choosers
+  as step params. "Follow selected column" puts `app.state.column` into the kind's
+  primary field (histogram column, bar categories, line / scatter values).
+- `PlotKind.prepare` runs on the view pool (`app.jobs.submit_view`, slot "plot"); a newer
+  request replaces the old one, a result for an outdated frame / record / view is dropped.
+  The renderer gets reduced data only (min / max per pixel, density, bins); zooming in a
+  zoomable kind (line, scatter) re-prepares for the visible ranges.
+- "Copy code" puts a runnable script on the clipboard: the steps up to the node plus the
+  plot's pandas / matplotlib code (`plots.plot_script`).
+- Drawing needs pyqtgraph (extra `plots`); without it the dock still edits the plot and
+  copies its code, and says how to install the extra.
+- Hidden (a tab behind Code): no work until shown. Qt keeps the widgets of a tab that is
+  not current `isVisible()`, so `install()` follows the dock's `visibilityChanged`.
+"""
+
+import functools
+import logging
+from typing import TYPE_CHECKING, Any
+
+from prettyqt.qt import QtCore, QtGui, QtWidgets
+
+from datacook import i18n
+from datacook.app.uimodules import DockSpec
+from datacook.app.widgets.columnchooser import form_factories
+from datacook.app.widgets.paramsform import ParamsForm
+from datacook.engine.plots import (
+    PlotRecord,
+    PlotSource,
+    View,
+    default_plots,
+    dtype_kind,
+    plot_code,
+    plot_script,
+)
+from datacook.i18n import _
+
+
+if TYPE_CHECKING:
+    import concurrent.futures
+
+    from cutepandas.pandasmodels import DataFrameHolder
+
+    from datacook.app.controllers import AppController
+    from datacook.app.mainwindow import MainWindow
+    from datacook.app.widgets.plotview import PlotView
+    from datacook.engine.plots import PlotData, PlotKind, PlotParams
+
+
+logger = logging.getLogger(__name__)
+
+PLOT_SLOT = "plot"
+"""`JobRunner` slot of the plot preparation job."""
+
+
+def plot_view_class() -> type[PlotView] | None:
+    """The renderer widget class, None without pyqtgraph (the `plots` extra)."""
+    try:
+        from datacook.app.widgets.plotview import PlotView
+    except ImportError as e:
+        if e.name != "pyqtgraph":
+            raise
+        return None
+    return PlotView
+
+
+class PlotDock(QtWidgets.QWidget):
+    """Plot kind + params form (left), plot (right), status line."""
+
+    def __init__(self, app: AppController, parent: QtWidgets.QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.app = app
+        self.registry = default_plots()
+        self.kind: type[PlotKind] = self.registry["histogram"]
+        self.form: ParamsForm | None = None
+        self.record: PlotRecord | None = None
+        self.source: PlotSource | None = None
+        """The displayed frame with its memoized plot columns (dropped on a frame change)."""
+        self.last_code = ""
+        self._column_editors: list[QtWidgets.QWidget] = []
+        self._display = ""
+        self._epoch = 0
+        self._key: tuple[Any, ...] | None = None
+        self._dirty = False
+        self._shown = True
+        """False while the dock is closed or a tab behind another dock (`set_shown`)."""
+        self._alive = [True]
+
+        self.kind_combo = QtWidgets.QComboBox()
+        self.kind_combo.setObjectName("plot-kind")
+        for kind in self.registry:
+            self.kind_combo.addItem(str(kind.title), kind.id)
+        self.kind_combo.setCurrentIndex(self.kind_combo.findData(self.kind.id))
+        self.follow = QtWidgets.QCheckBox()
+        self.follow.setObjectName("plot-follow")
+        self.follow.setChecked(True)
+        self.copy_button = QtWidgets.QPushButton()
+        self.copy_button.setObjectName("plot-copy-code")
+        self.fit_button = QtWidgets.QPushButton()
+        self.fit_button.setObjectName("plot-fit")
+        self.status = QtWidgets.QLabel()
+        self.status.setObjectName("plot-status")
+        self.status.setWordWrap(True)
+        self.form_area = QtWidgets.QScrollArea()
+        self.form_area.setWidgetResizable(True)
+        self.form_area.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+        self.form_area.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        view_class = plot_view_class()
+        self.view: PlotView | None = view_class() if view_class is not None else None
+        self.placeholder = QtWidgets.QLabel()
+        self.placeholder.setObjectName("plot-placeholder")
+        self.placeholder.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+        self.placeholder.setWordWrap(True)
+        self.placeholder.setEnabled(False)
+
+        left = QtWidgets.QWidget()
+        left_box = QtWidgets.QVBoxLayout(left)
+        left_box.setContentsMargins(8, 6, 4, 6)
+        left_box.setSpacing(6)
+        left_box.addWidget(self.kind_combo)
+        left_box.addWidget(self.form_area, 1)
+        left_box.addWidget(self.follow)
+        buttons = QtWidgets.QHBoxLayout()
+        buttons.addWidget(self.fit_button)
+        buttons.addWidget(self.copy_button)
+        left_box.addLayout(buttons)
+        right = QtWidgets.QWidget()
+        right_box = QtWidgets.QVBoxLayout(right)
+        right_box.setContentsMargins(0, 0, 0, 2)
+        right_box.setSpacing(2)
+        if self.view is not None:
+            right_box.addWidget(self.view, 1)
+        right_box.addWidget(self.placeholder, 1)
+        right_box.addWidget(self.status)
+        splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
+        splitter.addWidget(left)
+        splitter.addWidget(right)
+        splitter.setStretchFactor(1, 1)
+        splitter.setSizes([260, 740])
+        layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(splitter)
+
+        alive, jobs = self._alive, app.jobs
+
+        def _on_destroyed(_obj: object = None) -> None:
+            alive[0] = False
+            jobs.cancel(PLOT_SLOT)
+
+        self.destroyed.connect(_on_destroyed)
+        self.kind_combo.currentIndexChanged.connect(self._on_kind_chosen)
+        self.copy_button.clicked.connect(self.copy_code)
+        self.fit_button.clicked.connect(lambda: self.refresh(fit=True))
+        if self.view is not None:
+            self.view.view_changed.connect(self._on_view_changed)
+        app.nodes.slot.holder.changed.connect(self._on_node_holder_changed)
+        app.preview.slot.holder.changed.connect(self._on_preview_holder_changed)
+        app.state.display_changed.connect(self._on_display_changed)
+        app.state.column_changed.connect(self._on_column_changed)
+        app.state.language_changed.connect(self.retranslate)
+        self._build_form()
+        self._on_display_changed(app.state.display)
+        self.retranslate()
+
+    # --- what is shown -----------------------------------------------------------------
+    @property
+    def holder(self) -> DataFrameHolder:
+        slot = self.app.preview.slot if self._display == "preview" else self.app.nodes.slot
+        return slot.holder
+
+    def columns(self, _index: int = 0) -> list[str]:
+        return self.source.column_names() if self.source is not None else []
+
+    def column_dtypes(self) -> list[tuple[str, str]]:
+        if self.source is None:
+            return []
+        return [(str(n), str(t)) for n, t in self.source.frame.dtypes.items()]
+
+    def _on_display_changed(self, display: str) -> None:
+        if display != self._display:
+            self._display = display
+            self._on_frame_changed()
+
+    def _on_node_holder_changed(self, _origin: object = None) -> None:
+        if self._display == "node":
+            self._on_frame_changed()
+
+    def _on_preview_holder_changed(self, _origin: object = None) -> None:
+        if self._display == "preview":
+            self._on_frame_changed()
+
+    def _on_frame_changed(self) -> None:
+        self._epoch += 1
+        frame = self.holder.df
+        self.source = PlotSource(frame) if frame is not None else None
+        for editor in self._column_editors:
+            editor.set_columns(self.columns())  # ty: ignore[missing-attribute]
+        if self.source is not None and (self.form is None or not self.form.is_valid()):
+            self._load_defaults()
+        self.refresh(fit=True)
+
+    # --- plot record -------------------------------------------------------------------
+    def set_kind(self, kind_id: str) -> None:
+        self.kind_combo.setCurrentIndex(self.kind_combo.findData(kind_id))
+
+    def _on_kind_chosen(self, index: int) -> None:
+        kind_id = self.kind_combo.itemData(index)
+        if kind_id and kind_id != self.kind.id:
+            self.kind = self.registry[kind_id]
+            self._build_form()
+            self.refresh(fit=True)
+
+    def _build_form(self) -> None:
+        self.record = None
+        self._column_editors = []
+        if (old := self.form_area.takeWidget()) is not None:
+            old.deleteLater()
+        factories = form_factories(self.columns, (), self._column_editors)
+        form = ParamsForm(
+            self.kind.Params,
+            debounce_ms=self.app.state.settings.preview_debounce_ms,
+            widget_factories=factories,
+            translate=i18n.translate,
+        )
+        form.setObjectName("plot-form")
+        form.configure_layout(margins=(0, 2, 2, 2), vertical_spacing=6, horizontal_spacing=8)
+        self.form = form
+        container = QtWidgets.QWidget()
+        box = QtWidgets.QVBoxLayout(container)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.addWidget(form)
+        box.addStretch(1)
+        self.form_area.setWidget(container)
+        self._load_defaults()
+        form.value_changed.connect(self._on_params)
+        form.errors_changed.connect(self._on_form_errors)
+
+    def _load_defaults(self) -> None:
+        if self.form is None:
+            return
+        defaults = self.kind.defaults(self.column_dtypes(), self.app.state.column)
+        if defaults:
+            self.form.set_raw_value(defaults)
+        self._take_form_value()
+
+    def _take_form_value(self) -> None:
+        if self.form is not None:
+            params = self.form.get_value()
+            self.record = self.kind.record(params) if params is not None else None
+
+    def set_params(self, **values: Any) -> None:
+        """Change fields of the plot (tests, other docks); validated, then redrawn."""
+        if self.form is not None:
+            self.form.set_raw_value(values)
+            self._take_form_value()
+            self.refresh(fit=True)
+
+    def _on_params(self, params: PlotParams) -> None:
+        record = self.kind.record(params)
+        if record != self.record:
+            self.record = record
+            self.refresh(fit=True)
+
+    def _on_form_errors(self, errors: dict[str, str]) -> None:
+        if errors:
+            self.record = None
+            self.refresh(fit=True)
+
+    def _on_column_changed(self, column: object) -> None:
+        if not self.follow.isChecked() or self.form is None or column is None:
+            return
+        field = self.kind.primary
+        kinds = dict(self.column_dtypes())
+        if not field or column not in kinds:
+            return
+        if self.kind.id != "bar" and dtype_kind(kinds[str(column)]) == "other":
+            return  # not numeric: keep the plot
+        annotation = self.kind.Params.model_fields[field].annotation
+        value: Any = [column] if getattr(annotation, "__origin__", None) is list else column
+        self.set_params(**{field: value})
+
+    # --- preparing and drawing ---------------------------------------------------------
+    def set_shown(self, shown: bool) -> None:
+        """The dock became visible / hidden (`QDockWidget.visibilityChanged`)."""
+        self._shown = shown
+        if shown and self._dirty:
+            self.refresh(fit=True)
+
+    def showEvent(self, event: QtGui.QShowEvent) -> None:  # noqa: N802
+        super().showEvent(event)
+        if self._dirty:
+            self.refresh(fit=True)
+
+    def refresh(self, *, fit: bool = False, view: View | None = None) -> None:
+        """(Re)prepare the plot; `fit`: whole data range, else the given / current view."""
+        if not self._shown or (self.window().isVisible() and not self.isVisible()):
+            self._dirty = True
+            return
+        self._dirty = False
+        self.placeholder.setVisible(self.view is None or self.record is None)
+        if self.view is not None:
+            self.view.setVisible(self.record is not None)
+        if self.source is None or self.record is None:
+            self._cancel()
+            if self.view is not None:
+                self.view.clear()
+            self._set_status()
+            return
+        if view is None:
+            view = self.view.view(ranges=not fit) if self.view is not None else View()
+        key = (self._epoch, self.record, view)
+        if key == self._key:
+            return
+        self._key = key
+        self.app.jobs.submit_view(
+            PLOT_SLOT,
+            _prepare,
+            self.kind,
+            self.record.params,
+            self.source,
+            view,
+            on_done=functools.partial(self._on_prepared, key, fit),
+        )
+        self._set_status(str(_("Preparing plot…")))
+
+    def _on_view_changed(self, view: View) -> None:
+        if self.kind.zoomable and self.record is not None:
+            self.refresh(view=view)
+
+    def _cancel(self) -> None:
+        if self._key is not None:
+            self.app.jobs.cancel(PLOT_SLOT)
+        self._key = None
+
+    def _on_prepared(
+        self, key: tuple[Any, ...], fit: bool, future: concurrent.futures.Future[PlotData]
+    ) -> None:
+        """GUI thread: draw the result if it still belongs to what is shown."""
+        if not self._alive[0] or key != self._key:
+            return
+        try:
+            data = future.result()
+        except Exception as e:  # noqa: BLE001
+            self._key = None
+            if self.view is not None:
+                self.view.clear()
+            self._set_status(str(_("Cannot plot: {error}")).format(error=e), error=True)
+            return
+        if self.view is not None:
+            self.view.show_data(data, fit=fit)
+        parts = [
+            str(_("{rows:,} rows")).format(rows=data.rows),
+            str(_("{points:,} drawn")).format(points=data.points),
+        ]
+        if data.note:
+            parts.append(data.note)
+        self._set_status(" · ".join(parts))
+
+    def _set_status(self, text: str = "", *, error: bool = False) -> None:
+        self.status.setText(text)
+        self.status.setProperty("error", error)
+        if self.view is None:
+            text = str(
+                _('Install the "plots" extra (pip install "datacook-app[plots]") to draw plots.')
+            )
+        elif self.source is None:
+            text = str(_("Select a step to plot its data."))
+        else:
+            text = str(_("Choose the columns to plot."))
+        self.placeholder.setText(text)
+
+    # --- code ----------------------------------------------------------------------------
+    def code(self) -> str:
+        """Script drawing the plot: the steps up to the shown node, then the plot code."""
+        if self.record is None:
+            return ""
+        node_id = self.app.state.current
+        if self._display == "node" and node_id is not None:
+            script = self.app.session.render_code([node_id])
+            if node_id in script.variables:
+                return plot_script(script, node_id, self.record, self.registry)
+        return plot_code(self.record, "df", self.registry) + "\n"
+
+    def copy_code(self) -> None:
+        self.last_code = self.code()
+        if self.last_code:
+            QtWidgets.QApplication.clipboard().setText(self.last_code)
+            self._set_status(str(_("Plot code copied to the clipboard.")))
+
+    # --- i18n --------------------------------------------------------------------------
+    def retranslate(self, _language: object = None) -> None:
+        for i in range(self.kind_combo.count()):
+            self.kind_combo.setItemText(i, str(self.registry[self.kind_combo.itemData(i)].title))
+        self.follow.setText(str(_("Follow selected column")))
+        self.copy_button.setText(str(_("Copy code")))
+        self.fit_button.setText(str(_("Fit")))
+        if self.form is not None:
+            self.form.retranslate()
+        self._set_status(self.status.text())
+
+
+def _prepare(kind: type[PlotKind], params: PlotParams, source: PlotSource, view: View) -> PlotData:
+    """View pool: reduce the frame to what the view shows."""
+    return kind.prepare(params, source, view)
+
+
+def create(app: AppController, window: MainWindow) -> QtWidgets.QWidget:
+    return PlotDock(app)
+
+
+DOCKS = (DockSpec("plots", _("Plot"), "bottom", create, tabify_with="code"),)
+
+
+def install(app: AppController, window: MainWindow) -> None:
+    widget = window.widgets["plots"]
+    dock = window.docks["plots"]
+    if isinstance(widget, PlotDock):
+        dock.visibilityChanged.connect(widget.set_shown)

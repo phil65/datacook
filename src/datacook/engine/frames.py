@@ -11,6 +11,7 @@ its backend (`Op.backend`); `ensure_backend()` is the conversion point when a se
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
+lazy import numpy as np
 lazy import pandas as pd
 lazy import pyarrow as pa
 lazy import pyarrow.compute as pc
@@ -162,3 +163,72 @@ def buffers(frame: Frame) -> dict[int, int]:
         # masked arrays, empty columns: no stable address, count as unshared
         result[-(i + 1) - (id(frame) << 16)] = int(col.memory_usage(index=False, deep=True))
     return result
+
+
+# --- plotting ----------------------------------------------------------------------------
+
+type AxisKind = Literal["number", "time"]
+
+_TIME_UNITS = {"s": 1.0, "ms": 1e3, "us": 1e6, "ns": 1e9}
+
+
+def plot_values(frame: Frame, column: str) -> tuple[np.ndarray, AxisKind]:
+    """A column as float64 values for plotting (NaN for nulls) plus its axis kind.
+
+    Numbers and booleans as they are; dates and timestamps as seconds since the epoch
+    (UTC for time zone aware columns), axis kind `"time"`. Arrow columns without nulls are
+    not copied. Other columns (text, categories) raise `TypeError`.
+    """
+    series = frame[column]
+    dtype = series.dtype
+    pa_array = getattr(series.array, "_pa_array", None)
+    if pa_array is not None:
+        typ = pa_array.type
+        if pa.types.is_date(typ) or pa.types.is_timestamp(typ):
+            if pa.types.is_date(typ):
+                pa_array = pc.cast(pa_array, pa.timestamp("s"))
+            unit = pa_array.type.unit
+            ints = pc.cast(pa_array, pa.int64()).to_numpy()  # nulls -> NaN (float64)
+            return np.asarray(ints, dtype=np.float64) / _TIME_UNITS[unit], "time"
+        if pa.types.is_integer(typ) or pa.types.is_floating(typ) or pa.types.is_boolean(typ):
+            return series.to_numpy(dtype=np.float64, na_value=np.nan), "number"
+        if pa.types.is_decimal(typ):
+            return series.to_numpy(dtype=np.float64, na_value=np.nan), "number"
+    elif pd.api.types.is_datetime64_any_dtype(dtype):
+        if getattr(dtype, "tz", None) is not None:
+            series = series.dt.tz_convert(None)
+        stamps = series.to_numpy(dtype="datetime64[ns]")
+        values = stamps.view(np.int64).astype(np.float64) / 1e9
+        values[np.isnat(stamps)] = np.nan
+        return values, "time"
+    elif pd.api.types.is_bool_dtype(dtype) or (
+        pd.api.types.is_numeric_dtype(dtype) and not isinstance(dtype, pd.CategoricalDtype)
+    ):
+        return series.to_numpy(dtype=np.float64, na_value=np.nan), "number"
+    msg = f"column {column!r} ({dtype}) is not numeric or date / time"
+    raise TypeError(msg)
+
+
+def category_values(
+    frame: Frame,
+    by: str,
+    column: str | None,
+    agg: str,
+    top: int,
+    order: Literal["value", "label"],
+) -> tuple[list[str], np.ndarray]:
+    """Bar chart data: `df[by].value_counts()` (column None) or `groupby(by)[column].agg`.
+
+    The `top` largest values, then (`order="label"`) sorted by label; the same pandas calls
+    as the generated plot code (`engine.plots.kinds.BarPlot.to_code`).
+    """
+    if column is None:
+        result = frame[by].value_counts()
+    else:
+        grouped = frame.groupby(by, observed=True)[column]
+        result = getattr(grouped, agg)().sort_values(ascending=False)
+    result = result.head(top)
+    if order == "label":
+        result = result.sort_index()
+    labels = [str(v) for v in result.index]
+    return labels, result.to_numpy(dtype=np.float64, na_value=np.nan)
