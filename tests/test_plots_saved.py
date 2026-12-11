@@ -10,7 +10,14 @@ import pytest
 from datacook.engine import EventKind, Session, project
 from datacook.engine.formats import WriteScript
 from datacook.engine.ops import rows, sources
-from datacook.engine.plots.kinds import BarPlot, HistogramPlot, LinePlot, ScatterPlot
+from datacook.engine.plots.kinds import (
+    BarPlot,
+    BoxPlot,
+    HeatmapPlot,
+    HistogramPlot,
+    LinePlot,
+    ScatterPlot,
+)
 from tests import plot_backend
 
 
@@ -92,11 +99,25 @@ def test_project_rejects_broken_plots(plots: Any, match: str) -> None:
         project.from_dict(Session(), data)
 
 
+class _Axes:
+    """Stands in for matplotlib's `Axes`: records method names; `ax=` for pandas plots."""
+
+    def __init__(self, calls: list[str]) -> None:
+        self._calls = calls
+
+    def __getattr__(self, name: str) -> Any:
+        return lambda *a, **k: self._calls.append(f"ax.{name}")
+
+
+class _Fig(_Axes):
+    pass
+
+
 def _fake_matplotlib(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """`import matplotlib.pyplot as plt` gives a stub; returns the list of `plt` calls."""
     calls: list[str] = []
     pyplot = ModuleType("matplotlib.pyplot")
-    pyplot.subplots = lambda *a, **k: (calls.append("subplots"), (None, "ax"))[1]  # ty: ignore[unresolved-attribute]
+    pyplot.subplots = lambda *a, **k: (calls.append("subplots"), (_Fig(calls), _Axes(calls)))[1]  # ty: ignore[unresolved-attribute]
     pyplot.show = lambda: calls.append("show")  # ty: ignore[unresolved-attribute]
     package = ModuleType("matplotlib")
     package.pyplot = pyplot  # ty: ignore[unresolved-attribute]
@@ -151,10 +172,39 @@ def test_script_without_plots_is_unchanged() -> None:
     assert session.code() == plain
 
 
+def test_every_kind_runs_in_an_exported_script(monkeypatch) -> None:
+    plt_calls = _fake_matplotlib(monkeypatch)
+    session, raw, ordered, big = _session()
+    session.update(
+        raw,
+        plots=[
+            LinePlot.record(y=["b"], color="g", groups=2),
+            ScatterPlot.record(x="a", y="b", color="g", groups=1),
+            BoxPlot.record(column="b", by="g"),
+            BoxPlot.record(column="a"),
+        ],
+    )
+    session.update(ordered, plots=[HeatmapPlot.record(x="g", y="a", value="b", agg="mean")])
+    session.update(big, plots=[HeatmapPlot.record(x="g", y="a")])
+    calls = _run(session.code(plots=True))
+    assert plt_calls.count("subplots") == 6
+    assert plt_calls.count("ax.boxplot") == 2
+    assert plt_calls.count("ax.imshow") == 2
+    assert plt_calls[-1] == "show"
+    kinds = [kind for _data, kind, _kwargs in calls]
+    assert kinds == ["line", "line", "scatter", "scatter"]  # 2 lines; 1 group + other
+
+
 def test_exported_script_with_plots_imports_back_as_the_same_steps() -> None:
     session, raw, ordered, _big = _session()
-    session.update(raw, plots=[HistogramPlot.record(column="a")])
-    session.update(ordered, plots=[ScatterPlot.record(x="a", y="b")])
+    session.update(
+        raw,
+        plots=[HistogramPlot.record(column="a"), LinePlot.record(y=["b"], color="g")],
+    )
+    session.update(
+        ordered,
+        plots=[ScatterPlot.record(x="a", y="b", color="g"), HeatmapPlot.record(x="g", y="a")],
+    )
     other = Session()
     created = other.import_script(session.code(plots=True))
     assert [n.record for n in created] == [n.record for n in session.nodes()]
