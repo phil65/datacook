@@ -70,33 +70,49 @@ def minmax_line(
 ) -> Reduced:
     """Sorted `x`: at most 4 points per pixel column (first, min, max, last).
 
-    The min / max points are placed at the bucket centre; first and last keep their own x,
-    so the segments between buckets are exact. Fewer rows than `4 * buckets`: all of them.
+    The min / max points are placed in the middle of the bucket's rows (so x stays
+    sorted); first and last keep their own x, so the segments between buckets are exact.
+    Only rows inside the view are bucketed: the row left and the row right of a zoomed
+    view are drawn as they are (the line leaves the view). Rows at x = +-inf (the ends of a
+    sorted column) are left out. Fewer rows than `4 * buckets`: all of them.
     """
     part = visible_slice(x, x_range)
-    xs, ys = x[part], y[part]
+    if part.stop - part.start <= 4 * buckets:
+        return Reduced(x[part], y[part], part.stop - part.start)
+    if x_range is None:  # the finite rows (+-inf can only sit at the ends), no neighbours
+        start = int(np.searchsorted(x, -np.inf, side="right"))
+        stop = int(np.searchsorted(x, np.inf, side="left"))
+        before = after = slice(0, 0)
+    else:
+        start = int(np.searchsorted(x, x_range[0], side="left"))
+        stop = int(np.searchsorted(x, x_range[1], side="right"))
+        before, after = slice(part.start, start), slice(stop, part.stop)  # <= 1 row each
+    xs, ys = x[start:stop], y[start:stop]
     n = len(xs)
-    if n <= 4 * buckets:
-        return Reduced(xs, ys, n)
+    if n == 0:
+        return Reduced(
+            np.concatenate([x[before], x[after]]), np.concatenate([y[before], y[after]]), 0
+        )
     lo, hi = x_range if x_range is not None else (float(xs[0]), float(xs[-1]))
     if hi <= lo:
         hi = lo + 1.0
     edges = np.linspace(lo, hi, buckets + 1)
     starts = np.searchsorted(xs, edges[:-1], side="left")
-    starts[0] = 0  # the row left of the view goes to the first bucket
     stops = np.append(starts[1:], n)
     keep = stops > starts
     starts, stops = starts[keep], stops[keep]
-    centres = ((edges[:-1] + edges[1:]) / 2)[keep]
+    middles = (xs[starts] + xs[stops - 1]) / 2
     with np.errstate(invalid="ignore"):
         mins = np.fmin.reduceat(ys, starts)
         maxs = np.fmax.reduceat(ys, starts)
     out_x = np.empty(len(starts) * 4)
     out_y = np.empty_like(out_x)
     out_x[0::4], out_y[0::4] = xs[starts], ys[starts]
-    out_x[1::4], out_y[1::4] = centres, mins
-    out_x[2::4], out_y[2::4] = centres, maxs
+    out_x[1::4], out_y[1::4] = middles, mins
+    out_x[2::4], out_y[2::4] = middles, maxs
     out_x[3::4], out_y[3::4] = xs[stops - 1], ys[stops - 1]
+    out_x = np.concatenate([x[before], out_x, x[after]])
+    out_y = np.concatenate([y[before], out_y, y[after]])
     return Reduced(out_x, out_y, n, "minmax")
 
 

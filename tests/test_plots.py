@@ -79,6 +79,53 @@ def test_minmax_line_ignores_nan_in_buckets() -> None:
     assert not np.isnan(red.y[1::4]).any()  # bucket minima skip the NaN
 
 
+def test_minmax_line_keeps_rows_outside_the_view_out_of_the_buckets() -> None:
+    """The neighbours left / right of a zoomed view are drawn as they are, not bucketed."""
+    # a far-away left neighbour must not draw a ledge at its y inside the view
+    x = np.concatenate([[0.0], np.linspace(1500.0, 5000.0, 5000)])
+    y = np.zeros(5001)
+    y[0] = 100.0
+    red = reduce.minmax_line(x, y, 100, x_range=(1000.0, 5000.0))
+    assert red.method == "minmax"
+    assert (red.x[0], red.y[0]) == (0.0, 100.0)
+    assert np.all(red.y[1:] == 0.0)
+    assert np.all(np.diff(red.x) >= 0)
+    assert red.source_rows == 5000
+    # dense rows: the neighbours' extremes are no spikes inside the view
+    x = np.arange(10_000.0)
+    y = np.zeros(10_000)
+    y[999], y[5001] = 100.0, -100.0
+    red = reduce.minmax_line(x, y, 100, x_range=(1000.0, 5000.0))
+    inside = (red.x >= 1000.0) & (red.x <= 5000.0)
+    assert np.all(red.y[inside] == 0.0)
+    assert (red.x[0], red.y[0]) == (999.0, 100.0)
+    assert (red.x[-1], red.y[-1]) == (5001.0, -100.0)
+
+
+def test_minmax_line_x_stays_monotonic_with_clustered_x() -> None:
+    x = np.concatenate([np.linspace(0.0, 0.2, 100), np.linspace(10.0, 1000.0, 10_000)])
+    y = np.arange(len(x), dtype=float)
+    red = reduce.minmax_line(x, y, 100)
+    assert red.method == "minmax"
+    assert np.all(np.diff(red.x) >= 0)
+
+
+def test_minmax_line_with_infinite_x_keeps_the_finite_rows() -> None:
+    x = np.arange(10_000, dtype=float)
+    x[0], x[-1] = -np.inf, np.inf
+    y = np.sin(np.arange(10_000.0))
+    assert reduce.is_sorted(x)
+    red = reduce.minmax_line(x, y, 100)
+    assert red.method == "minmax"
+    finite = np.isfinite(red.x)
+    assert finite.sum() >= 4 * 90  # the line is still there
+    assert red.x[finite].min() == 1.0
+    assert red.x[finite].max() == 9998.0
+    assert red.y[finite].min() == y[1:-1].min()
+    assert red.y[finite].max() == y[1:-1].max()
+    assert np.all(np.diff(red.x[finite]) >= 0)
+
+
 def test_stride_keeps_row_order() -> None:
     x = np.array([3.0, 1.0, 2.0] * 10)
     red = reduce.stride(x, x, 10)
