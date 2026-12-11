@@ -256,8 +256,12 @@ def category_codes(frame: Frame, column: str, top: int) -> tuple[list[str], np.n
             codes = None
     if codes is None:
         codes = pd.Index(values).get_indexer(series)
+    # groupby's own key order (`Index.argsort` raises on mixed types such as str and int,
+    # `groupby` sorts them: numbers first); only the heatmap uses the ranks
+    positions = pd.Series(np.arange(len(values)), index=values)
+    order = positions.groupby(level=0, sort=True, observed=True).first().to_numpy()
     ranks = np.empty(len(values), dtype=np.int32)
-    ranks[np.asarray(pd.Index(values).argsort())] = np.arange(len(values))
+    ranks[order] = np.arange(len(values))
     return [str(v) for v in values], np.asarray(codes, dtype=np.int16), ranks
 
 

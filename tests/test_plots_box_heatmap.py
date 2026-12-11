@@ -233,3 +233,55 @@ def test_heatmap_params() -> None:
         HeatmapPlot.Params(x="a", y="a")
     columns = [("v", "double[pyarrow]"), ("a", "string[pyarrow]"), ("b", "category")]
     assert HeatmapPlot.defaults(columns, None) == {"x": "a", "y": "b"}
+
+
+# --- review findings (PR #62) --------------------------------------------------------------
+
+
+def test_box_stats_keep_the_most_extreme_outlier_of_a_small_tail() -> None:
+    """Proportional split of the drawn outliers: a one-outlier tail still gets its one."""
+    rng = np.random.default_rng(7)
+    x = np.concatenate([rng.random(10_000), -10 - rng.random(2000), [1e6]])  # 2000 low, 1 high
+    stats = reduce.box_stats(x, max_fliers=1000)
+    assert stats.outliers == 2001
+    assert len(stats.fliers) == 1000
+    assert stats.fliers.max() == 1e6
+    assert stats.fliers.min() == x.min()
+    frame = pd.DataFrame({"v": x})
+    data = BoxPlot.prepare(BoxPlot.Params(column="v"), PlotSource(frame), View())
+    assert data.y_bounds is not None
+    assert data.y_bounds[1] == 1e6
+
+
+def test_heatmap_code_with_braces_in_column_names() -> None:
+    frame = _frame().rename(columns={"v": "price {USD}"})
+    record = HeatmapPlot.record(x="g", y="h", value="price {USD}", agg="mean")
+    data = HeatmapPlot.prepare(record.params, PlotSource(frame), View())
+    [layer] = data.layers
+    assert isinstance(layer, MatrixLayer)
+    (image,), _kwargs = _run(record, frame).call("imshow")
+    np.testing.assert_array_equal(layer.values, image)
+
+
+@pytest.mark.parametrize("by", ["g", "h"])
+def test_box_and_heatmap_on_a_column_of_mixed_types(by: str) -> None:
+    """Unorderable values (an object column of str and int): `groupby` still sorts them."""
+    frame = pd.DataFrame({
+        "v": np.arange(8.0),
+        "g": np.array(["A", 1, "B", 2, "A", 1, "A", "B"], dtype=object),
+        "h": np.array(["x", "y", 3, "y", "x", "y", "x", "y"], dtype=object),
+    })
+    box = BoxPlot.record(column="v", by=by)
+    [layer] = BoxPlot.prepare(box.params, PlotSource(frame), View()).layers
+    assert isinstance(layer, BoxLayer)
+    _args, kwargs = _run(box, frame).call("boxplot")
+    assert list(layer.labels) == kwargs["tick_labels"]
+    heatmap = HeatmapPlot.record(x="g", y="h", value="v", agg="sum")
+    [matrix] = HeatmapPlot.prepare(heatmap.params, PlotSource(frame), View()).layers
+    assert isinstance(matrix, MatrixLayer)
+    ax = _run(heatmap, frame)
+    (image,), _kwargs = ax.call("imshow")
+    np.testing.assert_array_equal(matrix.values, image)
+    (_positions, x_labels), _kw = ax.call("set_xticks")
+    (_positions, y_labels), _kw = ax.call("set_yticks")
+    assert (list(matrix.x_labels), list(matrix.y_labels)) == (x_labels, y_labels)

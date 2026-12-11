@@ -293,8 +293,9 @@ def box_stats(
     n_below, n_above = int(np.count_nonzero(below)), int(np.count_nonzero(above))
     if n_below + n_above <= max_fliers:
         fliers = finite[below | above]
-    else:  # the most extreme ones, split like the outliers
+    else:  # the most extreme ones, split like the outliers; each tail keeps its extreme
         k_below = round(max_fliers * n_below / (n_below + n_above))
+        k_below = min(max(k_below, int(n_below > 0)), max_fliers - int(n_above > 0))
         k_above = max_fliers - k_below
         lows, highs = finite[below], finite[above]
         if 0 < k_below < len(lows):

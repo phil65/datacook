@@ -14,6 +14,7 @@ from datacook.engine.plots import (
     PlotSource,
     View,
     XYLayer,
+    default_plots,
     plot_code,
     reduce,
 )
@@ -217,3 +218,41 @@ def test_line_by_group_with_x_sorted_per_group_only_uses_min_max() -> None:
     for layer in data.layers:
         assert isinstance(layer, XYLayer)
         assert np.all(np.diff(layer.x) >= 0)
+
+
+# --- review findings (PR #62) --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("kind", ["line", "scatter"])
+def test_grouped_code_with_braces_in_column_names(kind: str) -> None:
+    frame = _long().rename(columns={"v": "price {USD}", "g": "group {"})
+    if kind == "line":
+        record = LinePlot.record(y=["price {USD}"], color="group {", groups=2)
+    else:
+        record = ScatterPlot.record(x="price {USD}", y="w", color="group {", groups=2)
+    calls = _calls(record, frame)
+    assert len(calls) == (2 if kind == "line" else 3)
+    assert calls[0][2]["y" if kind == "line" else "x"] == "price {USD}"
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        LinePlot.record(y=["v"], color="g"),
+        ScatterPlot.record(x="v", y="w", color="g"),
+    ],
+    ids=["line", "scatter"],
+)
+def test_colour_by_a_column_of_mixed_types(record: PlotRecord) -> None:
+    """`value_counts` + `isin` work on unorderable values: so does the dock."""
+    frame = pd.DataFrame({
+        "v": np.arange(8.0),
+        "w": np.arange(8.0)[::-1],
+        "g": np.array(["A", 1, "B", 2, "A", 1, "A", "B"], dtype=object),
+    })
+    kind = default_plots()[record.plot_id]
+    data = kind.prepare(record.params, PlotSource(frame), View())
+    assert [layer.name for layer in data.layers] == [
+        str(v) for v in frame["g"].value_counts().index
+    ]
+    assert len(_calls(record, frame)) == 4

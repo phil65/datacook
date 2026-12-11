@@ -109,17 +109,27 @@ _COLOR_I = 'f"C{i}"'
 """The loop's colour: matplotlib's i-th cycle colour (the dock's palette is the same)."""
 
 
-def _grouped_code(var: str, color: str, top: int, call: str, *, other: bool) -> list[str]:
-    """Statements plotting `call` (`{rows}.plot...(..., ax=ax)`) once per colour group."""
+def _grouped_code(
+    var: str, color: str, top: int, method: str, args: str, *, other: bool
+) -> list[str]:
+    """Statements plotting `<rows>.plot.<method>(<args>, ...)` once per colour group.
+
+    Pieces are joined with f-strings, not `str.format`: `args` holds column names, which
+    may contain braces.
+    """
     col = literal(color)
-    group = call.format(rows=f"{var}[{var}[{col}].isin([name])]", color=_COLOR_I, label="name")
+
+    def call(rows: str, color: str, label: str) -> str:
+        return f"{rows}.plot.{method}({args}, color={color}, label={label}, ax=ax)"
+
+    group = call(f"{var}[{var}[{col}].isin([name])]", _COLOR_I, "name")
     lines = [
         f"top = {var}[{col}].value_counts().index[:{top}]",
         "for i, name in enumerate(top):",
         f"    {group}",
     ]
     if other:
-        rest = call.format(rows="rest", color='"0.6"', label=literal(OTHER))
+        rest = call("rest", '"0.6"', literal(OTHER))
         lines += [f"rest = {var}[~{var}[{col}].isin(top)]", "if len(rest):", f"    {rest}"]
     return lines
 
@@ -267,8 +277,7 @@ class LinePlot(PlotKind):
             kwargs: dict[str, Any] = {} if params.x is None else {"x": params.x}
             kwargs |= {"y": params.y[0]}
             args = ", ".join(f"{k}={literal(v)}" for k, v in kwargs.items())
-            call = "{rows}.plot.line(" + args + ", color={color}, label={label}, ax=ax)"
-            lines += _grouped_code(var, params.color, params.groups, call, other=False)
+            lines += _grouped_code(var, params.color, params.groups, "line", args, other=False)
             return "\n".join(lines)
         # no x: `prepare` draws over the row number, not over a sorted / filtered index
         kwargs: dict[str, Any] = {} if params.x is None else {"x": params.x}
@@ -409,8 +418,7 @@ class ScatterPlot(PlotKind):
     def to_code(cls, params: Params, var: str) -> str:
         if params.color is not None:
             args = f"x={literal(params.x)}, y={literal(params.y)}, s=2"
-            call = "{rows}.plot.scatter(" + args + ", color={color}, label={label}, ax=ax)"
-            lines = _grouped_code(var, params.color, params.groups, call, other=True)
+            lines = _grouped_code(var, params.color, params.groups, "scatter", args, other=True)
             return "\n".join(["fig, ax = plt.subplots()", *lines])
         kwargs = {"x": params.x, "y": params.y, "s": 2, "ax": AX}
         return _figure(format_call(f"{var}.plot.scatter", [], kwargs))
@@ -718,19 +726,17 @@ class HeatmapPlot(PlotKind):
     def to_code(cls, params: Params, var: str) -> str:
         x, y = literal(params.x), literal(params.y)
         keep = list(dict.fromkeys([params.y, params.x, *([params.value] if params.value else [])]))
+        grouped = f"cells.groupby({literal([params.y, params.x])}, observed=True)"
         if params.value is None:
-            table = "cells.groupby({by}, observed=True).size().unstack()"
+            table = f"{grouped}.size().unstack()"
         else:
-            table = (
-                "cells.groupby({by}, observed=True)"
-                f"[{literal(params.value)}].{params.agg}().unstack()"
-            )
+            table = f"{grouped}[{literal(params.value)}].{params.agg}().unstack()"
         return "\n".join([
             "fig, ax = plt.subplots()",
             f"cols = {var}[{x}].value_counts().index[:{params.top}]",
             f"rows = {var}[{y}].value_counts().index[:{params.top}]",
             f"cells = {var}.loc[{var}[{x}].isin(cols) & {var}[{y}].isin(rows), {literal(keep)}]",
-            "table = " + table.format(by=literal([params.y, params.x])),
+            f"table = {table}",
             "values = table.to_numpy(dtype=float, na_value=np.nan)",
             'image = ax.imshow(values, aspect="auto", origin="lower", interpolation="nearest")',
             "ax.set_xticks(range(len(table.columns)), [str(c) for c in table.columns])",
