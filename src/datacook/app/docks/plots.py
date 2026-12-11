@@ -29,6 +29,7 @@ from datacook import i18n
 from datacook.app.uimodules import DockSpec
 from datacook.app.widgets.columnchooser import form_factories
 from datacook.app.widgets.paramsform import ParamsForm
+from datacook.engine.ops.base import column_refs
 from datacook.engine.plots import (
     PlotRecord,
     PlotSource,
@@ -154,7 +155,7 @@ class PlotDock(QtWidgets.QWidget):
         self.destroyed.connect(_on_destroyed)
         self.kind_combo.currentIndexChanged.connect(self._on_kind_chosen)
         self.copy_button.clicked.connect(self.copy_code)
-        self.fit_button.clicked.connect(lambda: self.refresh(fit=True))
+        self.fit_button.clicked.connect(self.fit)
         app.nodes.slot.holder.changed.connect(self._on_node_holder_changed)
         app.preview.slot.holder.changed.connect(self._on_preview_holder_changed)
         app.state.display_changed.connect(self._on_display_changed)
@@ -197,9 +198,16 @@ class PlotDock(QtWidgets.QWidget):
         self.source = PlotSource(frame) if frame is not None else None
         for editor in self._column_editors:
             editor.set_columns(self.columns())  # ty: ignore[missing-attribute]
-        if self.source is not None and (self.form is None or not self.form.is_valid()):
+        if self.source is not None and not self._record_fits_frame():
             self._load_defaults()
         self.refresh(fit=True)
+
+    def _record_fits_frame(self) -> bool:
+        """The form is valid and every column the plot uses is in the shown frame."""
+        if self.form is None or not self.form.is_valid() or self.record is None:
+            return False
+        names = set(self.columns())
+        return all(c in names for c in column_refs(self.record.params).get(0, []))
 
     # --- plot record -------------------------------------------------------------------
     def set_kind(self, kind_id: str) -> None:
@@ -215,6 +223,9 @@ class PlotDock(QtWidgets.QWidget):
     def _build_form(self) -> None:
         self.record = None
         self._column_editors = []
+        if self.form is not None:  # its debounce may still fire before deleteLater
+            self.form.value_changed.disconnect(self._on_params)
+            self.form.errors_changed.disconnect(self._on_form_errors)
         if (old := self.form_area.takeWidget()) is not None:
             old.deleteLater()
         factories = form_factories(self.columns, (), self._column_editors)
@@ -297,6 +308,7 @@ class PlotDock(QtWidgets.QWidget):
         """(Re)prepare the plot; `fit`: whole data range, else the given / current view."""
         if not self._shown or (self.window().isVisible() and not self.isVisible()):
             self._dirty = True
+            self._cancel()  # a running job is for what was shown before
             return
         self._dirty = False
         if self.record is not None and self.source is not None:
@@ -326,6 +338,12 @@ class PlotDock(QtWidgets.QWidget):
             on_done=functools.partial(self._on_prepared, key, fit),
         )
         self._set_status(str(_("Preparing plot…")))
+
+    def fit(self) -> None:
+        """Back to the whole data range (the Fit button), also for kinds without zoom."""
+        if self.view is not None:
+            self.view.fit()
+        self.refresh(fit=True)
 
     def _ensure_view(self) -> None:
         if self.view is not None or not self.can_draw:

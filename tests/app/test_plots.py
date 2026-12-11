@@ -1,6 +1,7 @@
 """Plot dock (WP5.1): follows the displayed frame and column, draws reduced data, copies code."""
 
 import ast
+import threading
 
 import numpy as np
 import pandas as pd
@@ -181,3 +182,70 @@ def test_bars_with_infinite_or_missing_heights_draw(qtbot, app, fake, dock) -> N
     (_x0, _x1), (y0, y1) = dock.view.view_box.viewRange()
     assert y0 < -2.0
     assert 1.0 < y1 < 10.0
+
+
+def test_fit_resets_the_zoom_of_any_kind(qtbot, app, fake, dock) -> None:
+    app.state.current = _root(app, fake)  # histogram: not zoomable, nothing re-prepared
+    _wait(qtbot, app, lambda: dock.view.data is not None)
+    qtbot.wait(200)  # first layout settled
+    dock.fit_button.click()
+    _wait(qtbot, app, lambda: "Preparing" not in dock.status.text())
+    fitted = dock.view.view_box.viewRange()
+    for _ in range(2):
+        dock.view.view_box.setXRange(0, 1, padding=0)
+        qtbot.wait(150)  # past the view debounce
+        drain(app)
+        assert dock.view.view_box.viewRange()[0] == [0.0, 1.0]
+        dock.fit_button.click()
+        _wait(qtbot, app, lambda: dock.view.view_box.viewRange() == fitted)
+
+
+def test_a_new_frame_without_the_plotted_column_gets_defaults(qtbot, app, fake, dock) -> None:
+    app.state.current = _root(app, fake)
+    _wait(qtbot, app, lambda: dock.view.data is not None)
+    assert dock.record.params.column == "v"
+    other = app.commands.add_node(sources.InlineData.record(data={"b": [1]}), name="other")
+    fake.put(other, pd.DataFrame({"x": np.arange(10.0), "y": np.arange(10.0)}))
+    drain(app)
+    app.state.current = other
+    _wait(qtbot, app, lambda: _layer(dock).name == "x")
+    assert dock.record.params.column == "x"
+    assert "Cannot plot" not in dock.status.text()
+
+
+def test_a_frame_change_while_hidden_drops_the_running_job(
+    qtbot, app, fake, dock, monkeypatch
+) -> None:
+    release, finished = threading.Event(), threading.Event()
+    prepare = plots._prepare
+
+    def slow(*args):
+        release.wait(5)
+        try:
+            return prepare(*args)
+        finally:
+            finished.set()
+
+    monkeypatch.setattr(plots, "_prepare", slow)
+    app.state.current = _root(app, fake)
+    _wait(qtbot, app, lambda: dock.view is not None)  # the job runs
+    dock.set_shown(False)  # tab hidden
+    app.state.current = None  # then the frame goes away
+    drain(app)
+    release.set()
+    assert finished.wait(5)
+    qtbot.wait(50)
+    drain(app)
+    assert dock.view.data is None  # the old frame's plot is not drawn
+
+
+def test_the_old_form_of_another_kind_no_longer_reaches_the_dock(qtbot, app, fake, dock) -> None:
+    app.state.current = _root(app, fake)
+    _wait(qtbot, app, lambda: dock.view.data is not None)
+    old = dock.form
+    assert old is not None
+    params = old.get_value()
+    dock.set_kind("scatter")
+    old.value_changed.emit(params)  # a debounce firing before deleteLater ran
+    assert dock.kind.id == "scatter"
+    assert dock.record is None or type(dock.record.params) is dock.kind.Params

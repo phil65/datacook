@@ -172,6 +172,7 @@ class PlotView(QtWidgets.QWidget):
         data = self._data
         if data is None:
             return
+        self._timer.stop()  # a pan / zoom still waiting for its debounce is overridden
         self._fitting = True
         try:
             self.view_box.disableAutoRange()
