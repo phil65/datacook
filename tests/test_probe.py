@@ -343,3 +343,33 @@ def test_probe_edge_cases(tmp_path: pathlib.Path) -> None:
     big_jl.write_text(f"{line1}\n{line2}\n", encoding="utf-8")
     d_jl = detect_json(big_jl)
     assert d_jl.lines is True
+
+
+def test_detect_csv_timestamp_columns(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "events.csv"
+    path.write_text(
+        "id,ts,iso,day,mixed,offset,text\n"
+        "1,2024-01-01 10:00:00,2024-01-01T10:00:00.250Z,2024-01-01,2024-01-01 10:00,"
+        "2024-01-01T10:00:00+01:00,a\n"
+        "2,NA,2024-01-02T11:30:00.125Z,2024-01-02,2024/01/02 10:00,2024-07-01T10:00:00+02:00,b\n"
+        "3,2024-01-03 12:00:00,,2024-01-03,2024-01-03 10:00,2024-07-02T10:00:00+02:00,c\n",
+        encoding="utf-8",
+    )
+    detected = detect_csv(path)
+    # date-only, mixed formats, UTC offsets and text are left alone
+    assert detected.timestamp_columns == ("ts", "iso")
+    df = pd.read_csv(path, parse_dates=list(detected.timestamp_columns))
+    assert all(pd.api.types.is_datetime64_any_dtype(df[c]) for c in ("ts", "iso"))
+
+
+def test_detect_csv_timestamp_columns_need_one_shape_and_a_header(tmp_path: pathlib.Path) -> None:
+    shapes = tmp_path / "shapes.csv"
+    shapes.write_text("t\n2024-01-01 10:00:00\n2024-01-01 10:00:00.5\n", encoding="utf-8")
+    assert detect_csv(shapes).timestamp_columns == ()
+    headerless = tmp_path / "headerless.csv"
+    headerless.write_text("1,2024-01-01 10:00:00\n2,2024-01-02 10:00:00\n", encoding="utf-8")
+    assert detect_csv(headerless).header is None
+    assert detect_csv(headerless).timestamp_columns == ()
+    duplicated = tmp_path / "dup.csv"
+    duplicated.write_text("t,t\n2024-01-01 10:00:00,x\n", encoding="utf-8")
+    assert detect_csv(duplicated).timestamp_columns == ()

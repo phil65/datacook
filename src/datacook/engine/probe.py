@@ -76,6 +76,12 @@ _NUMERIC_RE = re.compile(r"^[+-]?(?:\d+(?:[.,]\d+)?|\.\d+)(?:[eE][+-]?\d+)?$")
 _ISO_DATE_RE = re.compile(
     r"^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$"
 )
+_ISO_TIMESTAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?Z?$")
+"""A timestamp pandas parses the same way everywhere: ISO-8601 date and time, no offset."""
+_NA_MARKERS = frozenset({
+    "", "#N/A", "#NA", "-NaN", "-nan", "<NA>", "N/A", "NA", "NULL", "NaN", "None", "n/a",
+    "nan", "null",
+})  # fmt: skip
 _BOOL_VALUES = frozenset({"true", "false"})
 _EXCEL_SEP_RE = re.compile(r"^sep=(.)$", re.IGNORECASE)
 
@@ -100,6 +106,9 @@ class CsvDetection:
     skipinitialspace: bool = False
     index_col: Literal[False] | None = None
     compression: str | None = "infer"
+    timestamp_columns: tuple[str, ...] = ()
+    """Columns whose sampled values are all ISO-8601 timestamps of one shape (e.g.
+    `2024-05-01 13:45:00`, no UTC offsets): safe to parse as dates while reading."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -667,6 +676,31 @@ def _detect_header(rows: list[list[str]]) -> int | Literal["infer"] | None:
     return "infer"
 
 
+def _detect_timestamp_columns(rows: list[list[str]], header: int | str | None) -> tuple[str, ...]:
+    """Header names of the columns whose sampled values are all ISO timestamps of one shape.
+
+    One shape (the same text with every digit replaced) means one format, which pandas
+    infers from the first value; missing-value markers are skipped. Columns with a UTC
+    offset are left out (mixed offsets, e.g. across DST, make pandas keep the text).
+    """
+    if header != "infer" or len(rows) < 2:  # noqa: PLR2004
+        return ()
+    names = rows[0]
+    if len(set(names)) < len(names):
+        return ()
+    found = []
+    for i, name in enumerate(names):
+        values = [r[i].strip() for r in rows[1:] if i < len(r)]
+        values = [v for v in values if v not in _NA_MARKERS]
+        if not name.strip() or not values:
+            continue
+        if all(_ISO_TIMESTAMP_RE.match(v) for v in values) and (
+            len({re.sub(r"\d", "0", v) for v in values}) == 1
+        ):
+            found.append(name)
+    return tuple(found)
+
+
 def detect_csv(path: str | pathlib.Path) -> CsvDetection:
     """Inspect the beginning of a CSV/TSV/TXT file (compressed or plain) and suggest options."""
     file_path = pathlib.Path(path)
@@ -784,6 +818,7 @@ def detect_csv(path: str | pathlib.Path) -> CsvDetection:
         skipinitialspace=skipinitialspace,
         index_col=index_col,
         compression=compression,
+        timestamp_columns=_detect_timestamp_columns(rows, header),
     )
 
 

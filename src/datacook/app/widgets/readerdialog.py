@@ -322,6 +322,8 @@ class ReaderDialog(QtWidgets.QDialog):
                 "skipinitialspace": detected.skipinitialspace,
                 "index_col": detected.index_col,
                 "compression": detected.compression,
+                # ISO timestamps as dates: the C parser keeps them as text otherwise
+                "parse_dates": list(detected.timestamp_columns) or None,
             }
             self.form.set_raw_value(updates)
             self._refresh_raw_preview(path, detected.encoding)
