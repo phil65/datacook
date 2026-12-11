@@ -1,7 +1,8 @@
 """Plot dock: one plot of the displayed frame, as a declarative record + generated code.
 
 - Shows the frame of the *displayed* slot (`app.state.display`: current node or preview),
-  like the Columns dock; a new frame re-prepares the plot (and fits the view).
+  like the Columns dock; a new frame re-prepares the plot (and fits the view). A preview
+  is only the head of the result: the status line says so.
 - The plot is a `PlotRecord` (engine `plots`): a kind from the registry (entry points
   `datacook.plots`) and its params, edited in a `ParamsForm` with the same column choosers
   as step params. "Follow selected column" puts `app.state.column` into the kind's
@@ -381,8 +382,11 @@ class PlotDock(QtWidgets.QWidget):
             return
         if self.view is not None:
             self.view.show_data(data, fit=fit)
+        rows = (
+            _("preview: first {rows:,} rows") if self._display == "preview" else _("{rows:,} rows")
+        )
         parts = [
-            str(_("{rows:,} rows")).format(rows=data.rows),
+            str(rows).format(rows=data.rows),
             str(_("{points:,} drawn")).format(points=data.points),
         ]
         if data.note:

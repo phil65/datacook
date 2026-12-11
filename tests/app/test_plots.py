@@ -249,3 +249,14 @@ def test_the_old_form_of_another_kind_no_longer_reaches_the_dock(qtbot, app, fak
     old.value_changed.emit(params)  # a debounce firing before deleteLater ran
     assert dock.kind.id == "scatter"
     assert dock.record is None or type(dock.record.params) is dock.kind.Params
+
+
+def test_a_preview_plot_says_it_shows_only_the_first_rows(qtbot, app, fake, dock) -> None:
+    app.preview.slot.show(None, _frame(10))
+    app.state.display = "preview"
+    _wait(qtbot, app, lambda: dock.view is not None and dock.view.data is not None)
+    assert "preview: first 10 rows" in dock.status.text()
+    app.state.display = "node"
+    app.state.current = _root(app, fake)
+    _wait(qtbot, app, lambda: "500 rows" in dock.status.text())
+    assert "preview" not in dock.status.text()
