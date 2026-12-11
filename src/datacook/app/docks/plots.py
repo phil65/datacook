@@ -416,6 +416,7 @@ class PlotDock(QtWidgets.QWidget):
 
 def _prepare(kind: type[PlotKind], params: PlotParams, source: PlotSource, view: View) -> PlotData:
     """View pool: reduce the frame to what the view shows."""
+    source.sweep()  # columns the previous plot did not use (follow column: no pile-up)
     return kind.prepare(params, source, view)
 
 

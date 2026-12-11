@@ -174,12 +174,15 @@ class ScatterPlot(PlotKind):
         x_range = view.x_range or x_bounds
         y_range = view.y_range or y_bounds
         whole = view.x_range is None and view.y_range is None
-        mask = None if whole else reduce.in_range(x, y, x_range, y_range)
-        visible = source.rows if mask is None else int(mask.sum())
+        visible = source.rows if whole else reduce.count_in_range(x, y, x_range, y_range)
         note = ""
         layer: XYLayer | DensityLayer
         if visible <= params.max_points:
-            xs, ys = (x, y) if mask is None else (x[mask], y[mask])
+            if whole:
+                xs, ys = x, y
+            else:  # few points: one full-length mask is fine
+                mask = reduce.in_range(x, y, x_range, y_range)
+                xs, ys = x[mask], y[mask]
             layer, points = XYLayer(params.y, xs, ys, "markers"), len(xs)
         else:
             w, h = max(view.width, 1), max(view.height, 1)

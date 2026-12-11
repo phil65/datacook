@@ -2,6 +2,7 @@
 
 import ast
 import datetime as dt
+import tracemalloc
 from types import SimpleNamespace
 from typing import Any
 
@@ -147,6 +148,39 @@ def test_density_counts_points_in_range() -> None:
     assert grid.counts[0].sum() == low.sum()
 
 
+def _peak_mb(func: Any) -> float:
+    tracemalloc.start()
+    try:
+        func()
+        return tracemalloc.get_traced_memory()[1] / 2**20
+    finally:
+        tracemalloc.stop()
+
+
+def test_density_and_scatter_zoom_work_in_chunks() -> None:
+    """No full-length temporaries: 2M points (16 MB per column) stay far below 2x16 MB."""
+    rng = np.random.default_rng(4)
+    n = 2_000_000
+    x, y = rng.standard_normal(n), rng.standard_normal(n)
+    ranges = ((-3.0, 3.0), (-3.0, 3.0))
+    grid = None
+
+    def run() -> None:
+        nonlocal grid
+        grid = reduce.density(x, y, 400, 300, *ranges)
+
+    assert _peak_mb(run) < 16
+    assert grid is not None
+    inside = (abs(x) <= 3) & (abs(y) <= 3)
+    assert grid.counts.sum() == inside.sum() == grid.source_rows
+    assert reduce.count_in_range(x, y, *ranges) == inside.sum()
+    source = PlotSource(pd.DataFrame({"x": x, "y": y}))
+    source.values("x"), source.values("y")  # the columns are not what is measured
+    view = View(400, 300, *ranges)
+    params = ScatterPlot.Params(x="x", y="y")
+    assert _peak_mb(lambda: ScatterPlot.prepare(params, source, view)) < 16
+
+
 @pytest.mark.parametrize("bins", [1, 7, 50])
 def test_histogram_matches_numpy(bins: int) -> None:
     rng = np.random.default_rng(2)
@@ -240,6 +274,20 @@ def test_plot_values_rejects_text() -> None:
     for column in ("s", "c"):
         with pytest.raises(TypeError, match="not numeric"):
             frames.plot_values(frame, column)
+
+
+def test_plot_source_keeps_only_the_columns_of_the_last_plots() -> None:
+    frame = pd.DataFrame({c: np.arange(10) for c in "abc"})
+    source = PlotSource(frame)
+    a = source.values("a")[0]
+    source.row_numbers()
+    source.sweep()  # a new prepare starts: what the last one used stays
+    assert source.values("a")[0] is a
+    source.sweep()
+    source.values("b")
+    source.sweep()  # "a" and the row numbers were not used by the last prepare
+    assert set(source.cached()) == {"b"}
+    assert source.values("a")[0] is not a
 
 
 def test_dtype_kind() -> None:

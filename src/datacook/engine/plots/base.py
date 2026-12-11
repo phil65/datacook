@@ -148,11 +148,18 @@ class PlotData:
 # --- frame access ------------------------------------------------------------------------
 
 
+_ROWS = "\0rows"
+"""`PlotSource` cache key of the row numbers."""
+
+
 class PlotSource:
     """A frame plus memoized plot columns (float64 arrays), shared by successive prepares.
 
     Zooming re-runs `prepare` on the same frame; the column conversion (a copy only for
     arrow columns with nulls, timestamps) and the sortedness check happen once. Thread-safe.
+
+    `sweep()` at the start of a prepare drops what the previous prepare did not use, so
+    clicking through columns keeps at most two plots' columns, not every column seen.
     """
 
     def __init__(self, frame: Frame) -> None:
@@ -161,6 +168,7 @@ class PlotSource:
         self._values: dict[str, tuple[np.ndarray, AxisKind]] = {}
         self._sorted: dict[str, bool] = {}
         self._ranges: dict[str, tuple[float, float] | None] = {}
+        self._used: set[str] = set()
 
     @property
     def rows(self) -> int:
@@ -171,15 +179,30 @@ class PlotSource:
 
     def values(self, column: str) -> tuple[np.ndarray, AxisKind]:
         with self._lock:
+            self._used.add(column)
             if column not in self._values:
                 self._values[column] = frames.plot_values(self.frame, column)
             return self._values[column]
 
     def row_numbers(self) -> np.ndarray:
         with self._lock:
-            if "\0rows" not in self._values:
-                self._values["\0rows"] = (np.arange(self.rows, dtype=np.float64), "number")
-            return self._values["\0rows"][0]
+            self._used.add(_ROWS)
+            if _ROWS not in self._values:
+                self._values[_ROWS] = (np.arange(self.rows, dtype=np.float64), "number")
+            return self._values[_ROWS][0]
+
+    def sweep(self) -> None:
+        """Forget the columns not used since the last `sweep` (call before a prepare)."""
+        with self._lock:
+            for cache in (self._values, self._sorted, self._ranges):
+                for key in [k for k in cache if k not in self._used]:
+                    del cache[key]
+            self._used = set()
+
+    def cached(self) -> list[str]:
+        """Columns with memoized values (tests, inspection)."""
+        with self._lock:
+            return [k for k in self._values if k != _ROWS]
 
     def is_sorted(self, column: str | None) -> bool:
         if column is None:

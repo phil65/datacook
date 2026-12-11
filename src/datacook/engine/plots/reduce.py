@@ -136,11 +136,25 @@ class Grid:
     """Points inside the ranges."""
 
 
+CHUNK = 1 << 18
+"""Rows per pass of `density` / `count_in_range`: temporaries stay a few MB for any size."""
+
+
 def in_range(
     x: np.ndarray, y: np.ndarray, x_range: tuple[float, float], y_range: tuple[float, float]
 ) -> np.ndarray:
     """Boolean mask of the points inside both ranges (NaN is outside)."""
     return (x >= x_range[0]) & (x <= x_range[1]) & (y >= y_range[0]) & (y <= y_range[1])
+
+
+def count_in_range(
+    x: np.ndarray, y: np.ndarray, x_range: tuple[float, float], y_range: tuple[float, float]
+) -> int:
+    """Number of points inside both ranges (`in_range(...).sum()` in chunks)."""
+    return sum(
+        int(np.count_nonzero(in_range(x[i : i + CHUNK], y[i : i + CHUNK], x_range, y_range)))
+        for i in range(0, len(x), CHUNK)
+    )
 
 
 def density(
@@ -151,15 +165,18 @@ def density(
     x_range: tuple[float, float],
     y_range: tuple[float, float],
 ) -> Grid:
-    """Points per cell of a `width` x `height` grid over the ranges (one `bincount`)."""
-    mask = in_range(x, y, x_range, y_range)
-    xs, ys = x[mask], y[mask]
-    x_span = (x_range[1] - x_range[0]) or 1.0
-    y_span = (y_range[1] - y_range[0]) or 1.0
-    ix = np.minimum(((xs - x_range[0]) * (width / x_span)).astype(np.intp), width - 1)
-    iy = np.minimum(((ys - y_range[0]) * (height / y_span)).astype(np.intp), height - 1)
-    counts = np.bincount(iy * width + ix, minlength=width * height).reshape(height, width)
-    return Grid(counts, x_range, y_range, int(mask.sum()))
+    """Points per cell of a `width` x `height` grid over the ranges (`bincount` per chunk)."""
+    x_scale = width / ((x_range[1] - x_range[0]) or 1.0)
+    y_scale = height / ((y_range[1] - y_range[0]) or 1.0)
+    counts = np.zeros(width * height, dtype=np.int64)
+    for i in range(0, len(x), CHUNK):
+        xc, yc = x[i : i + CHUNK], y[i : i + CHUNK]
+        mask = in_range(xc, yc, x_range, y_range)
+        xs, ys = xc[mask], yc[mask]
+        ix = np.minimum(((xs - x_range[0]) * x_scale).astype(np.intp), width - 1)
+        iy = np.minimum(((ys - y_range[0]) * y_scale).astype(np.intp), height - 1)
+        counts += np.bincount(iy * width + ix, minlength=width * height)
+    return Grid(counts.reshape(height, width), x_range, y_range, int(counts.sum()))
 
 
 def histogram(values: np.ndarray, bins: int) -> tuple[np.ndarray, np.ndarray]:

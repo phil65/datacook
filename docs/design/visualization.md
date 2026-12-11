@@ -161,7 +161,8 @@ Strategies:
 - **Lines with unsorted x**: no pixel buckets possible (the row order is the line).
   `reduce.stride` keeps every k-th row (≤ 200k points), and the status says so.
 - **Scatter**: up to `max_points` (default 20,000) in the view → real markers, else a
-  points-per-pixel grid (`reduce.density`, one `bincount`) drawn as an image with a log
+  points-per-pixel grid (`reduce.density`, one `bincount` per chunk of 256k rows, so
+  no full-length temporaries) drawn as an image with a log
   colour scale. This is the datashader idea without datashader. Zooming in far enough
   brings the markers back.
 - **Histogram**: `np.histogram` over the finite range. The edges are identical to
@@ -216,7 +217,9 @@ frames.plot_values / category_values (the only pandas access)
 - **Where the work runs.** `prepare` runs on the view pool (`JobRunner` slot "plot"). A
   newer request replaces the old one, and stale results (other frame, record or view) are
   dropped. `PlotSource` memoizes the float64 columns, their ranges and sortedness for the
-  shown frame, and is dropped as soon as the slot's frame changes. The dock holds no frame
+  shown frame, and is dropped as soon as the slot's frame changes. Each prepare first
+  drops the columns the previous one did not use (`PlotSource.sweep`), so following the
+  selected column through a wide 10M-row table does not pile up 80 MB copies. The dock holds no frame
   of its own (memory invariant unchanged). The renderer (and the pyqtgraph import, about
   0.15 s) is only created when the first plot is drawn.
 - **Hidden tabs do no work.** The dock follows `QDockWidget.visibilityChanged`. Qt 6
