@@ -2,7 +2,9 @@
 
 The renderer knows layers, not plot kinds: `XYLayer` (lines / markers), `BinsLayer` (one
 filled step path), `CategoryLayer` (bars + label ticks), `DensityLayer` (an image, log
-colour scale, empty cells transparent). It never sees more than the engine's reduced data
+colour scale, empty cells transparent), `GroupDensityLayer` (an RGBA image: per cell the
+mix of its groups' colours, more opaque with more points). Layer i gets colour i; a muted
+layer (the "other" of a colour grouping) is grey. It never sees more than the engine's reduced data
 (a few thousand points per pixel width), which is why plain pyqtgraph (QPainter, no
 OpenGL) is fast enough: numbers in `docs/design/visualization.md`.
 
@@ -17,7 +19,14 @@ import numpy as np
 from prettyqt.qt import QtCore, QtGui, QtWidgets
 import pyqtgraph as pg
 
-from datacook.engine.plots import BinsLayer, CategoryLayer, DensityLayer, View, XYLayer
+from datacook.engine.plots import (
+    BinsLayer,
+    CategoryLayer,
+    DensityLayer,
+    GroupDensityLayer,
+    View,
+    XYLayer,
+)
 
 
 if TYPE_CHECKING:
@@ -37,6 +46,9 @@ COLORS = (
     "#17becf",
 )
 """Series colours (matplotlib's tab10, so the exported code looks the same)."""
+
+MUTED = "#999999"
+"""The rest of a colour grouping ("other"; matplotlib `"0.6"` in the generated code)."""
 
 VIEW_DEBOUNCE_MS = 80
 
@@ -128,7 +140,8 @@ class PlotView(QtWidgets.QWidget):
         self.plot_item.setLabel("bottom", data.x_label, color=self._text.name())
         self.plot_item.setLabel("left", data.y_label, color=self._text.name())
         for i, layer in enumerate(data.layers):
-            color = COLORS[i % len(COLORS)]
+            muted = isinstance(layer, XYLayer) and layer.muted
+            color = MUTED if muted else COLORS[i % len(COLORS)]
             match layer:
                 case XYLayer(style="line"):
                     pen = pg.mkPen(color, width=1)
@@ -160,10 +173,16 @@ class PlotView(QtWidgets.QWidget):
                     bottom.setTicks([list(zip(positions, layer.labels, strict=True))])
                 case DensityLayer():
                     item = self._density_item(layer)
+                case GroupDensityLayer():
+                    item = self._group_density_item(layer)
             self.plot_item.addItem(item)
             self._items.append(item)
             if len(data.layers) > 1 and isinstance(layer, XYLayer):
                 self.legend.addItem(item, layer.name)
+            if isinstance(layer, GroupDensityLayer):
+                for name, group_color in zip(layer.names, _group_colors(layer), strict=True):
+                    swatch = pg.ScatterPlotItem(size=8, pen=None, brush=group_color)
+                    self.legend.addItem(swatch, name)
         if fit:
             self.fit()
 
@@ -198,6 +217,22 @@ class PlotView(QtWidgets.QWidget):
         item.setRect(QtCore.QRectF(x0, y0, x1 - x0, y1 - y0))
         return item
 
+    def _group_density_item(self, layer: GroupDensityLayer) -> pg.ImageItem:
+        counts = layer.counts.astype(np.float32)  # (groups, rows, cols)
+        total = counts.sum(axis=0)
+        colors = [QtGui.QColor(c) for c in _group_colors(layer)]
+        palette = np.array([(c.red(), c.green(), c.blue()) for c in colors], dtype=np.float32)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            rgb = np.tensordot(counts, palette, axes=(0, 0)) / total[..., None]
+        level = np.log1p(total) / max(float(np.log1p(total.max())), 1e-9)
+        rgba = np.empty((*total.shape, 4), dtype=np.uint8)
+        rgba[..., :3] = np.nan_to_num(rgb).clip(0, 255)
+        rgba[..., 3] = np.where(total > 0, 90 + 165 * level, 0)
+        item = pg.ImageItem(rgba, axisOrder="row-major")
+        (x0, x1), (y0, y1) = layer.x_range, layer.y_range
+        item.setRect(QtCore.QRectF(x0, y0, x1 - x0, y1 - y0))
+        return item
+
     def _set_time_axis(self, time: bool) -> None:
         if time == self._time_axis:
             return
@@ -206,3 +241,11 @@ class PlotView(QtWidgets.QWidget):
         axis.setPen(self._text)
         axis.setTextPen(self._text)
         self.plot_item.setAxisItems({"bottom": axis})
+
+
+def _group_colors(layer: GroupDensityLayer) -> list[str]:
+    """Colour per group: the palette in order, grey for the rest ("other")."""
+    colors = [COLORS[i % len(COLORS)] for i in range(len(layer.names))]
+    if layer.other:
+        colors[-1] = MUTED
+    return colors

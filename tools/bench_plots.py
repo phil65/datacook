@@ -20,7 +20,9 @@ With `QT_QPA_PLATFORM=offscreen` Qt still gets a hardware OpenGL context (EGL), 
 paths (QtGraphs, QtCharts OpenGL series, vispy) run on the GPU here.
 
 Subcommands: `run` (the matrix), `case <backend> <kind> <n>` (one case, JSON on stdout),
-`aggregate` (engine-side data preparation timings), `imports` (import time per backend),
+`aggregate` (engine-side data preparation timings), `kinds` (datacook's plot kinds:
+`prepare` on a 10M-row frame, cold / warm / zoomed, with peak memory; runs in the project
+env: `uv run python tools/bench_plots.py kinds`), `imports` (import time per backend),
 `table <results.json>` (markdown).
 """
 
@@ -636,6 +638,109 @@ def aggregate_timings(n: int = 10_000_000, width: int = W, height: int = H) -> d
     return res
 
 
+def kind_frame(n: int) -> Any:
+    """The `kinds` benchmark frame: arrow columns like a Parquet file read by datacook."""
+    import pandas as pd
+
+    rng = np.random.default_rng(0)
+    names = np.array([f"group{i:02d}" for i in range(30)])
+    weights = 1.0 / np.arange(1, 31)  # Zipf-like: a few big groups, a long tail
+    frame = pd.DataFrame({
+        "t": pd.date_range("2020-01-01", periods=n, freq="s"),
+        "v": np.cumsum(rng.standard_normal(n)),
+        "w": rng.standard_normal(n),
+        "g": names[rng.choice(30, n, p=weights / weights.sum())],
+        "h": names[rng.integers(0, 12, n)],
+    })
+    frame["u"] = frame["w"] * 0.5 + rng.standard_normal(n)
+    return frame.convert_dtypes(dtype_backend="pyarrow")
+
+
+def kind_cases() -> list[tuple[str, Any, Any]]:
+    """(label, plot record, zoomed view or None) per measured kind / option."""
+    from datacook.engine.plots import View
+    from datacook.engine.plots.kinds import BarPlot, HistogramPlot, LinePlot, ScatterPlot
+
+    zoom_x = (1.6e9, 1.6e9 + 3600.0)  # one hour of 10M seconds from 2020-01-01
+    return [
+        ("line", LinePlot.record(x="t", y=["v"]), View(W, H, zoom_x)),
+        (
+            "line, colour by g (8 groups)",
+            LinePlot.record(x="t", y=["v"], color="g"),
+            View(W, H, zoom_x),
+        ),
+        ("scatter (density)", ScatterPlot.record(x="w", y="u"), View(W, H, (0, 0.5), (0, 0.5))),
+        (
+            "scatter, colour by g (density)",
+            ScatterPlot.record(x="w", y="u", color="g"),
+            View(W, H, (0, 0.5), (0, 0.5)),
+        ),
+        ("histogram", HistogramPlot.record(column="w", bins=100), None),
+        ("bar (value counts)", BarPlot.record(x="g"), None),
+    ]
+
+
+def kind_timings(n: int = 10_000_000) -> list[dict[str, Any]]:
+    """Prepare timings and memory of datacook's plot kinds on an `n`-row frame.
+
+    Per kind: cold prepare (fresh `PlotSource`: column conversion, groups), warm prepare
+    (memoized columns, as after a parameter change), zoomed prepare, and the peak of
+    Python-tracked allocations (numpy reports to tracemalloc) of the cold prepare.
+    """
+    import tracemalloc
+
+    from datacook.engine.plots import PlotSource, View, default_plots
+
+    frame = kind_frame(n)
+    rows = []
+    for label, record, zoom in kind_cases():
+        kind = default_plots()[record.plot_id]
+        view = View(W, H)
+        source = PlotSource(frame)
+        tracemalloc.start()
+        t = time.perf_counter()
+        data = kind.prepare(record.params, source, view)
+        cold = time.perf_counter() - t
+        _size, peak = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+        warm = _best(kind.prepare, record.params, source, view)
+        zoomed = _best(kind.prepare, record.params, source, zoom) if zoom is not None else None
+        rows.append({
+            "kind": label,
+            "cold_ms": cold * 1e3,
+            "warm_ms": warm * 1e3,
+            "zoom_ms": None if zoomed is None else zoomed * 1e3,
+            "peak_mb": peak / 2**20,
+            "points": data.points,
+            "note": data.note,
+        })
+        print(json.dumps(rows[-1]), file=sys.stderr)
+    return rows
+
+
+def _best(fn: Any, *args: Any, repeat: int = 3) -> float:
+    best = float("inf")
+    for _ in range(repeat):
+        t = time.perf_counter()
+        fn(*args)
+        best = min(best, time.perf_counter() - t)
+    return best
+
+
+def kinds_table(rows: list[dict[str, Any]]) -> str:
+    out = [
+        "| kind | cold prepare | warm | zoomed | peak memory (cold) | drawn |",
+        "|---|---:|---:|---:|---:|---:|",
+    ]
+    for r in rows:
+        zoom = "-" if r["zoom_ms"] is None else f"{r['zoom_ms']:.0f} ms"
+        out.append(
+            f"| {r['kind']} | {r['cold_ms']:.0f} ms | {r['warm_ms']:.0f} ms | {zoom} "
+            f"| {r['peak_mb']:.0f} MB | {r['points']:,} |"
+        )
+    return "\n".join(out)
+
+
 IMPORTS = {
     "qt-widgets (baseline)": "from PySide6 import QtWidgets",
     "qtgraphs": "from PySide6 import QtWidgets, QtQuickWidgets, QtGraphs",
@@ -694,6 +799,8 @@ def main() -> None:
     run.add_argument("--max-rss-mb", type=float, default=6144)
     run.add_argument("--out", type=Path)
     sub.add_parser("aggregate")
+    kinds = sub.add_parser("kinds")
+    kinds.add_argument("--rows", type=int, default=10_000_000)
     sub.add_parser("imports")
     tab = sub.add_parser("table")
     tab.add_argument("path", type=Path)
@@ -711,6 +818,8 @@ def main() -> None:
             print(table(results))
         case "aggregate":
             print(json.dumps(aggregate_timings(), indent=1))
+        case "kinds":
+            print(kinds_table(kind_timings(args.rows)))
         case "imports":
             print(json.dumps(import_timings(), indent=1))
         case "table":

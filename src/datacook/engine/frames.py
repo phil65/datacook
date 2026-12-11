@@ -233,3 +233,26 @@ def category_values(
         result = result.sort_index()
     labels = [str(v) for v in result.index]
     return labels, result.to_numpy(dtype=np.float64, na_value=np.nan)
+
+
+def category_codes(frame: Frame, column: str, top: int) -> tuple[list[str], np.ndarray]:
+    """Colour groups: the `top` most frequent values of `column` and a code per row.
+
+    The values are `df[column].value_counts().index[:top]` (the same call as the generated
+    plot code); `codes[i]` is the position of row i's value among them, -1 for any other
+    value and for nulls (`~df[column].isin(top)` in the code). Codes are int16.
+    """
+    series = frame[column]
+    values = series.value_counts().index[:top]
+    codes: np.ndarray | None = None
+    pa_array = getattr(series.array, "_pa_array", None)
+    if pa_array is not None:  # arrow hash lookup: ~10x faster than Index.get_indexer
+        try:
+            value_set = pa.array(list(values), type=pa_array.type)
+            found = pc.index_in(pa_array, value_set=value_set)  # ty: ignore[missing-attribute]
+            codes = pc.fill_null(found, -1).to_numpy()
+        except pa.ArrowInvalid, pa.ArrowNotImplementedError, pa.ArrowTypeError:
+            codes = None
+    if codes is None:
+        codes = pd.Index(values).get_indexer(series)
+    return [str(v) for v in values], np.asarray(codes, dtype=np.int16)

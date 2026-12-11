@@ -10,7 +10,13 @@ import pytest
 from datacook.app.docks import plots
 from datacook.app.mainwindow import MainWindow
 from datacook.engine.ops import sources
-from datacook.engine.plots import BinsLayer, CategoryLayer, DensityLayer, XYLayer
+from datacook.engine.plots import (
+    BinsLayer,
+    CategoryLayer,
+    DensityLayer,
+    GroupDensityLayer,
+    XYLayer,
+)
 from tests.app.conftest import check_invariant, drain
 
 
@@ -85,6 +91,9 @@ def test_dock_plots_the_current_node_and_follows_the_column(qtbot, app, fake, do
         ("scatter", {"x": "v", "y": "w"}, XYLayer),
         ("scatter", {"x": "v", "y": "w", "max_points": 10}, DensityLayer),
         ("bar", {"x": "g"}, CategoryLayer),
+        ("line", {"x": "t", "y": ["v"], "color": "g"}, XYLayer),
+        ("scatter", {"x": "v", "y": "w", "color": "g"}, XYLayer),
+        ("scatter", {"x": "v", "y": "w", "color": "g", "max_points": 10}, GroupDensityLayer),
     ],
 )
 def test_kinds_draw_their_layers(qtbot, app, fake, dock, kind, params, layer_type) -> None:
@@ -95,7 +104,10 @@ def test_kinds_draw_their_layers(qtbot, app, fake, dock, kind, params, layer_typ
     assert dock.view.items()
     if kind == "line":
         assert dock.view.data.x_kind == "time"
-        assert len(dock.view.data.layers) == 2
+        assert len(dock.view.data.layers) == (3 if "color" in params else 2)
+    if "color" in params:  # one legend entry per group
+        assert len(dock.view.legend.items) == 3
+        dock.view.plot.grab()  # paints (the coloured density image too)
 
 
 def test_large_line_is_reduced_and_zoom_refines(qtbot, app, fake, dock) -> None:

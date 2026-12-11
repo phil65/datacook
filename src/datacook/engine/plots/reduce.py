@@ -10,6 +10,7 @@ points. Numbers for 10M rows on the reference machine: `docs/design/visualizatio
 - `stride`: line plots with unsorted x (row order matters, no pixel buckets): every k-th row.
 - `density`: scatter plots with more points than `max_points`: counts per pixel cell
   (datashader-style), drawn as an image.
+- `group_density`: the same per colour group (one `bincount` per chunk over group x cell).
 - `histogram`: counts per equal-width bin (`np.histogram` with the finite range).
 """
 
@@ -177,6 +178,43 @@ def density(
         iy = np.minimum(((ys - y_range[0]) * y_scale).astype(np.intp), height - 1)
         counts += np.bincount(iy * width + ix, minlength=width * height)
     return Grid(counts.reshape(height, width), x_range, y_range, int(counts.sum()))
+
+
+GROUP_CHUNK = 1 << 21
+"""Rows per pass of `group_density`: its `bincount` covers groups x cells (several MB),
+so bigger chunks than `CHUNK` keep the per-chunk allocation from dominating."""
+
+
+def group_density(
+    x: np.ndarray,
+    y: np.ndarray,
+    codes: np.ndarray,
+    groups: int,
+    width: int,
+    height: int,
+    x_range: tuple[float, float],
+    y_range: tuple[float, float],
+) -> np.ndarray:
+    """Points per cell and group: `counts[group, row, col]`, int32.
+
+    `codes` (int) are the rows' groups in `0 .. groups - 1`; a negative code counts as
+    group `groups` (the rest), so the result has `groups + 1` layers.
+    """
+    x_scale = width / ((x_range[1] - x_range[0]) or 1.0)
+    y_scale = height / ((y_range[1] - y_range[0]) or 1.0)
+    cells = width * height
+    size = (groups + 1) * cells
+    counts = np.zeros(size, dtype=np.int32)
+    for i in range(0, len(x), GROUP_CHUNK):
+        xc, yc = x[i : i + GROUP_CHUNK], y[i : i + GROUP_CHUNK]
+        mask = in_range(xc, yc, x_range, y_range)
+        xs, ys = xc[mask], yc[mask]
+        group = codes[i : i + GROUP_CHUNK][mask].astype(np.intp)
+        group[group < 0] = groups
+        ix = np.minimum(((xs - x_range[0]) * x_scale).astype(np.intp), width - 1)
+        iy = np.minimum(((ys - y_range[0]) * y_scale).astype(np.intp), height - 1)
+        counts += np.bincount(group * cells + iy * width + ix, minlength=size).astype(np.int32)
+    return counts.reshape(groups + 1, height, width)
 
 
 def histogram(values: np.ndarray, bins: int) -> tuple[np.ndarray, np.ndarray]:
