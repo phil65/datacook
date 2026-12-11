@@ -173,3 +173,60 @@ def test_exported_script_has_the_saved_plots(qtbot, app, fake, dock, tmp_path) -
     assert controller.export_script(path)
     text = path.read_text()
     assert text.splitlines() == ["# raw", "# Plot: histogram"]  # FakeSession's form
+
+
+# --- review findings (PR #62) --------------------------------------------------------------
+
+
+def test_a_node_without_saved_plots_after_one_with_gets_defaults(qtbot, app, fake, dock) -> None:
+    """Both frames cached: the new frame arrives before the dock hears of the new node."""
+    first = _node(app, fake, "first", pd.DataFrame({"a": np.arange(5.0), "b": np.ones(5)}))
+    second = _node(app, fake, "second", pd.DataFrame({"x": np.arange(5.0), "y": np.ones(5)}))
+    app.commands.add_plot(first, HistogramPlot.record(column="a"))
+    app.state.current = first
+    drain(app)
+    assert dock.saved_index == 0
+    app.state.current = second
+    drain(app)
+    assert dock.saved_index is None
+    assert dock.record == HistogramPlot.record(column="x")
+    assert app.session.get(first).plots == (HistogramPlot.record(column="a"),)
+
+
+def test_choosing_the_shown_saved_plot_again_drops_an_unfinished_edit(
+    qtbot, app, fake, dock
+) -> None:
+    node = _node(app, fake, frame=pd.DataFrame({"v": np.arange(5.0), "w": np.ones(5)}))
+    record = HistogramPlot.record(column="v", bins=7)
+    app.commands.add_plot(node, record)
+    app.state.current = node
+    drain(app)
+    dock.set_kind("heatmap")  # no category columns: no valid heatmap, nothing saved
+    assert dock.record is None
+    assert app.session.get(node).plots == (record,)
+    assert dock.saved_combo.currentIndex() == 1
+    dock.saved_combo.activated.emit(1)  # the user picks "1. Histogram: v" again
+    assert dock.record == record
+    assert dock.kind is HistogramPlot
+    assert dock.form is not None
+    assert dock.form.get_value() == record.params
+
+
+def test_plot_indices_out_of_range(qtbot, app, fake, dock) -> None:
+    node = _node(app, fake)
+    saved = (HistogramPlot.record(column="v"), HistogramPlot.record(column="w"))
+    for record in saved:
+        app.commands.add_plot(node, record)
+    count = app.commands.undo_stack.count()
+    other = BarPlot.record(x="g")
+    for index in (-1, 2):
+        with pytest.raises(IndexError):
+            app.commands.edit_plot(node, index, other)
+        with pytest.raises(IndexError):
+            app.commands.remove_plot(node, index)
+    assert app.session.get(node).plots == saved
+    assert app.commands.undo_stack.count() == count
+    app.state.current = node
+    drain(app)
+    dock.select_saved(-1)
+    assert dock.saved_index is None

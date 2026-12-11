@@ -183,6 +183,7 @@ class PlotDock(QtWidgets.QWidget):
         self.destroyed.connect(_on_destroyed)
         self.kind_combo.currentIndexChanged.connect(self._on_kind_chosen)
         self.saved_combo.currentIndexChanged.connect(self._on_saved_chosen)
+        self.saved_combo.activated.connect(self._on_saved_activated)
         self.save_button.clicked.connect(self.save)
         self.remove_button.clicked.connect(self.remove_saved)
         app.state.current_changed.connect(self._on_current_changed)
@@ -366,9 +367,14 @@ class PlotDock(QtWidgets.QWidget):
     def select_saved(self, index: int | None) -> None:
         """Show saved plot `index` of the current node (None: the unsaved plot)."""
         plots = self.node_plots()
-        self.saved_index = index if index is not None and index < len(plots) else None
+        self.saved_index = index if index is not None and 0 <= index < len(plots) else None
         if self.saved_index is not None:
             self._load_record(plots[self.saved_index])
+        elif self.source is not None and not self._record_fits_frame():
+            # e.g. the previous node's saved plot, when this node's frame was cached and
+            # arrived (`_on_frame_changed`) while that plot was still the shown one
+            self._load_defaults()
+            self.refresh(fit=True)
         self._fill_saved()
 
     def _load_record(self, record: PlotRecord) -> None:
@@ -408,6 +414,20 @@ class PlotDock(QtWidgets.QWidget):
         data = self.saved_combo.itemData(index)
         if data is not None:
             self.select_saved(None if data < 0 else int(data))
+
+    def _on_saved_activated(self, index: int) -> None:
+        """The shown saved plot chosen again: back to it, dropping an unfinished edit.
+
+        (An edit that is not a valid plot yet, e.g. another kind without defaults for
+        this frame, is not saved; `currentIndexChanged` does not fire for the same item.)
+        """
+        data = self.saved_combo.itemData(index)
+        plots = self.node_plots()
+        if data is None or data != self.saved_index or not 0 <= data < len(plots):
+            return
+        if plots[data] != self.record:
+            self._load_record(plots[data])
+            self._fill_saved()
 
     def _commit(self) -> None:
         """A shown saved plot follows the form (one undo step per run of edits)."""

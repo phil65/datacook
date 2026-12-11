@@ -92,6 +92,7 @@ class CommandController(QtCore.QObject):
         node = self.session.get(node_id)
         if node is None:
             raise KeyError(node_id)
+        _check_plot_index(node.plots, index)
         if node.plots[index] == record:
             return
         plots = (*node.plots[:index], record, *node.plots[index + 1 :])
@@ -104,6 +105,7 @@ class CommandController(QtCore.QObject):
         node = self.session.get(node_id)
         if node is None:
             raise KeyError(node_id)
+        _check_plot_index(node.plots, index)
         plots = (*node.plots[:index], *node.plots[index + 1 :])
         self.push(commands.SetPlotsCommand(self.session, node_id, plots, _("Delete plot")))
 
@@ -138,3 +140,10 @@ class CommandController(QtCore.QObject):
 
     def set_clean(self) -> None:
         self.undo_stack.setClean()
+
+
+def _check_plot_index(plots: tuple[PlotRecord, ...], index: int) -> None:
+    """Saved plot indices count from 0 (a negative one would duplicate plots on slicing)."""
+    if not 0 <= index < len(plots):
+        msg = f"no saved plot {index} (the node has {len(plots)})"
+        raise IndexError(msg)
