@@ -338,7 +338,10 @@ class ProjectController(QtCore.QObject):
     def export_script(
         self, path: str | pathlib.Path | None = None, *, whole_tree: bool = False
     ) -> bool:
-        """Write the generated Python script of the current node (or of the whole tree)."""
+        """Write the generated Python script of the current node (or of the whole tree).
+
+        Saved plots are included (matplotlib code after their step, `plt.show()` at the end).
+        """
         node_id = self.app.state.current
         if node_id is None and not whole_tree:
             self.app.notify(_("Select a step to export."), "warning")
@@ -353,7 +356,7 @@ class ProjectController(QtCore.QObject):
             if not path.suffix:
                 path = path.with_suffix(".py")
         target = pathlib.Path(path)
-        script = self.app.session.render_code(None if whole_tree else [node_id])  # ty: ignore[invalid-argument-type]
+        script = self.app.session.render_code(None if whole_tree else [node_id], plots=True)  # ty: ignore[invalid-argument-type]
         try:
             target.write_text(script.text, encoding="utf-8")
         except OSError as e:

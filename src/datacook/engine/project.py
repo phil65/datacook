@@ -3,8 +3,10 @@
 ```json
 {"format": "datacook-project", "version": 1,
  "nodes": [{"id": "...", "op": "read_csv", "params": {...}, "parents": [],
-            "name": null, "comment": null}, ...]}
+            "name": null, "comment": null,
+            "plots": [{"plot": "histogram", "params": {...}}]}, ...]}
 ```
+`plots` (a node's saved plots, `plots.PlotRecord.to_json`) is left out when empty.
 Loading creates nodes only; nothing is computed or executed until a frame is requested.
 """
 
@@ -13,6 +15,7 @@ import pathlib
 from typing import TYPE_CHECKING, Any
 
 from datacook.engine.ops import record_from_json
+from datacook.engine.plots import PlotRecord
 
 
 if TYPE_CHECKING:
@@ -35,6 +38,7 @@ def to_dict(session: Session) -> dict[str, Any]:
             "name": node.name,
             "comment": node.comment,
         }
+        | ({"plots": [plot.to_json() for plot in node.plots]} if node.plots else {})
         for node in session.nodes()
     ]
     return {"format": FORMAT, "version": VERSION, "nodes": nodes}
@@ -58,6 +62,14 @@ def from_dict(session: Session, data: Any) -> None:
         except (KeyError, TypeError, ValueError) as e:
             msg = f"node {entry.get('id')!r}: {e}"
             raise ProjectError(msg) from e
+        plots = entry.get("plots", [])
+        try:
+            if not isinstance(plots, list):
+                raise TypeError("'plots' must be a list")  # noqa: TRY301
+            plot_records = [PlotRecord.from_json(plot) for plot in plots]
+        except (KeyError, TypeError, ValueError) as e:
+            msg = f"node {entry.get('id')!r}: plot: {e}"
+            raise ProjectError(msg) from e
         parents = entry.get("parents", [])
         if not isinstance(parents, list) or not isinstance(entry.get("id"), str):
             msg = f"node {entry.get('id')!r}: invalid 'id' or 'parents'"
@@ -68,6 +80,7 @@ def from_dict(session: Session, data: Any) -> None:
             name=entry.get("name"),
             comment=entry.get("comment"),
             node_id=entry["id"],
+            plots=plot_records,
         )
 
 

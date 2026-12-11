@@ -11,6 +11,12 @@
   request replaces the old one, a result for an outdated frame / record / view is dropped.
   The renderer gets reduced data only (min / max per pixel, density, bins); zooming in a
   zoomable kind (line, scatter) re-prepares for the visible ranges.
+- Saved plots: a plot can be saved with the current node (`Node.plots`, undoable through
+  `app.commands.add_plot / edit_plot / remove_plot`); they go into the project file and the
+  exported script. The "saved" combo lists the node's plots; selecting a node with saved
+  plots shows its first one. While a saved plot is shown, form edits change it (consecutive
+  edits are one undo step) and "follow selected column" is off; the "Unsaved plot" entry is
+  the scratch plot that follows the column.
 - "Copy code" puts a runnable script on the clipboard: the steps up to the node plus the
   plot's pandas / matplotlib code (`plots.plot_script`).
 - Drawing needs pyqtgraph (extra `plots`); without it the dock still edits the plot and
@@ -51,6 +57,7 @@ if TYPE_CHECKING:
     from datacook.app.mainwindow import MainWindow
     from datacook.app.widgets.plotview import PlotView
     from datacook.engine.plots import PlotData, PlotKind, PlotParams
+    from datacook.engine.registry import Registry
 
 
 logger = logging.getLogger(__name__)
@@ -80,6 +87,10 @@ class PlotDock(QtWidgets.QWidget):
         self.kind: type[PlotKind] = self.registry["histogram"]
         self.form: ParamsForm | None = None
         self.record: PlotRecord | None = None
+        self.saved_index: int | None = None
+        """Index of the shown plot in the current node's `plots`; None: unsaved plot."""
+        self._node: str | None = None
+        """The node whose saved plots the combo lists (`app.state.current`)."""
         self.source: PlotSource | None = None
         """The displayed frame with its memoized plot columns (dropped on a frame change)."""
         self.last_code = ""
@@ -92,6 +103,16 @@ class PlotDock(QtWidgets.QWidget):
         """False while the dock is closed or a tab behind another dock (`set_shown`)."""
         self._alive = [True]
 
+        self.saved_combo = QtWidgets.QComboBox()
+        self.saved_combo.setObjectName("plot-saved")
+        self.saved_combo.setSizeAdjustPolicy(
+            QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.saved_combo.setMinimumContentsLength(8)
+        self.save_button = QtWidgets.QPushButton()
+        self.save_button.setObjectName("plot-save")
+        self.remove_button = QtWidgets.QPushButton()
+        self.remove_button.setObjectName("plot-remove")
         self.kind_combo = QtWidgets.QComboBox()
         self.kind_combo.setObjectName("plot-kind")
         for kind in self.registry:
@@ -125,6 +146,12 @@ class PlotDock(QtWidgets.QWidget):
         left_box = QtWidgets.QVBoxLayout(left)
         left_box.setContentsMargins(8, 6, 4, 6)
         left_box.setSpacing(6)
+        saved_row = QtWidgets.QHBoxLayout()
+        saved_row.setSpacing(4)
+        saved_row.addWidget(self.saved_combo, 1)
+        saved_row.addWidget(self.save_button)
+        saved_row.addWidget(self.remove_button)
+        left_box.addLayout(saved_row)
         left_box.addWidget(self.kind_combo)
         left_box.addWidget(self.form_area, 1)
         left_box.addWidget(self.follow)
@@ -155,6 +182,14 @@ class PlotDock(QtWidgets.QWidget):
 
         self.destroyed.connect(_on_destroyed)
         self.kind_combo.currentIndexChanged.connect(self._on_kind_chosen)
+        self.saved_combo.currentIndexChanged.connect(self._on_saved_chosen)
+        self.save_button.clicked.connect(self.save)
+        self.remove_button.clicked.connect(self.remove_saved)
+        app.state.current_changed.connect(self._on_current_changed)
+        app.bridge.nodes_changed.connect(self._on_nodes_changed)
+        app.bridge.nodes_removed.connect(self._on_nodes_changed)
+        app.bridge.nodes_added.connect(self._on_nodes_changed)
+        app.bridge.structure_reset.connect(self._on_structure_reset)
         self.copy_button.clicked.connect(self.copy_code)
         self.fit_button.clicked.connect(self.fit)
         app.nodes.slot.holder.changed.connect(self._on_node_holder_changed)
@@ -164,6 +199,7 @@ class PlotDock(QtWidgets.QWidget):
         app.state.language_changed.connect(self.retranslate)
         self._build_form()
         self._on_display_changed(app.state.display)
+        self._on_current_changed(None, app.state.current)
         self.retranslate()
 
     # --- what is shown -----------------------------------------------------------------
@@ -199,8 +235,8 @@ class PlotDock(QtWidgets.QWidget):
         self.source = PlotSource(frame) if frame is not None else None
         for editor in self._column_editors:
             editor.set_columns(self.columns())  # ty: ignore[missing-attribute]
-        if self.source is not None and not self._record_fits_frame():
-            self._load_defaults()
+        if self.source is not None and self.saved_index is None and not self._record_fits_frame():
+            self._load_defaults()  # a saved plot is kept: a missing column is an error
         self.refresh(fit=True)
 
     def _record_fits_frame(self) -> bool:
@@ -219,9 +255,10 @@ class PlotDock(QtWidgets.QWidget):
         if kind_id and kind_id != self.kind.id:
             self.kind = self.registry[kind_id]
             self._build_form()
+            self._commit()
             self.refresh(fit=True)
 
-    def _build_form(self) -> None:
+    def _build_form(self, *, defaults: bool = True) -> None:
         self.record = None
         self._column_editors = []
         if self.form is not None:  # its debounce may still fire before deleteLater
@@ -245,7 +282,8 @@ class PlotDock(QtWidgets.QWidget):
         box.addWidget(form)
         box.addStretch(1)
         self.form_area.setWidget(container)
-        self._load_defaults()
+        if defaults:
+            self._load_defaults()
         form.value_changed.connect(self._on_params)
         form.errors_changed.connect(self._on_form_errors)
 
@@ -267,12 +305,14 @@ class PlotDock(QtWidgets.QWidget):
         if self.form is not None:
             self.form.set_raw_value(values)
             self._take_form_value()
+            self._commit()
             self.refresh(fit=True)
 
     def _on_params(self, params: PlotParams) -> None:
         record = self.kind.record(params)
         if record != self.record:
             self.record = record
+            self._commit()
             self.refresh(fit=True)
 
     def _on_form_errors(self, errors: dict[str, str]) -> None:
@@ -283,6 +323,8 @@ class PlotDock(QtWidgets.QWidget):
     def _on_column_changed(self, column: object) -> None:
         if not self.follow.isChecked() or self.form is None or column is None:
             return
+        if self.saved_index is not None:
+            return  # clicking through columns must not edit a saved plot
         field = self.kind.primary
         kinds = dict(self.column_dtypes())
         if not field or column not in kinds:
@@ -292,6 +334,103 @@ class PlotDock(QtWidgets.QWidget):
         annotation = self.kind.Params.model_fields[field].annotation
         value: Any = [column] if getattr(annotation, "__origin__", None) is list else column
         self.set_params(**{field: value})
+
+    # --- saved plots (`Node.plots`) ------------------------------------------------------
+    def node_plots(self) -> tuple[PlotRecord, ...]:
+        """The saved plots of the current node."""
+        node = self.app.session.get(self._node) if self._node is not None else None
+        return node.plots if node is not None else ()
+
+    def _on_current_changed(self, _old: object, new: object) -> None:
+        self._node = new if isinstance(new, str) else None
+        plots = self.node_plots()
+        self.select_saved(0 if plots else None)
+
+    def _on_nodes_changed(self, ids: tuple[str, ...]) -> None:
+        if self._node in ids:
+            self._sync_saved()
+
+    def _on_structure_reset(self) -> None:
+        self._sync_saved()
+
+    def _sync_saved(self) -> None:
+        """The node's plots changed (undo / redo, removed node): follow them."""
+        plots = self.node_plots()
+        index = self.saved_index
+        if index is not None and index >= len(plots):
+            self.saved_index = None  # deleted (undo of a save): the plot stays as unsaved
+        elif index is not None and plots[index] != self.record:
+            self._load_record(plots[index])
+        self._fill_saved()
+
+    def select_saved(self, index: int | None) -> None:
+        """Show saved plot `index` of the current node (None: the unsaved plot)."""
+        plots = self.node_plots()
+        self.saved_index = index if index is not None and index < len(plots) else None
+        if self.saved_index is not None:
+            self._load_record(plots[self.saved_index])
+        self._fill_saved()
+
+    def _load_record(self, record: PlotRecord) -> None:
+        kind = self.registry[record.plot_id]
+        if kind.id != self.kind.id:
+            self.kind = kind
+            self.kind_combo.blockSignals(True)
+            self.kind_combo.setCurrentIndex(self.kind_combo.findData(kind.id))
+            self.kind_combo.blockSignals(False)
+            self._build_form(defaults=False)
+        if self.form is not None:
+            self.form.set_raw_value(record.params.model_dump())
+        self.record = record
+        self.refresh(fit=True)
+
+    def _fill_saved(self) -> None:
+        combo = self.saved_combo
+        combo.blockSignals(True)
+        try:
+            combo.clear()
+            combo.addItem(str(_("Unsaved plot")), -1)
+            for i, record in enumerate(self.node_plots()):
+                combo.addItem(_saved_label(i, record, self.registry), i)
+            index = -1 if self.saved_index is None else self.saved_index
+            combo.setCurrentIndex(combo.findData(index))
+        finally:
+            combo.blockSignals(False)
+        combo.setEnabled(self._node is not None)
+        self.save_button.setEnabled(
+            self._node is not None and self.saved_index is None and self.record is not None
+        )
+        self.remove_button.setEnabled(self.saved_index is not None)
+
+    def _on_saved_chosen(self, index: int) -> None:
+        data = self.saved_combo.itemData(index)
+        if data is not None:
+            self.select_saved(None if data < 0 else int(data))
+
+    def _commit(self) -> None:
+        """A shown saved plot follows the form (one undo step per run of edits)."""
+        if self.saved_index is None or self._node is None or self.record is None:
+            self._fill_saved()
+            return
+        plots = self.node_plots()
+        if self.saved_index < len(plots) and plots[self.saved_index] != self.record:
+            self.app.commands.edit_plot(self._node, self.saved_index, self.record)
+            self._fill_saved()
+
+    def save(self) -> None:
+        """Save the shown (unsaved) plot with the current node."""
+        if self._node is None or self.record is None or self.saved_index is not None:
+            return
+        self.saved_index = self.app.commands.add_plot(self._node, self.record)
+        self._fill_saved()
+
+    def remove_saved(self) -> None:
+        """Delete the shown saved plot; it stays in the dock as the unsaved plot."""
+        if self._node is None or self.saved_index is None:
+            return
+        index, self.saved_index = self.saved_index, None
+        self.app.commands.remove_plot(self._node, index)
+        self._fill_saved()
 
     # --- preparing and drawing ---------------------------------------------------------
     def set_shown(self, shown: bool) -> None:
@@ -430,10 +569,24 @@ class PlotDock(QtWidgets.QWidget):
             self.kind_combo.setItemText(i, str(self.registry[self.kind_combo.itemData(i)].title))
         self.follow.setText(str(_("Follow selected column")))
         self.copy_button.setText(str(_("Copy code")))
+        self.save_button.setText(str(_("Save")))
+        self.save_button.setToolTip(
+            str(_("Save the plot with the step (project file and exported script)."))
+        )
+        self.remove_button.setText(str(_("Delete")))
+        self.remove_button.setToolTip(str(_("Delete this saved plot.")))
+        self._fill_saved()
         self.fit_button.setText(str(_("Fit")))
         if self.form is not None:
             self.form.retranslate()
         self._set_status(self.status.text())
+
+
+def _saved_label(index: int, record: PlotRecord, registry: Registry[type[PlotKind]]) -> str:
+    """`2. Histogram: price` (kind and the columns it uses)."""
+    columns = ", ".join(column_refs(record.params).get(0, []))
+    title = str(registry[record.plot_id].title)
+    return f"{index + 1}. {title}: {columns}" if columns else f"{index + 1}. {title}"
 
 
 def _prepare(kind: type[PlotKind], params: PlotParams, source: PlotSource, view: View) -> PlotData:

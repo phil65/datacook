@@ -7,6 +7,7 @@ from prettyqt import gui
 from prettyqt.qt import QtCore
 
 from datacook.app import commands
+from datacook.i18n import _
 
 
 if TYPE_CHECKING:
@@ -14,6 +15,7 @@ if TYPE_CHECKING:
 
     from datacook.app.protocols import SessionLike
     from datacook.engine import OpRecord
+    from datacook.engine.plots import PlotRecord
 
 
 class CommandController(QtCore.QObject):
@@ -74,6 +76,36 @@ class CommandController(QtCore.QObject):
 
     def set_comment(self, node_id: str, comment: str) -> None:
         self.push(commands.CommentCommand(self.session, node_id, comment))
+
+    # --- saved plots (`Node.plots`) -----------------------------------------------------
+    def add_plot(self, node_id: str, record: PlotRecord) -> int:
+        """Save a plot on the node; returns its index in `node.plots`."""
+        node = self.session.get(node_id)
+        if node is None:
+            raise KeyError(node_id)
+        plots = (*node.plots, record)
+        self.push(commands.SetPlotsCommand(self.session, node_id, plots, _("Save plot")))
+        return len(plots) - 1
+
+    def edit_plot(self, node_id: str, index: int, record: PlotRecord) -> None:
+        """Replace saved plot `index`; consecutive edits of it are one undo step."""
+        node = self.session.get(node_id)
+        if node is None:
+            raise KeyError(node_id)
+        if node.plots[index] == record:
+            return
+        plots = (*node.plots[:index], record, *node.plots[index + 1 :])
+        cmd = commands.SetPlotsCommand(
+            self.session, node_id, plots, _("Edit plot"), merge_key=("edit", node_id, index)
+        )
+        self.push(cmd)
+
+    def remove_plot(self, node_id: str, index: int) -> None:
+        node = self.session.get(node_id)
+        if node is None:
+            raise KeyError(node_id)
+        plots = (*node.plots[:index], *node.plots[index + 1 :])
+        self.push(commands.SetPlotsCommand(self.session, node_id, plots, _("Delete plot")))
 
     @contextlib.contextmanager
     def macro(self, text: object) -> Generator[None]:

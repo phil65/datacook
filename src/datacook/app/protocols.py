@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from datacook.engine import Event, FrameSummary, MemoryStats, Node, Op, OpRecord, Params
     from datacook.engine.codegen import Script
     from datacook.engine.frames import Frame
+    from datacook.engine.plots import PlotRecord
     from datacook.engine.registry import Registry
 
 
@@ -76,6 +77,7 @@ class SessionLike(Protocol):
         name: str | None = None,
         comment: str | None = None,
         node_id: str | None = None,
+        plots: Sequence[PlotRecord] = (),
     ) -> Node: ...
 
     def update(
@@ -86,6 +88,7 @@ class SessionLike(Protocol):
         params: Params | None = None,
         name: str | None = None,
         comment: str | None = None,
+        plots: Sequence[PlotRecord] | None = None,
     ) -> Node: ...
 
     def remove(self, node_id: str) -> tuple[str, ...]: ...
@@ -127,4 +130,6 @@ class SessionLike(Protocol):
     ) -> RequestLike: ...
 
     # code
-    def render_code(self, node_ids: Iterable[str] | None = None) -> Script: ...
+    def render_code(
+        self, node_ids: Iterable[str] | None = None, *, plots: bool = False
+    ) -> Script: ...

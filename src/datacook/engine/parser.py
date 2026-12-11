@@ -5,7 +5,9 @@ in blocks separated by blank lines (codegen writes one step per block). A block 
 statements are all recognised becomes one step per statement; any other block becomes one
 `CustomCode` step working on the variable `df`. Plain aliases (`a = b`,
 `a = b.copy(deep=False)`) only rebind names. Custom code on a branch variable is generated
-as `def custom_step(df): ...` + call and parsed back. Leading imports are skipped.
+as `def custom_step(df): ...` + call and parsed back. Leading imports are skipped, and so
+are the plot blocks of an exported script (`# Plot: ...` blocks and the final `plt.show()`;
+the plots themselves are not read back).
 """
 
 import ast
@@ -191,7 +193,17 @@ def parse(
         bound[assign[0]] = len(result.steps) - 1
         return True
 
+    def is_plot(block: list[ast.stmt]) -> bool:
+        """A `# Plot: <title>` block or the final `plt.show()` (codegen with plots)."""
+        first = ast.unparse(block[0])
+        label = comment_above(block[0].lineno)
+        if label is not None and label.startswith("Plot: ") and "plt." in first:
+            return True
+        return len(block) == 1 and first == "plt.show()"
+
     def process(block: list[ast.stmt]) -> None:
+        if is_plot(block):
+            return
         if custom_function(block):
             return
         if len(block) > 1 and (block_match := recognise_block(block, bound)) is not None:

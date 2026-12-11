@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: 1.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-11 17:33+0100\n"
+"POT-Creation-Date: 2026-12-11 19:46+0100\n"
 "PO-Revision-Date: 2026-11-25 12:00+0100\n"
 "Last-Translator: Philipp Temminghoff <philipptemminghoff@gmail.com>\n"
 "Language-Team: Philipp Temminghoff <philipptemminghoff@gmail.com>\n"
@@ -72,31 +72,43 @@ msgstr "Sprache"
 msgid "System default"
 msgstr "Systemstandard"
 
-#: datacook/app/commands.py:67
+#: datacook/app/commands.py:68
 msgid "Add step"
 msgstr "Schritt hinzufügen"
 
-#: datacook/app/commands.py:93 datacook/app/docks/nodetree.py:471
+#: datacook/app/commands.py:94 datacook/app/docks/nodetree.py:471
 #: datacook/app/docks/nodetree.py:479
 msgid "Delete step"
 msgstr "Schritt löschen"
 
-#: datacook/app/commands.py:120 datacook/app/docks/nodetree.py:473
+#: datacook/app/commands.py:126 datacook/app/docks/nodetree.py:473
 #: datacook/app/docks/nodetree.py:480
 msgid "Delete step (keep following steps)"
 msgstr "Schritt löschen (folgende Schritte behalten)"
 
-#: datacook/app/commands.py:146
+#: datacook/app/commands.py:157
 msgid "Edit step"
 msgstr "Schritt bearbeiten"
 
-#: datacook/app/commands.py:206
+#: datacook/app/commands.py:217
 msgid "Rename step"
 msgstr "Schritt umbenennen"
 
-#: datacook/app/commands.py:217
+#: datacook/app/commands.py:228
 msgid "Edit comment"
 msgstr "Kommentar bearbeiten"
+
+#: datacook/app/controllers/command.py:87
+msgid "Save plot"
+msgstr "Diagramm speichern"
+
+#: datacook/app/controllers/command.py:99
+msgid "Edit plot"
+msgstr "Diagramm bearbeiten"
+
+#: datacook/app/controllers/command.py:108
+msgid "Delete plot"
+msgstr "Diagramm löschen"
 
 #: datacook/app/controllers/preview.py:142
 msgid "computing full result…"
@@ -107,7 +119,7 @@ msgid "updating…"
 msgstr "wird aktualisiert…"
 
 #: datacook/app/controllers/project.py:133
-#: datacook/app/controllers/project.py:175 datacook/engine/formats.py:441
+#: datacook/app/controllers/project.py:175 datacook/engine/formats.py:446
 msgid "DataCook project"
 msgstr "DataCook-Projekt"
 
@@ -158,12 +170,12 @@ msgid "No reader for {suffix} files"
 msgstr "Kein Leser für {suffix}-Dateien"
 
 #: datacook/app/controllers/project.py:288
-#: datacook/app/controllers/project.py:344
+#: datacook/app/controllers/project.py:347
 msgid "Select a step to export."
 msgstr "Einen Schritt zum Exportieren auswählen."
 
 #: datacook/app/controllers/project.py:298
-#: datacook/app/controllers/project.py:417
+#: datacook/app/controllers/project.py:420
 #, python-brace-format
 msgid "Export {title}"
 msgstr "{title} exportieren"
@@ -174,68 +186,68 @@ msgid "Export to {path} is already running."
 msgstr "Export nach {path} läuft bereits."
 
 #: datacook/app/controllers/project.py:327
-#: datacook/app/controllers/project.py:360
+#: datacook/app/controllers/project.py:363
 #, python-brace-format
 msgid "Export to {path} failed: {error}"
 msgstr "Export nach {path} fehlgeschlagen: {error}"
 
 #: datacook/app/controllers/project.py:330
-#: datacook/app/controllers/project.py:363
+#: datacook/app/controllers/project.py:366
 #, python-brace-format
 msgid "Exported {path}"
 msgstr "{path} exportiert"
 
-#: datacook/app/controllers/project.py:348
+#: datacook/app/controllers/project.py:351
 msgid "Export script"
 msgstr "Skript exportieren"
 
-#: datacook/app/controllers/project.py:348 datacook/engine/formats.py:425
+#: datacook/app/controllers/project.py:351 datacook/engine/formats.py:425
 msgid "Python script"
 msgstr "Python-Skript"
 
-#: datacook/app/controllers/project.py:372
+#: datacook/app/controllers/project.py:375
 msgid "Discard the unsaved changes of this project?"
 msgstr "Die ungespeicherten Änderungen dieses Projekts verwerfen?"
 
-#: datacook/app/controllers/project.py:384
+#: datacook/app/controllers/project.py:387
 msgid "Save the changes of this project before closing?"
 msgstr "Die Änderungen dieses Projekts vor dem Schließen speichern?"
 
-#: datacook/app/controllers/project.py:507
+#: datacook/app/controllers/project.py:510
 msgid "&New project"
 msgstr "&Neues Projekt"
 
-#: datacook/app/controllers/project.py:508
+#: datacook/app/controllers/project.py:511
 msgid "&Open project…"
 msgstr "Projekt ö&ffnen…"
 
-#: datacook/app/controllers/project.py:509
-#: datacook/app/controllers/project.py:543
+#: datacook/app/controllers/project.py:512
+#: datacook/app/controllers/project.py:546
 msgid "Open &recent"
 msgstr "&Zuletzt geöffnet"
 
-#: datacook/app/controllers/project.py:510
+#: datacook/app/controllers/project.py:513
 msgid "&Save project"
 msgstr "Projekt &speichern"
 
-#: datacook/app/controllers/project.py:511
+#: datacook/app/controllers/project.py:514
 msgid "Save project &as…"
 msgstr "Projekt speichern &unter…"
 
-#: datacook/app/controllers/project.py:512
+#: datacook/app/controllers/project.py:515
 msgid "Open &data file…"
 msgstr "&Datendatei öffnen…"
 
-#: datacook/app/controllers/project.py:513
+#: datacook/app/controllers/project.py:516
 msgid "Open &sample dataset…"
 msgstr "&Beispieldatensatz öffnen…"
 
-#: datacook/app/controllers/project.py:514
-#: datacook/app/controllers/project.py:544
+#: datacook/app/controllers/project.py:517
+#: datacook/app/controllers/project.py:547
 msgid "&Export"
 msgstr "&Exportieren"
 
-#: datacook/app/controllers/project.py:524
+#: datacook/app/controllers/project.py:527
 msgid "Python script…"
 msgstr "Python-Skript…"
 
@@ -486,28 +498,32 @@ msgstr "Vorschau: erste {rows} Zeilen, {cols} Spalten"
 msgid "Parameters"
 msgstr "Parameter"
 
-#: datacook/app/docks/plots.py:341
+#: datacook/app/docks/plots.py:392
+msgid "Unsaved plot"
+msgstr "Nicht gespeichertes Diagramm"
+
+#: datacook/app/docks/plots.py:480
 msgid "Preparing plot…"
 msgstr "Diagramm wird vorbereitet…"
 
-#: datacook/app/docks/plots.py:381
+#: datacook/app/docks/plots.py:520
 #, python-brace-format
 msgid "Cannot plot: {error}"
 msgstr "Diagramm nicht möglich: {error}"
 
-#: datacook/app/docks/plots.py:386
+#: datacook/app/docks/plots.py:525
 msgid "preview: first {rows:,} rows"
 msgstr "Vorschau: erste {rows:,} Zeilen"
 
-#: datacook/app/docks/plots.py:386
+#: datacook/app/docks/plots.py:525
 msgid "{rows:,} rows"
 msgstr "{rows:,} Zeilen"
 
-#: datacook/app/docks/plots.py:390
+#: datacook/app/docks/plots.py:529
 msgid "{points:,} drawn"
 msgstr "{points:,} gezeichnet"
 
-#: datacook/app/docks/plots.py:401
+#: datacook/app/docks/plots.py:540
 msgid ""
 "Install the \"plots\" extra (pip install \"datacook-app[plots]\") to draw "
 "plots."
@@ -515,31 +531,47 @@ msgstr ""
 "Für Diagramme das Extra „plots“ installieren (pip install \"datacook-"
 "app[plots]\")."
 
-#: datacook/app/docks/plots.py:404
+#: datacook/app/docks/plots.py:543
 msgid "Select a step to plot its data."
 msgstr "Einen Schritt wählen, um seine Daten zu zeichnen."
 
-#: datacook/app/docks/plots.py:406
+#: datacook/app/docks/plots.py:545
 msgid "Choose the columns to plot."
 msgstr "Die zu zeichnenden Spalten wählen."
 
-#: datacook/app/docks/plots.py:425
+#: datacook/app/docks/plots.py:564
 msgid "Plot code copied to the clipboard."
 msgstr "Diagramm-Code in die Zwischenablage kopiert."
 
-#: datacook/app/docks/plots.py:431
+#: datacook/app/docks/plots.py:570
 msgid "Follow selected column"
 msgstr "Gewählter Spalte folgen"
 
-#: datacook/app/docks/plots.py:432
+#: datacook/app/docks/plots.py:571
 msgid "Copy code"
 msgstr "Code kopieren"
 
-#: datacook/app/docks/plots.py:433
+#: datacook/app/docks/plots.py:572
+msgid "Save"
+msgstr "Speichern"
+
+#: datacook/app/docks/plots.py:574
+msgid "Save the plot with the step (project file and exported script)."
+msgstr "Das Diagramm mit dem Schritt speichern (Projektdatei und exportiertes Skript)."
+
+#: datacook/app/docks/plots.py:576 datacook/app/docks/recipes.py:472
+msgid "Delete"
+msgstr "Löschen"
+
+#: datacook/app/docks/plots.py:577
+msgid "Delete this saved plot."
+msgstr "Dieses gespeicherte Diagramm löschen."
+
+#: datacook/app/docks/plots.py:579
 msgid "Fit"
 msgstr "Fit"
 
-#: datacook/app/docks/plots.py:449
+#: datacook/app/docks/plots.py:602
 msgid "Plot"
 msgstr "Diagramm"
 
@@ -651,10 +683,6 @@ msgstr "Gewählte Rezepte vereinen"
 #: datacook/app/docks/recipes.py:471
 msgid "Export…"
 msgstr "Exportieren…"
-
-#: datacook/app/docks/recipes.py:472
-msgid "Delete"
-msgstr "Löschen"
 
 #: datacook/app/docks/recipes.py:473 datacook/app/docks/recipes.py:637
 msgid "Import recipe file…"
@@ -1365,6 +1393,14 @@ msgstr "Excel-Filtermenüs in der Kopfzeile aktivieren."
 #: datacook/engine/formats.py:429
 msgid "Whole tree"
 msgstr "Ganzer Baum"
+
+#: datacook/engine/formats.py:432
+msgid "Include plots"
+msgstr "Diagramme einschließen"
+
+#: datacook/engine/formats.py:433
+msgid "The steps' saved plots as matplotlib code (needs matplotlib)."
+msgstr "Die gespeicherten Diagramme der Schritte als matplotlib-Code (benötigt matplotlib)."
 
 #: datacook/engine/ops/categorical.py:35
 msgid "Add categories"

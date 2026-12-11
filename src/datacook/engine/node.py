@@ -7,6 +7,7 @@ import uuid
 
 if TYPE_CHECKING:
     from datacook.engine.ops.base import OpRecord
+    from datacook.engine.plots import PlotRecord
 
 
 def new_id() -> str:
@@ -30,6 +31,9 @@ class Node:
     name: str | None = None
     comment: str | None = None
     generation: int = 0
+    plots: tuple[PlotRecord, ...] = ()
+    """Saved plots of the node's frame (metadata like name / comment: editing them does
+    not invalidate anything)."""
 
     @property
     def op_id(self) -> str:
