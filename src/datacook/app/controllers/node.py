@@ -180,7 +180,15 @@ class NodeController(QtCore.QObject):
         self._show_or_request(current, debounce=False, stale=True)
 
     def _on_evicted(self, ids: tuple[str, ...]) -> None:
-        if self.slot.node_id in ids and self.slot.state == SlotState.READY:
+        # EVICTED carries no generation and is emitted after the engine's lock is released:
+        # a late event must not hide a node that is cached (again) now
+        nid = self.slot.node_id
+        if (
+            nid is not None
+            and nid in ids
+            and self.slot.state == SlotState.READY
+            and not self.session.is_cached(nid)
+        ):
             self.jobs.cancel(SLOT)
             self.slot.set_evicted()
 

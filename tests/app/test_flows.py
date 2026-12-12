@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from datacook import allocator
 from datacook.app.slots import SlotState
 from datacook.engine import OpError
+from datacook.engine.events import Event, EventKind
 from datacook.engine.ops import combine, rows, sources
 from tests.app.conftest import check_invariant, drain, frame
 
@@ -233,6 +234,66 @@ def test_preview_closes_when_target_removed(app: AppController, fake: FakeSessio
     assert app.pins.pinned_ids() == frozenset()
 
 
+def test_preview_follows_moved_target(app: AppController, fake: FakeSession) -> None:
+    """Undo of "delete step, keep following steps" gives the edited step its old parent."""
+    root, a, b = _chain(app)
+    app.commands.remove_step(a)
+    drain(app)
+    app.preview.start_edit(b)
+    spec = app.state.preview
+    assert spec is not None
+    assert spec.inputs == (root,)
+    app.commands.undo()  # b's parent is a again
+    drain(app)
+    spec = app.state.preview
+    assert spec is not None
+    assert spec.inputs == (a,)
+    assert a in app.pins.pinned_ids()
+    (req,) = fake.pending_previews()
+    assert req.parent_generations == fake.generations((a,))
+    check_invariant(app)
+
+
+def test_preview_closes_after_reset_that_removed_its_input(
+    app: AppController, fake: FakeSession
+) -> None:
+    root = app.commands.add_node(sources.InlineData.record(data={"a": [1, 2, 3]}))
+    drain(app)
+    app.preview.start_add("head", [root], rows.Head.Params(n=1))
+    for i in range(210):  # more than RESET_THRESHOLD events: one structure_reset
+        fake.add(rows.Head.record(n=i + 1), [root])
+    fake.remove(root)
+    resets: list[bool] = []
+    app.bridge.structure_reset.connect(lambda: resets.append(True))
+    drain(app)
+    assert resets == [True]
+    assert app.state.preview is None
+    assert fake.pending_previews() == []
+    app.preview.set_params(rows.Head.Params(n=10))  # no KeyError from request_evaluate
+
+
+def test_preview_reruns_after_reset_with_new_target_state(
+    app: AppController, fake: FakeSession
+) -> None:
+    root, a, b = _chain(app)
+    app.preview.start_edit(b)
+    (p1,) = fake.pending_previews()
+    fake.remove_step(a)  # b moves to root, inside a reset
+    fake.update(b, rows.Head.record(n=4))
+    for i in range(210):
+        fake.add(rows.Head.record(n=i + 1), [root])
+    drain(app)
+    spec = app.state.preview
+    assert spec is not None
+    assert spec.inputs == (root,)
+    assert spec.params == rows.Head.Params(n=4)
+    assert p1.cancelled
+    (p2,) = fake.pending_previews()
+    assert p2.parent_generations == fake.generations((root,))
+    assert p2.record == rows.Head.record(n=4)
+    check_invariant(app)
+
+
 # --- branch ------------------------------------------------------------------------------
 
 
@@ -356,6 +417,23 @@ def test_explicit_drop_of_shown_node(app: AppController, fake: FakeSession) -> N
     fake.complete(fake.pending(a)[0], frame(2))
     drain(app)
     assert slot.state == SlotState.READY
+
+
+def test_stale_evicted_event_for_cached_node_is_ignored(
+    app: AppController, fake: FakeSession
+) -> None:
+    """An EVICTED event that arrives after the node was cached again changes nothing."""
+    _root, a, _ = _chain(app)
+    fake.put(a, frame(2))
+    app.state.current = a
+    drain(app)
+    slot = app.nodes.slot
+    assert slot.state == SlotState.READY
+    app.bridge.on_event(Event(EventKind.EVICTED, (a,)))
+    drain(app)
+    assert fake.is_cached(a)
+    assert slot.state == SlotState.READY
+    assert slot.frame is not None
 
 
 def test_free_memory_drops_unpinned_and_releases_allocator_memory(

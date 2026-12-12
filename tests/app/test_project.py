@@ -107,6 +107,39 @@ def test_open_invalid_project_reports_error(
     assert len(real_app.session) == 0
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"format": "wrong"}',
+        "[]",
+        "null",
+        (
+            '{"format": "datacook-project", "version": 1, "nodes": ['
+            '{"id": "x", "op": "head", "params": {"n": 1}, "parents": ["missing"]}]}'
+        ),
+    ],
+)
+def test_failed_open_keeps_the_open_project(
+    real_app: AppController, ctl: ProjectController, tmp_path: pathlib.Path, text: str
+) -> None:
+    app = real_app
+    app.commands.add_node(sources.InlineData.record(data={"a": [1]}))
+    good = tmp_path / "good.datacook"
+    assert ctl.save_as(good)
+    app.commands.add_node(rows.Head.record(n=1), [app.session.nodes()[0].id])
+    before = _snapshot(app)
+    bad = tmp_path / "bad.datacook"
+    bad.write_text(text)
+    messages = []
+    app.message_posted.connect(messages.append)
+    assert not ctl.open(bad)
+    assert messages[-1].level == "error"
+    assert _snapshot(app) == before
+    assert ctl.path == good
+    assert ctl.dirty  # the unsaved step is still unsaved
+    assert app.commands.can_undo()
+
+
 def test_reader_dialog_previews_and_adds_root(
     real_app: AppController, ctl: ProjectController, csv_file: pathlib.Path, qtbot
 ) -> None:

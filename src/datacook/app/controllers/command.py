@@ -31,10 +31,13 @@ class CommandController(QtCore.QObject):
         self.undo_stack = gui.UndoStack(self)
 
     def push(self, command: commands.SessionCommand) -> commands.SessionCommand:
-        """Run `command` and put it on the stack; re-raises if its first redo failed."""
+        """Run `command`, then put it on the stack; a failing command raises, stack untouched.
+
+        `QUndoStack.push` drops the redo history first, so a refused command must never
+        reach it.
+        """
+        command.run()
         self.undo_stack.push(command)
-        if command.error is not None:
-            raise command.error
         return command
 
     # --- operations --------------------------------------------------------------------
