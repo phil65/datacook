@@ -9,12 +9,18 @@ plain pandas expressions here. See `datacook.engine.timecol` for the time column
 from typing import TYPE_CHECKING, Any, Literal, Self
 lazy import ast
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 lazy import pandas as pd
 
 from datacook.engine import categories
 from datacook.engine.ops import base, series
-from datacook.engine.ops.combine import Aggregation, apply_named_agg, named_agg_code, result_rename
+from datacook.engine.ops.combine import (
+    Aggregation,
+    apply_named_agg,
+    named_agg_code,
+    result_rename,
+    validate_aggregation_names,
+)
 from datacook.engine.timecol import TIME_COLUMN, is_datetime
 from datacook.i18n import N_, _
 
@@ -130,6 +136,11 @@ class Resample(base.Op):
         )
         closed: Literal["left", "right"] | None = Field(None, title=N_("Closed side"))
         label: Literal["left", "right"] | None = Field(None, title=N_("Label side"))
+
+        @field_validator("aggregations")
+        @classmethod
+        def _unique_aggregation_names(cls, aggregations: list[Aggregation]) -> list[Aggregation]:
+            return validate_aggregation_names(aggregations)
 
     @classmethod
     def _options(cls, params: Params) -> dict[str, Any]:

@@ -8,7 +8,7 @@ import pydantic
 import pytest
 
 from datacook.engine import Session, default_ops, parser, recipes
-from datacook.engine.ops import combine, reshape, rows, sources, stats
+from datacook.engine.ops import combine, reshape, rows, sources, stats, timeseries
 
 
 def _parse_one(code: str, inputs: tuple[str, ...] = ("df",)):
@@ -180,3 +180,22 @@ def test_binned_column_materializes_in_a_session(session: Session) -> None:
     src = session.add(sources.InlineData.record(data={"x": [1.0, 2.0, 3.0, 4.0]})).id
     node = session.add(stats.Bin.record(columns=["x"], bins=2), [src])
     assert len(session.materialize(node.id)) == 4
+
+
+@pytest.mark.parametrize(
+    ("op", "scope"),
+    [(combine.GroupByAggregate, {"by": ["group"]}), (timeseries.Resample, {"time_column": "t"})],
+)
+@pytest.mark.parametrize(
+    "duplicate", [{"column": "amount"}, {"column": "other", "name": "amount_sum"}]
+)
+def test_aggregation_rejects_duplicate_output_names(op, scope, duplicate) -> None:
+    with pytest.raises(
+        pydantic.ValidationError, match="Duplicate aggregation output name: 'amount_sum'"
+    ):
+        op.Params(aggregations=[{"column": "amount"}, duplicate], **scope)
+
+    params = op.Params(
+        aggregations=[{"column": "amount"}, {**duplicate, "name": "other_total"}], **scope
+    )
+    assert [a.output_name for a in params.aggregations] == ["amount_sum", "other_total"]
