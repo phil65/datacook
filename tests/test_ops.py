@@ -169,6 +169,7 @@ GOLDEN = {
     "rank": 'df = df.assign(x_rank=df["x"].rank(), i_rank=df["i"].rank())',
     "rank_replace": 'df = df.assign(k=df["k"].rank(method="dense", ascending=False, pct=True))',
     "cut": 'df = df.assign(x_bin=pd.cut(df["x"], 3))',
+    "cut_open_ended": ('df = df.assign(x_bin=pd.cut(df["x"], [float("-inf"), 3.0, float("inf")]))'),
     "cut_edges": (
         "df = df.assign(\n"
         '    i_bin=pd.cut(df["i"], [0.0, 25.0, 60.0], right=False, labels=["low", "high"]),\n'
@@ -462,3 +463,13 @@ def test_groupby_code_compiles_when_result_name_contains_rename() -> None:
     expected = combine.GroupByAggregate.apply(params, data)
     pd.testing.assert_frame_equal(namespace["df"], expected)
     assert name in expected.columns
+
+
+def test_literal_value_leaves_the_syntax_tree_alone() -> None:
+    """`float("inf")` is evaluated without replacing the call in the parsed statement (#9)."""
+    import ast
+
+    node = ast.parse('[float("-inf"), 0.0, float("inf")]', mode="eval").body
+    before = ast.dump(node)
+    assert base.literal_value(node) == [float("-inf"), 0.0, float("inf")]
+    assert ast.dump(node) == before
