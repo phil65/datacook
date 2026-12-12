@@ -106,9 +106,34 @@ def test_parse_does_not_confuse_ops() -> None:
     text = 'df = df.sort_values(by=["t"])\n\ndf = df.assign(s=df["s"].str.upper().str.strip())'
     parsed = parser.parse(text, ops, ["df"])
     assert [r.op_id for r in parsed.records] == ["sort_rows", "custom_code"]
-    text = 'df = df.assign(s=pd.to_datetime(df["s"], foo=1))'
-    with pytest.raises(parser.ParseError, match="to_datetime"):
+    text = 'df = df.assign(s=pd.to_datetime(df["s"], errors="ignore"))'
+    with pytest.raises(parser.ParseError, match="to_datetime"):  # recognised, invalid value
         parser.parse(text, ops, ["df"])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'df = df.assign(s=pd.to_datetime(df["s"], foo=1))',
+        'df = df.assign(s=pd.to_datetime(df["s"], exact=False))',
+        'df = df.assign(s_match=df["s"].str.contains("x", na=False))',
+        'df = df.assign(s=df["s"].str.replace("x", "y", flags=2))',
+        'df = df.assign(t=df["t"].dt.round("1h", ambiguous="NaT"))',
+        'df = df.assign(x_avg=df["x"].rolling(3, closed="both").mean())',
+        'df = df.assign(x=df["x"].expanding(method="table").sum())',
+        'df = df[df["s"].str.contains("x", na=False, flags=2)]',
+        'df = df.join(df["s"].str.extract("(x)", flags=2).add_prefix("s_"))',
+        'df = df.join(df["s"].str.split(",").add_prefix("s_"))',
+        (
+            'df = df.resample("1min", on="t", origin="start")'
+            '.agg(x_mean=("x", "mean")).reset_index()'
+        ),
+    ],
+)
+def test_extra_keywords_are_custom_code(text: str) -> None:
+    """A valid pandas keyword the op's params lack: not the op, but custom code (#55)."""
+    parsed = parser.parse(text, default_ops(), ["df"])
+    assert [r.op_id for r in parsed.records] == ["custom_code"]
 
 
 def test_time_column_from_steps() -> None:

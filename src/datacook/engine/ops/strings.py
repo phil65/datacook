@@ -251,6 +251,8 @@ class FilterText(base.Op):
             return None
         if call.kind != "call" or len(args) != 1 or kwargs.pop("na", None) is not False:
             return None
+        if not set(kwargs) <= set(_TestOptions.model_fields) - {"mode", "pat"}:
+            return None  # e.g. `flags=...`: user code
         params = cls.Params(
             column=column,
             mode=call.name,  # ty: ignore[invalid-argument-type]
@@ -296,6 +298,7 @@ class _ExpandOp(base.Op):
 
     @classmethod
     def params_from(cls, column: str, args: list[Any], kwargs: dict[str, Any], prefix: str) -> Any:
+        """The params of a recognised call; None if the params cannot express it."""
         raise NotImplementedError
 
     @classmethod
@@ -341,7 +344,7 @@ class _ExpandOp(base.Op):
         except ValueError:
             return None
         params = cls.params_from(column, args, kwargs, prefix)
-        return series.confirm(cls, params, [var], output, stmt)
+        return None if params is None else series.confirm(cls, params, [var], output, stmt)
 
 
 def _prefix_param(prefix: str, column: str) -> str | None:
@@ -376,10 +379,9 @@ class Extract(_ExpandOp):
     @classmethod
     def params_from(
         cls, column: str, args: list[Any], kwargs: dict[str, Any], prefix: str
-    ) -> Params:
+    ) -> Params | None:
         if len(args) != 1 or kwargs:
-            msg = "extract: expected only the pattern"
-            raise ValueError(msg)
+            return None  # e.g. `flags=...`: user code
         return cls.Params(column=column, pat=args[0], prefix=_prefix_param(prefix, column))
 
 
@@ -416,10 +418,11 @@ class Split(_ExpandOp):
     @classmethod
     def params_from(
         cls, column: str, args: list[Any], kwargs: dict[str, Any], prefix: str
-    ) -> Params:
+    ) -> Params | None:
         if kwargs.pop("expand", None) is not True or len(args) > 1:
-            msg = "split: expected expand=True"
-            raise ValueError(msg)
+            return None  # a series of lists, not columns: user code
+        if not set(kwargs) <= {"n", "regex"}:
+            return None
         return cls.Params(
             column=column,
             pat=args[0] if args else None,

@@ -387,7 +387,9 @@ class ColumnOp(base.Op):
         if len(suffixes) != 1 or any(o != options[0] for o in options):
             return None
         selection = cls.selection(columns, suffixes.pop())
-        if selection is None:
+        allowed = set(cls.Params.model_fields) - set(selection or ())
+        # a keyword the params lack (`str.contains(..., na=False)`) is user code
+        if selection is None or not set(options[0]) <= allowed:
             return None
         params = cls.Params(**selection, **options[0])
         return confirm(cls, params, [var], output, stmt)
