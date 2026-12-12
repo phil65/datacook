@@ -8,9 +8,9 @@ are column ops (`ops/series.py`): results go to `<column>_rank` / `<column>_bin`
 """
 
 import ast
-from typing import TYPE_CHECKING, Any, Literal, Self
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Self
 
-from pydantic import Field, model_validator
+from pydantic import BeforeValidator, Field, model_validator
 
 from datacook.engine import categories, frames
 from datacook.engine.ops import base, series
@@ -26,8 +26,23 @@ if TYPE_CHECKING:
 type CorrelationMethod = Literal["pearson", "spearman", "kendall"]
 
 
+def _empty_to_none(value: Any) -> Any:
+    return None if isinstance(value, list) and not value else value
+
+
+Subset = Annotated[list[str] | None, BeforeValidator(_empty_to_none)]
+"""Columns of a summary op; empty (as the field title says) = all, like None."""
+
+
 def _subset() -> Any:
     return Field(None, title=N_("Columns (empty: all)"), json_schema_extra={"widget": "columns"})
+
+
+def _check_label(name: str, columns: Any) -> None:
+    """The result's label column `name` must not clash with a column of the result."""
+    if name in columns:
+        msg = f"the result has a label column {name!r}, and so has the table: rename it first"
+        raise base.OpError(msg)
 
 
 def _method() -> Any:
@@ -123,7 +138,7 @@ class Describe(SubsetCallOp):
     then = '.reset_index(names="statistic")'
 
     class Params(base.Params):
-        columns: list[str] | None = _subset()
+        columns: Subset = _subset()
         include: Literal["all"] | None = Field(
             None,
             title=N_("Include"),
@@ -135,6 +150,7 @@ class Describe(SubsetCallOp):
 
     @classmethod
     def finish(cls, params: Any, result: Any) -> Any:
+        _check_label("statistic", result.columns)
         return result.reset_index(names="statistic")
 
 
@@ -147,7 +163,7 @@ class Variance(SubsetCallOp):
     then = '.rename_axis("column").reset_index(name="variance")'
 
     class Params(base.Params):
-        columns: list[str] | None = _subset()
+        columns: Subset = _subset()
         ddof: int = Field(
             1, title=N_("Delta degrees of freedom"), ge=0, description=N_("1: sample variance.")
         )
@@ -168,13 +184,14 @@ class Covariance(SubsetCallOp):
     then = '.reset_index(names="column")'
 
     class Params(base.Params):
-        columns: list[str] | None = _subset()
+        columns: Subset = _subset()
         min_periods: int | None = Field(None, title=N_("Minimum values"), ge=1)
         ddof: int = Field(1, title=N_("Delta degrees of freedom"), ge=0)
         numeric_only: bool = _numeric_only()
 
     @classmethod
     def finish(cls, params: Any, result: Any) -> Any:
+        _check_label("column", result.columns)
         return result.reset_index(names="column")
 
 
@@ -188,13 +205,14 @@ class Correlation(SubsetCallOp):
     then = '.reset_index(names="column")'
 
     class Params(base.Params):
-        columns: list[str] | None = _subset()
+        columns: Subset = _subset()
         method: CorrelationMethod = _method()
         min_periods: int = Field(1, title=N_("Minimum values"), ge=1)
         numeric_only: bool = _numeric_only()
 
     @classmethod
     def finish(cls, params: Any, result: Any) -> Any:
+        _check_label("column", result.columns)
         return result.reset_index(names="column")
 
 
@@ -208,7 +226,7 @@ class Mode(SubsetCallOp):
     method = "mode"
 
     class Params(base.Params):
-        columns: list[str] | None = _subset()
+        columns: Subset = _subset()
         numeric_only: bool = Field(False, title=N_("Numeric columns only"))
         dropna: bool = Field(True, title=N_("Ignore missing values"))
 
@@ -226,7 +244,7 @@ class ValueCounts(base.CallOp):
     then = ".reset_index()"
 
     class Params(base.Params):
-        subset: list[str] | None = _subset()
+        subset: Subset = _subset()
         normalize: bool = Field(False, title=N_("Shares instead of counts"))
         sort: bool = Field(True, title=N_("Sort by count"))
         ascending: bool = Field(False, title=N_("Ascending"))
@@ -234,6 +252,7 @@ class ValueCounts(base.CallOp):
 
     @classmethod
     def finish(cls, params: Any, result: Any) -> Any:
+        _check_label(result.name, result.index.names)
         return result.reset_index()
 
 
