@@ -185,9 +185,9 @@ class ColumnMapEditor(QtWidgets.QTableWidget):
         result: dict[str, str] = {}
         for row in range(self.rowCount()):
             key, val = self.item(row, 0), self.item(row, 1)
-            name = key.text().strip() if key is not None else ""
+            name = key.text() if key is not None else ""  # " a " is a valid column name
             text = val.text() if val is not None else ""
-            if name and text.strip():
+            if name.strip() and text.strip():
                 result[name] = text
         return result
 

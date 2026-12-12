@@ -174,6 +174,23 @@ def test_column_editor_refreshes_when_input_is_computed(
     assert by.get_value() == ["k"]  # value kept
 
 
+def test_column_map_editor_keeps_spaces_in_column_names(qapp) -> None:
+    editor = ColumnMapEditor([" a ", "b"], value_is_text=True)
+    editor.set_value({" a ": "a"})
+    assert editor.get_value() == {" a ": "a"}
+    # a name typed into the blank row is kept as typed too; a blank name is not a row
+    last = editor.rowCount() - 1
+    editor.item(last, 0).setText(" c")  # ty: ignore[possibly-missing-attribute]
+    editor.item(last, 1).setText("c")  # ty: ignore[possibly-missing-attribute]
+    assert editor.get_value() == {" a ": "a", " c": "c"}
+    blank = editor.rowCount() - 1
+    editor.item(blank, 0).setText("  ")  # ty: ignore[possibly-missing-attribute]
+    editor.item(blank, 1).setText("d")  # ty: ignore[possibly-missing-attribute]
+    assert editor.get_value() == {" a ": "a", " c": "c"}
+    editor.set_columns([" a ", "b", " c"])  # the input gained the typed column
+    assert editor.get_value() == {" a ": "a", " c": "c"}
+
+
 def test_column_chooser_keeps_value(qapp) -> None:
     chooser = ColumnChooser(["a", "b"])
     chooser.set_value("b")

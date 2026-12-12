@@ -357,10 +357,15 @@ class DataView(QtWidgets.QWidget):
             permutation = future.result()
         except Exception as e:  # noqa: BLE001 - shown as a message
             self.app.notify(str(_("Sorting failed: {error}")).format(error=e), "error")
-            permutation = None
-        if permutation is not None and page.model.apply_sort_permutation(permutation):
-            order = DESCENDING if permutation.descending else ASCENDING
-            page.viewer.set_sort_state(permutation.column, order)
+            self.app.state.sort = None  # don't retry on every slot change
+            return
+        if permutation is not None:
+            if page.model.apply_sort_permutation(permutation):
+                order = DESCENDING if permutation.descending else ASCENDING
+                page.viewer.set_sort_state(permutation.column, order)
+            elif page.slot.state == SlotState.READY:
+                self._start_sort(spec)  # a new frame arrived meanwhile: sort that one
+                return
         self._update_banner()
 
     # --- settings / language -----------------------------------------------------------

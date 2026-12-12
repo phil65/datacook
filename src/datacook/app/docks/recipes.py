@@ -236,10 +236,19 @@ class RecipeController(QtCore.QObject):
     def entries(self) -> list[recipes.LibraryEntry]:
         return self.library.entries()
 
+    def _load(self, path: pathlib.Path) -> Recipe | None:
+        """The recipe of a library file; None (and a message) if it doesn't load."""
+        try:
+            return recipes.load(path, self.library.registry)
+        except (RecipeError, OSError, UnicodeDecodeError) as e:
+            self._error(e)
+            return None
+
     def rename(self, path: pathlib.Path, name: str | None = None) -> pathlib.Path | None:
         if name is None:
-            current = recipes.load(path, self.library.registry).name
-            name = self.ask_text(str(_("Rename recipe")), str(_("Name")), current)
+            if (recipe := self._load(path)) is None:
+                return None
+            name = self.ask_text(str(_("Rename recipe")), str(_("Name")), recipe.name)
             if not name:
                 return None
         return self._library_call(self.library.update, path, name=name)
@@ -248,9 +257,10 @@ class RecipeController(QtCore.QObject):
         self, path: pathlib.Path, description: str | None = None
     ) -> pathlib.Path | None:
         if description is None:
-            current = recipes.load(path, self.library.registry).description
+            if (recipe := self._load(path)) is None:
+                return None
             description = self.ask_text(
-                str(_("Recipe description")), str(_("Description")), current
+                str(_("Recipe description")), str(_("Description")), recipe.description
             )
             if description is None:
                 return None
@@ -306,7 +316,7 @@ class RecipeController(QtCore.QObject):
     # --- default dialogs ---------------------------------------------------------------
     def _ask_text(self, title: str, label: str, default: str) -> str | None:
         text, ok = QtWidgets.QInputDialog.getText(self.parent_widget(), title, label, text=default)
-        return text.strip() if ok and text.strip() else None
+        return text.strip() if ok else None  # "" = OK on an empty field, None = cancelled
 
     def _ask_paths(self, title: str, filters: str) -> list[str]:
         paths, _used = QtWidgets.QFileDialog.getOpenFileNames(
@@ -566,7 +576,7 @@ class RecipesWidget(QtWidgets.QWidget):
         self.more_button.setEnabled(recipe is not None)
         self.merge_action.setEnabled(n > 1)
         for act in (self.rename_action, self.describe_action, self.export_action):
-            act.setEnabled(n == 1)
+            act.setEnabled(recipe is not None)  # one selected file that loads
         self.delete_action.setEnabled(n > 0)
 
     # --- actions -----------------------------------------------------------------------

@@ -130,6 +130,35 @@ def test_schema_follows_display_slot(qtbot, app, fake, schema_widget) -> None:
     app.preview.slot.clear()
 
 
+def test_hidden_category_model_stops_scanning(qtbot, app, fake, schema_widget, monkeypatch) -> None:
+    from cutepandas.frames.pandassource import PandasSource
+
+    calls: list[object] = []
+    real = PandasSource.value_counts
+
+    def counting(self, *args, **kwargs):
+        calls.append(args)
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(PandasSource, "value_counts", counting)
+    r1 = _root(app, fake, pd.DataFrame({"cat": pd.Categorical(["x", "y", "x"])}))
+    r2 = _root(app, fake, pd.DataFrame({"cat": pd.Categorical(["p", "q", "r", "s"])}))
+    schema_widget.show()
+    app.state.current = r1
+    app.state.column = "cat"
+    _wait_drained(qtbot, app, lambda: schema_widget.categories is not None)
+    assert schema_widget.categories.rowCount() == 2
+    app.state.column = None
+    assert schema_widget.category_table.isHidden()
+    assert schema_widget.category_table.model() is None
+    calls.clear()
+    for nid in (r2, r1, r2, r1):
+        app.state.current = nid
+        drain(app)
+        qtbot.wait(10)
+    assert calls == []
+
+
 def test_stale_profile_results_are_dropped(qtbot, app, fake, schema_widget, monkeypatch) -> None:
     release = threading.Event()
     real = schema._describe

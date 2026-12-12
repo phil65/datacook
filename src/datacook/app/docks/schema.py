@@ -299,6 +299,10 @@ class SchemaWidget(QtWidgets.QWidget):
         self.profile.clear()
         self.categories_label.hide()
         self.category_table.hide()
+        if self.categories is not None:  # detach: it would rescan every new frame
+            self.category_table.setModel(None)
+            self.categories.deleteLater()
+            self.categories = None
 
     def _on_stats(self, key: tuple[int, Any], future: concurrent.futures.Future[Any]) -> None:
         """GUI thread: show the statistics if they still belong to what is displayed."""
