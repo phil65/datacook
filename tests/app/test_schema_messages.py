@@ -141,8 +141,12 @@ def test_hidden_category_model_stops_scanning(qtbot, app, fake, schema_widget, m
         return real(self, *args, **kwargs)
 
     monkeypatch.setattr(PandasSource, "value_counts", counting)
-    r1 = _root(app, fake, pd.DataFrame({"cat": pd.Categorical(["x", "y", "x"])}))
-    r2 = _root(app, fake, pd.DataFrame({"cat": pd.Categorical(["p", "q", "r", "s"])}))
+    # a plain first column: focusing the table selects its first row when none is current,
+    # which must not profile (and scan) the categorical column again
+    r1 = _root(app, fake, pd.DataFrame({"n": [1, 2, 3], "cat": pd.Categorical(["x", "y", "x"])}))
+    r2 = _root(
+        app, fake, pd.DataFrame({"n": [1, 2, 3, 4], "cat": pd.Categorical(["p", "q", "r", "s"])})
+    )
     schema_widget.show()
     app.state.current = r1
     app.state.column = "cat"
@@ -156,6 +160,7 @@ def test_hidden_category_model_stops_scanning(qtbot, app, fake, schema_widget, m
         app.state.current = nid
         drain(app)
         qtbot.wait(10)
+    assert app.state.column != "cat"
     assert calls == []
 
 
