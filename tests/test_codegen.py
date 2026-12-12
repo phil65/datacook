@@ -1,5 +1,7 @@
 """Whole-tree / path scripts and parsing them back."""
 
+import ast
+
 import pandas as pd
 import pytest
 
@@ -179,3 +181,17 @@ def test_parse_errors_have_line_numbers(session: Session) -> None:
 def test_non_literal_arguments_are_custom_code(session: Session) -> None:
     parsed = parser.parse("df = df.head(n)\n", session.registry, ["df"])
     assert parsed.steps[0].record.op_id == "custom_code"
+
+
+def test_label_line_breaks(session: Session) -> None:
+    src = session.add(sources.InlineData.record(data={"a": [1]}), name="sales\r\n2026")
+    head = session.add(rows.Head.record(n=1), [src], name="a\rb\u2028c")
+    script = session.render_code()
+    ast.parse(script.text)
+    lines = script.text.split("\n")
+    assert lines[script.spans[src.id][0] - 1] == "# sales 2026"
+    assert lines[script.spans[head.id][0] - 1] == "# a b c"
+    assert script.spans[head.id][1] == len(lines) - 1
+    with Session() as other:
+        created = other.import_script(script.text)
+        assert [n.name for n in created] == ["sales 2026", "a b c"]
