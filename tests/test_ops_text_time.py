@@ -10,7 +10,7 @@ import pytest
 from datacook.engine import Session, default_ops, parser, timecol
 from datacook.engine.ops import OpError, sources
 from datacook.engine.ops.dates import DatetimeParts, ToDatetime
-from datacook.engine.ops.strings import ChangeCase, FilterText, Test
+from datacook.engine.ops.strings import ChangeCase, Extract, FilterText, Test
 from datacook.engine.ops.timeseries import (
     DetectGaps,
     Resample,
@@ -26,6 +26,7 @@ VARIANTS = {
     "arrow": lambda: frame(),
     "numpy": lambda: frame(arrow=False),
     "empty": lambda: frame().iloc[:0],
+    "duplicate_index": lambda: frame().set_axis([0, 0, 0, 1, 1, 1]),
 }
 
 
@@ -41,6 +42,11 @@ def test_apply_equals_generated_code(case: str, variant: str) -> None:
     expected = op.apply(params, data)
     pd.testing.assert_frame_equal(namespace["df"], expected)
     pd.testing.assert_frame_equal(data, VARIANTS[variant]())  # input untouched
+    if variant == "duplicate_index":  # row labels carry no meaning
+        unique = op.apply(params, frame())
+        pd.testing.assert_frame_equal(
+            expected.reset_index(drop=True), unique.reset_index(drop=True), check_index_type=False
+        )
 
 
 @pytest.mark.parametrize("case", sorted(CASES))
@@ -93,6 +99,14 @@ def test_window_params_validation() -> None:
         Rolling.Params(columns=["x"], window="10s")
     with pytest.raises(ValueError, match="case sensitive"):
         Test.Params(columns=["s"], mode="startswith", pat="a", case=False)
+
+
+def test_extract_without_prefix_needs_named_groups() -> None:
+    """New columns are added with `assign`: their names must be text, not group numbers."""
+    with pytest.raises(ValueError, match="named groups"):
+        Extract.Params(column="s", pat=r"(?P<word>\w+),(\d+)", prefix="")
+    Extract.Params(column="s", pat=r"(?P<word>\w+),(?:\d+)", prefix="")
+    Extract.Params(column="s", pat=r"(\w+),(\d+)")
 
 
 def test_set_time_column_rejects_text() -> None:

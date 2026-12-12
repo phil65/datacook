@@ -341,13 +341,13 @@ class DuplicateColumns(base.Op):
     @classmethod
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
         frame = inputs[0]
-        return frame.join(frame[params.columns].add_suffix(params.suffix))
+        return frame.assign(**frame[params.columns].add_suffix(params.suffix))
 
     @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
         frame = inputs[0]
         part = f"{frame}[{base.literal(params.columns)}].add_suffix({base.literal(params.suffix)})"
-        return f"{output} = {frame}.join({part})"
+        return f"{output} = {frame}.assign(**{part})"
 
     @classmethod
     def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
@@ -355,15 +355,14 @@ class DuplicateColumns(base.Op):
         if assign is None:
             return None
         output, value = assign
+        target = base.assign_target(value, bound)
+        if target is None:
+            return None
+        frame, kw = target
+        call = kw.value
         if not (
-            isinstance(value, ast.Call)
-            and isinstance(value.func, ast.Attribute)
-            and value.func.attr == "join"
-            and isinstance(value.func.value, ast.Name)
-            and (frame := value.func.value.id) in bound
-            and len(value.args) == 1
-            and not value.keywords
-            and isinstance(call := value.args[0], ast.Call)
+            kw.arg is None
+            and isinstance(call, ast.Call)
             and isinstance(call.func, ast.Attribute)
             and call.func.attr == "add_suffix"
             and isinstance(sub := call.func.value, ast.Subscript)

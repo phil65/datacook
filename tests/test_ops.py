@@ -42,7 +42,7 @@ GOLDEN = {
     "convert_dtypes": 'df = df.convert_dtypes(dtype_backend="pyarrow")',
     "convert_dtypes_numpy": 'df = df.convert_dtypes(dtype_backend="numpy_nullable")',
     "downcast": 'df = df.assign(**df[["k", "i"]].apply(pd.to_numeric, downcast="integer"))',
-    "duplicate_columns": 'df = df.join(df[["x", "s"]].add_suffix("_copy"))',
+    "duplicate_columns": 'df = df.assign(**df[["x", "s"]].add_suffix("_copy"))',
     "combine_columns": (
         'df = df.assign(label=df["s"].astype("string").str.cat(\n'
         '    df[["k", "x"]].astype("string"),\n'
@@ -101,14 +101,14 @@ GOLDEN = {
     ),
     "concat": "df = pd.concat([df, df_right], ignore_index=True)",
     "concat_columns": 'df = pd.concat([df, df_right], axis="columns", join="inner")',
-    "unpivot": 'df = df.melt(id_vars=["k"], value_vars=["x", "i"])',
+    "unpivot": 'df = df.melt(id_vars=["k"], value_vars=["x", "i"], var_name="variable")',
     "unpivot_all": 'df = df.melt(var_name="column")',
     "pivot": (
         "df = df.pivot_table(\n"
         '    index=["s"],\n'
         '    columns="k",\n'
         '    values="x",\n'
-        ").reset_index().rename(columns=str)"
+        ").reset_index().rename(columns=str).rename_axis(columns=None)"
     ),
     "pivot_totals": (
         "df = df.pivot_table(\n"
@@ -119,20 +119,29 @@ GOLDEN = {
         "    fill_value=0.0,\n"
         "    margins=True,\n"
         '    margins_name="Total",\n'
-        ").reset_index().rename(columns=str)"
+        ").reset_index().rename(columns=str).rename_axis(columns=None)"
     ),
-    "crosstab": 'df = pd.crosstab([df["s"]], df["k"]).reset_index().rename(columns=str)',
+    "crosstab": (
+        "df = pd.crosstab(\n"
+        '    [df["s"]],\n'
+        '    df["k"],\n'
+        ").reset_index().rename(columns=str).rename_axis(columns=None)"
+    ),
     "crosstab_shares": (
         "df = pd.crosstab(\n"
         '    [df["s"], df["c"]],\n'
         '    df["k"],\n'
         '    normalize="index",\n'
         "    margins=True,\n"
-        ").reset_index().rename(columns=str)"
+        ").reset_index().rename(columns=str).rename_axis(columns=None)"
     ),
-    "transpose": 'df = df.transpose().reset_index(names="column").rename(columns=str)',
+    "transpose": (
+        'df = df.transpose().reset_index(names="column")'
+        ".rename(columns=str).rename_axis(columns=None)"
+    ),
     "transpose_header": (
-        'df = df.set_index("s").transpose().reset_index(names="field").rename(columns=str)'
+        'df = df.set_index("s").transpose().reset_index(names="field")'
+        ".rename(columns=str).rename_axis(columns=None)"
     ),
     "describe": 'df = df.describe().reset_index(names="statistic")',
     "describe_all": 'df = df[["x", "s"]].describe(include="all").reset_index(names="statistic")',
@@ -183,6 +192,8 @@ EMPTY_FAILS = {
     "crosstab_shares": "pandas: shares with totals of an empty table (IndexError)",
 }
 """Cases that fail on an empty frame (apply and the code alike)."""
+INDEX_NAMES_COLUMNS = {"transpose"}
+"""Cases whose result shows the row labels (transpose without a header column)."""
 TRANSFORM_OPS = {op.id for op in default_ops() if op.n_inputs > 0 and not op.requires}
 
 
@@ -228,16 +239,18 @@ def test_apply_equals_generated_code(case: str, op_frame, other) -> None:
     pd.testing.assert_frame_equal(inputs[0], op_frame)
 
 
-@pytest.mark.parametrize("variant", ["empty", "numpy", "all_missing"])
+@pytest.mark.parametrize("variant", ["empty", "numpy", "all_missing", "duplicate_index"])
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_edge_cases(case: str, variant: str, op_frame, other) -> None:
-    """Empty frames, numpy dtypes, all-missing columns: apply and the code agree."""
+    """Empty frames, numpy dtypes, all-missing columns, a non-unique index: apply == code."""
     op, kwargs = CASES[case]
     match variant:
         case "empty":
             data = op_frame.iloc[:0]
         case "numpy":
             data = op_frame.astype({"k": "int64", "x": "float64", "i": "int64", "s": object})
+        case "duplicate_index":  # e.g. after Sample(replace=True) or custom code
+            data = op_frame.set_axis([0, 0, 1, 1, 1])
         case _:
             data = op_frame.assign(x=pd.Series([None] * 5, dtype="float64[pyarrow]"))
     applied, executed = _run_both(op, op.Params(**kwargs), _inputs(op, data, other))
@@ -247,6 +260,16 @@ def test_edge_cases(case: str, variant: str, op_frame, other) -> None:
         assert applied == executed
     if variant == "empty" and case not in EMPTY_FAILS:
         assert isinstance(applied, pd.DataFrame), f"{case} fails on an empty frame"
+    if (
+        variant == "duplicate_index"
+        and case not in INDEX_NAMES_COLUMNS
+        and isinstance(applied, pd.DataFrame)
+    ):
+        # index labels carry no meaning: the same rows as with a unique index
+        unique = op.apply(op.Params(**kwargs), *_inputs(op, op_frame, other))
+        pd.testing.assert_frame_equal(
+            applied.reset_index(drop=True), unique.reset_index(drop=True), check_index_type=False
+        )
 
 
 @pytest.mark.parametrize("case", sorted(CASES))

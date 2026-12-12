@@ -152,7 +152,9 @@ class Merge(base.CallOp):
             "inner", title=N_("Join type")
         )
         on: list[str] | None = Field(
-            None, title=N_("Key columns"), json_schema_extra={"widget": "columns"}
+            None,
+            title=N_("Key columns"),
+            json_schema_extra={"widget": "columns", "inputs": [0, 1]},  # in both tables
         )
         left_on: list[str] | None = Field(
             None, title=N_("Left key columns"), json_schema_extra={"widget": "columns"}

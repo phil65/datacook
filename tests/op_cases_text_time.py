@@ -188,11 +188,12 @@ GOLDEN = {
     "filter_text": 'df = df[df["s"].str.contains("a", na=False)]',
     "filter_text_invert": 'df = df[~df["s"].str.fullmatch("\\\\w+-\\\\d+", na=False)]',
     "str_extract": (
-        'df = df.join(df["s"].str.extract("(?P<word>[a-zA-Z]+)\\\\W*(\\\\d+)").add_prefix("s_"))'
+        'df = df.assign(**df["s"].str.extract("(?P<word>[a-zA-Z]+)\\\\W*(\\\\d+)")'
+        '.add_prefix("s_"))'
     ),
-    "str_extract_prefix": 'df = df.join(df["s"].str.extract("(?P<number>\\\\d+)"))',
-    "str_split": 'df = df.join(df["s"].str.split(",", n=1, expand=True).add_prefix("s_"))',
-    "str_split_whitespace": 'df = df.join(df["s"].str.split(expand=True).add_prefix("part_"))',
+    "str_extract_prefix": 'df = df.assign(**df["s"].str.extract("(?P<number>\\\\d+)"))',
+    "str_split": 'df = df.assign(**df["s"].str.split(",", n=1, expand=True).add_prefix("s_"))',
+    "str_split_whitespace": 'df = df.assign(**df["s"].str.split(expand=True).add_prefix("part_"))',
     "to_datetime": 'df = df.assign(when=pd.to_datetime(df["when"], format="%d.%m.%Y %H:%M"))',
     "to_datetime_epoch": (
         'df = df.assign(epoch_time=pd.to_datetime(df["epoch"], unit="s", utc=True))'
