@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
     from datacook.app.protocols import SessionLike
     from datacook.engine import Node, OpRecord
+    from datacook.engine.plots import PlotRecord
 
 
 class SessionCommand(QtGui.QUndoCommand):
@@ -103,7 +104,12 @@ class RemoveSubtreeCommand(SessionCommand):
     def _undo(self) -> None:
         for node in self.snapshot:
             self.session.add(
-                node.record, node.parents, name=node.name, comment=node.comment, node_id=node.id
+                node.record,
+                node.parents,
+                name=node.name,
+                comment=node.comment,
+                node_id=node.id,
+                plots=node.plots,
             )
 
     def affected(self) -> tuple[str, ...]:
@@ -132,7 +138,12 @@ class RemoveStepCommand(SessionCommand):
         if node is None:
             return
         self.session.add(
-            node.record, node.parents, name=node.name, comment=node.comment, node_id=node.id
+            node.record,
+            node.parents,
+            name=node.name,
+            comment=node.comment,
+            node_id=node.id,
+            plots=node.plots,
         )
         for child, parents in self.children:
             self.session.reparent(child, parents)
@@ -218,3 +229,52 @@ class CommentCommand(_TextCommand):
 
     def _apply(self, text: str) -> None:
         self.session.update(self.node_id, comment=text)
+
+
+class SetPlotsCommand(SessionCommand):
+    """Replace a node's saved plots (add / edit / remove one, `CommandController`).
+
+    `merge_key` set: consecutive edits with the same key (one plot being edited in the
+    plot dock) merge into one undo step, like renames.
+    """
+
+    command_id = 1003
+
+    def __init__(
+        self,
+        session: SessionLike,
+        node_id: str,
+        plots: Sequence[PlotRecord],
+        title: object,
+        merge_key: object = None,
+    ) -> None:
+        super().__init__(session, title)
+        node = session.get(node_id)
+        if node is None:
+            raise KeyError(node_id)
+        self.node_id = node_id
+        self.old = node.plots
+        self.new = tuple(plots)
+        self.merge_key = merge_key
+
+    def _redo(self) -> None:
+        self.session.update(self.node_id, plots=self.new)
+
+    def _undo(self) -> None:
+        self.session.update(self.node_id, plots=self.old)
+
+    def id(self) -> int:
+        return self.command_id if self.merge_key is not None else -1
+
+    def mergeWith(self, other: QtGui.QUndoCommand) -> bool:  # noqa: N802
+        if (
+            not isinstance(other, SetPlotsCommand)
+            or other.node_id != self.node_id
+            or other.merge_key != self.merge_key
+        ):
+            return False
+        self.new = other.new
+        return True
+
+    def affected(self) -> tuple[str, ...]:
+        return (self.node_id,)

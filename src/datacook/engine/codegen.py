@@ -5,12 +5,18 @@ title. A linear chain reuses one variable (`df = df.sort_values(...)`); a node g
 own variable when its parent feeds more than one step (branches), when it is not the
 parent's first input (merge) or when the parent is named (named nodes keep their variable,
 `df_<name>`), so the script is correct in plain top-to-bottom order.
+
+With `plots=True` each node's saved plots (`Node.plots`) follow its block as `# Plot: ...`
+blocks (`plots.plot_code`, on the variable that holds the node's frame right there), and
+the script ends with `plt.show()`. The parser skips these blocks.
 """
 
 from collections import Counter
 from dataclasses import dataclass, field
 import re
 from typing import TYPE_CHECKING
+
+lazy from datacook.engine.plots import default_plots as plot_kinds, plot_code
 
 
 if TYPE_CHECKING:
@@ -61,10 +67,13 @@ def render(
     nodes: Mapping[str, Node],
     registry: Registry[type[Op]],
     targets: Iterable[str] | None = None,
+    *,
+    plots: bool = False,
 ) -> Script:
     """Script computing `targets` (default: every node), with per-node line spans.
 
     `nodes` must be in topological order (parents first), as `Session.nodes()` is.
+    `plots`: add the nodes' saved plots (see the module docstring; not part of the spans).
     """
     keep = set(nodes) if targets is None else _closure(nodes, targets)
     ordered = [n for n in nodes.values() if n.id in keep]
@@ -96,13 +105,20 @@ def render(
         inputs = [variables[p] for p in node.parents]
         code = op.to_code_block(node.record.params, inputs, var, used)
         blocks.append((node.id, f"# {label(node, op)}\n{code}"))
+        if plots:
+            for record in node.plots:
+                imports.update(dict.fromkeys(plot_kinds()[record.plot_id].imports))
+                blocks.append(("", plot_code(record, var)))
+    if plots and any(node_id == "" for node_id, _block in blocks):
+        blocks.append(("", "plt.show()"))
     header = sorted(imports, key=lambda line: (line.startswith("from "), line))
     parts = ["\n".join(header)] if header else []
     spans: dict[str, tuple[int, int]] = {}
     line = len(header) + 2 if header else 1  # first line of the next part
     for node_id, block in blocks:
         n_lines = block.count("\n") + 1
-        spans[node_id] = (line, line + n_lines - 1)
+        if node_id:
+            spans[node_id] = (line, line + n_lines - 1)
         line += n_lines + 1  # blank line between parts
         parts.append(block)
     return Script("\n\n".join(parts) + "\n", spans, variables)

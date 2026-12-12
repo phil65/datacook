@@ -427,10 +427,15 @@ class WriteScript(Writer):
 
     class Params(BaseParams):
         whole_tree: bool = Field(False, title=N_("Whole tree"))
+        plots: bool = Field(
+            True,
+            title=N_("Include plots"),
+            description=N_("The steps' saved plots as matplotlib code (needs matplotlib)."),
+        )
 
     @classmethod
     def write(cls, session: Session, node_id: str, path: str | pathlib.Path, params: Any) -> None:
-        code = session.code(None if params.whole_tree else [node_id])
+        code = session.code(None if params.whole_tree else [node_id], plots=params.plots)
         pathlib.Path(path).write_text(code, encoding="utf-8")
 
 

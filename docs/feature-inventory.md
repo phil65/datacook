@@ -338,8 +338,8 @@ apply == generated code == parsed code per op (`tests/test_ops.py`).
 | `datacook_scipy_plugin` | Arff file reader | open (O15) |
 | `action_statsmodels` | linear regression dialog | planned (phase 5, decide when porting) |
 | `datacook_qtcharts_plugin` | time-series plot (QtCharts) with series dialog | planned (WP5.1; prototype in PR `autorun/visualization`: line plot over a time column, several value columns, Plot dock `app/docks/plots.py`; QtCharts not used: deprecated, GPL-only, slow, see `docs/design/visualization.md`; series dialog not ported) |
-| `contextmenu_seaborn` | dist plot, heatmap | planned (WP5.1 plots; dist plot -> histogram kind in PR `autorun/visualization`; heatmap open) |
-| `action_matplotlib` (disabled) | reg / box / swarm / resid plots, radviz | planned (WP5.1 plots) |
+| `contextmenu_seaborn` | dist plot, heatmap | planned (WP5.1 plots; dist plot -> histogram kind in PR `autorun/visualization`; heatmap -> `heatmap` kind (pivot of two category columns) in PR `autorun/visualization-2`; correlation heatmap open) |
+| `action_matplotlib` (disabled) | reg / box / swarm / resid plots, radviz | planned (WP5.1 plots; box -> `box` kind in PR `autorun/visualization-2`; reg / swarm / resid / radviz open) |
 | `action_scattermatrix` (disabled) | scatter matrix | planned (WP5.1 plots) |
 | `dock_ipython` | IPython console dock, push dataset to console, console variable -> dataset | planned (WP5.1) |
 | `dock_ipython_mp` | multiprocessing console variant | planned (phase 5, decide when porting; §4 lists it as cut) |

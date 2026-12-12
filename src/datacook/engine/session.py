@@ -68,6 +68,7 @@ if TYPE_CHECKING:
     from datacook.engine.frames import Frame, FrameSummary
     from datacook.engine.node import Node
     from datacook.engine.ops import Op, OpRecord, Params
+    from datacook.engine.plots import PlotRecord
     from datacook.engine.registry import Registry
 
 
@@ -339,6 +340,7 @@ class Session:
         name: str | None = None,
         comment: str | None = None,
         node_id: str | None = None,
+        plots: Sequence[PlotRecord] = (),
     ) -> Node:
         op = self.registry[record.op_id]
         parent_ids = tuple(p if isinstance(p, str) else p.id for p in parents)
@@ -364,6 +366,7 @@ class Session:
                 name=name,
                 comment=comment,
                 generation=self._next_generation(),
+                plots=tuple(plots),
             )
             self._nodes[nid] = node
             self._children[nid] = []
@@ -380,6 +383,7 @@ class Session:
         params: Params | None = None,
         name: str | None = None,
         comment: str | None = None,
+        plots: Sequence[PlotRecord] | None = None,
     ) -> Node:
         """Edit a node. New params invalidate it and all its descendants."""
         events: list[Event] = []
@@ -392,6 +396,8 @@ class Session:
                 changes["name"] = name or None
             if comment is not None:
                 changes["comment"] = comment or None
+            if plots is not None and tuple(plots) != node.plots:
+                changes["plots"] = tuple(plots)
             invalidated: list[str] = []
             if record is not None and record != node.record:
                 op = self.registry[record.op_id]
@@ -800,15 +806,20 @@ class Session:
         return Request(self, None, None, future, token, generations)
 
     # --- code --------------------------------------------------------------------------
-    def code(self, node_ids: Iterable[str] | None = None) -> str:
-        """Python script computing the given nodes (default: the whole tree)."""
-        return self.render_code(node_ids).text
+    def code(self, node_ids: Iterable[str] | None = None, *, plots: bool = False) -> str:
+        """Python script computing the given nodes (default: the whole tree).
 
-    def render_code(self, node_ids: Iterable[str] | None = None) -> codegen.Script:
+        `plots`: with the nodes' saved plots (matplotlib), ending in `plt.show()`.
+        """
+        return self.render_code(node_ids, plots=plots).text
+
+    def render_code(
+        self, node_ids: Iterable[str] | None = None, *, plots: bool = False
+    ) -> codegen.Script:
         """Script plus the line span of each node's block (`codegen.render`)."""
         with self._lock:
             nodes = dict(self._nodes)
-        return codegen.render(nodes, self.registry, targets=node_ids)
+        return codegen.render(nodes, self.registry, targets=node_ids, plots=plots)
 
     def import_script(self, text: str) -> list[Node]:
         """Parse a script (see `parser.parse`) and add its steps as new nodes."""

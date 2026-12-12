@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
     from datacook.engine import FrameSummary, Op, OpRecord, Params
     from datacook.engine.frames import Frame
+    from datacook.engine.plots import PlotRecord
     from datacook.engine.registry import Registry
 
 
@@ -195,6 +196,7 @@ class FakeSession:
         name: str | None = None,
         comment: str | None = None,
         node_id: str | None = None,
+        plots: Sequence[PlotRecord] = (),
     ) -> Node:
         parent_ids = tuple(p if isinstance(p, str) else p.id for p in parents)
         with self._lock:
@@ -213,6 +215,7 @@ class FakeSession:
                 name=name,
                 comment=comment,
                 generation=self._next_generation(),
+                plots=tuple(plots),
             )
             self._nodes[nid] = node
             self._children[nid] = []
@@ -229,6 +232,7 @@ class FakeSession:
         params: Params | None = None,
         name: str | None = None,
         comment: str | None = None,
+        plots: Sequence[PlotRecord] | None = None,
     ) -> Node:
         events: list[Event] = []
         with self._lock:
@@ -240,6 +244,8 @@ class FakeSession:
                 changes["name"] = name or None
             if comment is not None:
                 changes["comment"] = comment or None
+            if plots is not None and tuple(plots) != node.plots:
+                changes["plots"] = tuple(plots)
             invalidated: list[str] = []
             if record is not None and record != node.record:
                 changes["record"] = record
@@ -488,7 +494,7 @@ class FakeSession:
         return True
 
     # --- code --------------------------------------------------------------------------
-    def render_code(self, node_ids: Iterable[str] | None = None) -> Script:
+    def render_code(self, node_ids: Iterable[str] | None = None, *, plots: bool = False) -> Script:
         with self._lock:
             nodes = list(self._nodes.values())
         wanted = None if node_ids is None else set(node_ids)
@@ -498,5 +504,7 @@ class FakeSession:
             if wanted is None or node.id in wanted:
                 lines.append(f"# {node.name or node.op_id}")
                 spans[node.id] = (len(lines), len(lines))
+                if plots:  # one marker line per saved plot (`codegen` writes real code)
+                    lines.extend(f"# Plot: {record.plot_id}" for record in node.plots)
         variables = dict.fromkeys(spans, "df")
         return Script("\n".join(lines) + "\n", spans, variables)

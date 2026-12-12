@@ -414,3 +414,57 @@ def category_values(
         result = result.sort_index()
     labels = [str(v) for v in result.index]
     return labels, result.to_numpy(dtype=np.float64, na_value=np.nan)
+
+
+def category_codes(frame: Frame, column: str, top: int) -> tuple[list[str], np.ndarray, np.ndarray]:
+    """Groups of a column: the `top` most frequent values, a code per row, sort ranks.
+
+    The values are `df[column].value_counts().index[:top]` (the same call as the generated
+    plot code); `codes[i]` is the position of row i's value among them, -1 for any other
+    value and for nulls (`~df[column].isin(top)` in the code). Codes are int16.
+    `ranks[k]`: the position of value k when sorted like `groupby` sorts its keys.
+    """
+    series = frame[column]
+    values = series.value_counts().index[:top]
+    codes: np.ndarray | None = None
+    pa_array = getattr(series.array, "_pa_array", None)
+    if pa_array is not None:  # arrow hash lookup: ~10x faster than Index.get_indexer
+        try:
+            value_set = pa.array(list(values), type=pa_array.type)
+            found = pc.index_in(pa_array, value_set=value_set)  # ty: ignore[missing-attribute]
+            codes = pc.fill_null(found, -1).to_numpy()
+        except pa.ArrowInvalid, pa.ArrowNotImplementedError, pa.ArrowTypeError:
+            codes = None
+    if codes is None:
+        codes = pd.Index(values).get_indexer(series)
+    # groupby's own key order (`Index.argsort` raises on mixed types such as str and int,
+    # `groupby` sorts them: numbers first); only the heatmap uses the ranks
+    positions = pd.Series(np.arange(len(values)), index=values)
+    order = positions.groupby(level=0, sort=True, observed=True).first().to_numpy()
+    ranks = np.empty(len(values), dtype=np.int32)
+    ranks[order] = np.arange(len(values))
+    return [str(v) for v in values], np.asarray(codes, dtype=np.int16), ranks
+
+
+def cell_aggregate(
+    frame: Frame, column: str | None, cells: np.ndarray, size: int, agg: str
+) -> tuple[np.ndarray, np.ndarray]:
+    """Per cell `0 .. size - 1`: (value, rows); the value is NaN for a cell without rows.
+
+    The value is the rows (`column` None) or `<agg>` of `column`. `cells[i]` is row i's
+    cell, -1 for rows left out. Aggregates are pandas' own (`Series.groupby(cells)
+    .<agg>()`, grouped by integer cell ids, so fast for any key type), with its rules:
+    `sum` of all-null values is 0, `count` counts non-null values.
+    """
+    keep = cells >= 0
+    rows = np.bincount(cells + 1, minlength=size + 1)[1:]  # -1 -> bin 0, no masked copy
+    if column is None:
+        out = rows.astype(np.float64)
+    else:
+        values = frame[column][keep]
+        grouped = pd.Series(values.array).groupby(cells[keep], sort=False)
+        result = getattr(grouped, agg)()
+        out = np.full(size, np.nan)
+        out[result.index.to_numpy()] = result.to_numpy(dtype=np.float64, na_value=np.nan)
+    out[rows == 0] = np.nan
+    return out, rows

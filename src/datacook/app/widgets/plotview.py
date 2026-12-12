@@ -2,7 +2,11 @@
 
 The renderer knows layers, not plot kinds: `XYLayer` (lines / markers), `BinsLayer` (one
 filled step path), `CategoryLayer` (bars + label ticks), `DensityLayer` (an image, log
-colour scale, empty cells transparent). It never sees more than the engine's reduced data
+colour scale, empty cells transparent), `GroupDensityLayer` (an RGBA image: per cell the
+mix of its groups' colours, more opaque with more points), `BoxLayer` (boxes, median,
+whiskers, outliers), `MatrixLayer` (an image with label ticks on both axes and a colour
+bar). Layer i gets colour i; a muted
+layer (the "other" of a colour grouping) is grey. It never sees more than the engine's reduced data
 (a few thousand points per pixel width), which is why plain pyqtgraph (QPainter, no
 OpenGL) is fast enough: numbers in `docs/design/visualization.md`.
 
@@ -17,7 +21,16 @@ import numpy as np
 from prettyqt.qt import QtCore, QtGui, QtWidgets
 import pyqtgraph as pg
 
-from datacook.engine.plots import BinsLayer, CategoryLayer, DensityLayer, View, XYLayer
+from datacook.engine.plots import (
+    BinsLayer,
+    BoxLayer,
+    CategoryLayer,
+    DensityLayer,
+    GroupDensityLayer,
+    MatrixLayer,
+    View,
+    XYLayer,
+)
 
 
 if TYPE_CHECKING:
@@ -37,6 +50,9 @@ COLORS = (
     "#17becf",
 )
 """Series colours (matplotlib's tab10, so the exported code looks the same)."""
+
+MUTED = "#999999"
+"""The rest of a colour grouping ("other"; matplotlib `"0.6"` in the generated code)."""
 
 VIEW_DEBOUNCE_MS = 80
 
@@ -63,6 +79,7 @@ class PlotView(QtWidgets.QWidget):
         self.legend = self.plot_item.addLegend(offset=(-10, 10), labelTextColor=self._text)
         self._time_axis = False
         self._items: list[Any] = []
+        self._colorbar: pg.ColorBarItem | None = None
         self._data: PlotData | None = None
         self._fitting = False
         self._timer = QtCore.QTimer(self)
@@ -116,6 +133,12 @@ class PlotView(QtWidgets.QWidget):
             self.plot_item.removeItem(item)
         self._items.clear()
         self.legend.clear()
+        if self._colorbar is not None:
+            layout: QtWidgets.QGraphicsGridLayout = self.plot_item.layout  # ty: ignore[invalid-assignment]
+            layout.removeItem(self._colorbar)
+            if (scene := self._colorbar.scene()) is not None:
+                scene.removeItem(self._colorbar)
+            self._colorbar = None
         self._data = None
 
     def show_data(self, data: PlotData, *, fit: bool) -> None:
@@ -125,10 +148,15 @@ class PlotView(QtWidgets.QWidget):
         self._set_time_axis(data.x_kind == "time")
         bottom = self.plot_item.getAxis("bottom")
         bottom.setTicks(None)
+        left = self.plot_item.getAxis("left")
+        left.setTicks(None)
+        grid = not any(isinstance(layer, MatrixLayer) for layer in data.layers)
+        self.plot_item.showGrid(x=grid, y=grid, alpha=0.15)  # no lines across the cells
         self.plot_item.setLabel("bottom", data.x_label, color=self._text.name())
         self.plot_item.setLabel("left", data.y_label, color=self._text.name())
         for i, layer in enumerate(data.layers):
-            color = COLORS[i % len(COLORS)]
+            muted = isinstance(layer, XYLayer) and layer.muted
+            color = MUTED if muted else COLORS[i % len(COLORS)]
             match layer:
                 case XYLayer(style="line"):
                     pen = pg.mkPen(color, width=1)
@@ -160,10 +188,25 @@ class PlotView(QtWidgets.QWidget):
                     bottom.setTicks([list(zip(positions, layer.labels, strict=True))])
                 case DensityLayer():
                     item = self._density_item(layer)
+                case GroupDensityLayer():
+                    item = self._group_density_item(layer)
+                case BoxLayer():
+                    self._add_boxes(layer, color)
+                    positions = range(len(layer.labels))
+                    bottom.setTicks([list(zip(positions, layer.labels, strict=True))])
+                    continue
+                case MatrixLayer():
+                    item = self._matrix_item(layer)
+                    bottom.setTicks([list(enumerate(layer.x_labels))])
+                    left.setTicks([list(enumerate(layer.y_labels))])
             self.plot_item.addItem(item)
             self._items.append(item)
             if len(data.layers) > 1 and isinstance(layer, XYLayer):
                 self.legend.addItem(item, layer.name)
+            if isinstance(layer, GroupDensityLayer):
+                for name, group_color in zip(layer.names, _group_colors(layer), strict=True):
+                    swatch = pg.ScatterPlotItem(size=8, pen=None, brush=group_color)
+                    self.legend.addItem(swatch, name)
         if fit:
             self.fit()
 
@@ -177,8 +220,11 @@ class PlotView(QtWidgets.QWidget):
         try:
             self.view_box.disableAutoRange()
             layer = data.layers[0] if data.layers else None
-            if isinstance(layer, CategoryLayer):
+            if isinstance(layer, CategoryLayer | BoxLayer):
                 self.view_box.setXRange(-0.6, len(layer.labels) - 0.4, padding=0)
+            elif isinstance(layer, MatrixLayer):
+                self.view_box.setXRange(-0.5, len(layer.x_labels) - 0.5, padding=0)
+                self.view_box.setYRange(-0.5, len(layer.y_labels) - 0.5, padding=0)
             elif data.x_bounds is not None:
                 self.view_box.setXRange(*data.x_bounds, padding=0.02)
             if data.y_bounds is not None:
@@ -198,6 +244,89 @@ class PlotView(QtWidgets.QWidget):
         item.setRect(QtCore.QRectF(x0, y0, x1 - x0, y1 - y0))
         return item
 
+    def _group_density_item(self, layer: GroupDensityLayer) -> pg.ImageItem:
+        counts = layer.counts.astype(np.float32)  # (groups, rows, cols)
+        total = counts.sum(axis=0)
+        colors = [QtGui.QColor(c) for c in _group_colors(layer)]
+        palette = np.array([(c.red(), c.green(), c.blue()) for c in colors], dtype=np.float32)
+        palette = palette.reshape(-1, 3)  # no groups: (0, 3), not (0,)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            rgb = np.tensordot(counts, palette, axes=(0, 0)) / total[..., None]
+        level = np.log1p(total) / max(float(np.log1p(total.max())), 1e-9)
+        rgba = np.empty((*total.shape, 4), dtype=np.uint8)
+        rgba[..., :3] = np.nan_to_num(rgb).clip(0, 255)
+        rgba[..., 3] = np.where(total > 0, 90 + 165 * level, 0)
+        item = pg.ImageItem(rgba, axisOrder="row-major")
+        (x0, x1), (y0, y1) = layer.x_range, layer.y_range
+        item.setRect(QtCore.QRectF(x0, y0, x1 - x0, y1 - y0))
+        return item
+
+    def _add(self, item: Any) -> None:
+        self.plot_item.addItem(item)
+        self._items.append(item)
+
+    def _add_boxes(self, layer: BoxLayer, color: str) -> None:
+        """Box (q1 to q3), median line, whiskers with caps, outliers; box i at x = i."""
+        x = np.arange(len(layer.labels), dtype=float)
+        fill = QtGui.QColor(color)
+        fill.setAlpha(110)
+        drawn = np.isfinite(layer.q1)  # an empty group has no box
+        self._add(
+            pg.BarGraphItem(
+                x=x[drawn],
+                y0=layer.q1[drawn],
+                height=(layer.q3 - layer.q1)[drawn],
+                width=0.6,
+                brush=fill,
+                pen=pg.mkPen(color, width=1),
+            )
+        )
+        half, cap = 0.3, 0.15
+        segments = []  # (x0, y0, x1, y1): median, whiskers, caps
+        for i in np.flatnonzero(drawn):
+            q1, q3, low, high = layer.q1[i], layer.q3[i], layer.low[i], layer.high[i]
+            segments += [
+                (x[i] - half, layer.median[i], x[i] + half, layer.median[i]),
+                (x[i], q3, x[i], high),
+                (x[i], q1, x[i], low),
+                (x[i] - cap, high, x[i] + cap, high),
+                (x[i] - cap, low, x[i] + cap, low),
+            ]
+        if segments:
+            lines = np.array(segments, dtype=float)
+            xs = lines[:, [0, 2]].ravel()
+            ys = lines[:, [1, 3]].ravel()
+            self._add(pg.PlotDataItem(xs, ys, connect="pairs", pen=pg.mkPen(self._text, width=1)))
+        # no boxes at all (an empty frame, an all-null group column): nothing to concatenate
+        fliers_x = np.concatenate(
+            [np.empty(0)] + [np.full(len(f), x[i]) for i, f in enumerate(layer.fliers)]
+        )
+        fliers_y = np.concatenate([np.empty(0), *layer.fliers])
+        if len(fliers_y):
+            self._add(
+                pg.ScatterPlotItem(
+                    fliers_x, fliers_y, size=5, pen=pg.mkPen(color), brush=None, symbol="o"
+                )
+            )
+
+    def _matrix_item(self, layer: MatrixLayer) -> pg.ImageItem:
+        values = layer.values.astype(np.float32)
+        finite = values[np.isfinite(values)]
+        low, high = (float(finite.min()), float(finite.max())) if finite.size else (0.0, 1.0)
+        if low == high:
+            low, high = low - 0.5, high + 0.5
+        item = pg.ImageItem(values, axisOrder="row-major")  # NaN cells: transparent
+        cmap = pg.colormap.get("viridis")
+        item.setLookupTable(cmap.getLookupTable(nPts=256))
+        item.setLevels((low, high))
+        rows, cols = values.shape
+        item.setRect(QtCore.QRectF(-0.5, -0.5, cols, rows))
+        bar = pg.ColorBarItem(values=(low, high), colorMap=cmap, interactive=False, width=12)
+        bar.setImageItem(item, insert_in=self.plot_item)
+        bar.getAxis("right").setTextPen(self._text)
+        self._colorbar = bar
+        return item
+
     def _set_time_axis(self, time: bool) -> None:
         if time == self._time_axis:
             return
@@ -206,3 +335,11 @@ class PlotView(QtWidgets.QWidget):
         axis.setPen(self._text)
         axis.setTextPen(self._text)
         self.plot_item.setAxisItems({"bottom": axis})
+
+
+def _group_colors(layer: GroupDensityLayer) -> list[str]:
+    """Colour per group: the palette in order, grey for the rest ("other")."""
+    colors = [COLORS[i % len(COLORS)] for i in range(len(layer.names))]
+    if layer.other:
+        colors[-1] = MUTED
+    return colors

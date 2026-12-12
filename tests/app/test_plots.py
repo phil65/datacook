@@ -10,7 +10,15 @@ import pytest
 from datacook.app.docks import plots
 from datacook.app.mainwindow import MainWindow
 from datacook.engine.ops import sources
-from datacook.engine.plots import BinsLayer, CategoryLayer, DensityLayer, XYLayer
+from datacook.engine.plots import (
+    BinsLayer,
+    BoxLayer,
+    CategoryLayer,
+    DensityLayer,
+    GroupDensityLayer,
+    MatrixLayer,
+    XYLayer,
+)
 from tests.app.conftest import check_invariant, drain
 
 
@@ -85,6 +93,13 @@ def test_dock_plots_the_current_node_and_follows_the_column(qtbot, app, fake, do
         ("scatter", {"x": "v", "y": "w"}, XYLayer),
         ("scatter", {"x": "v", "y": "w", "max_points": 10}, DensityLayer),
         ("bar", {"x": "g"}, CategoryLayer),
+        ("line", {"x": "t", "y": ["v"], "color": "g"}, XYLayer),
+        ("scatter", {"x": "v", "y": "w", "color": "g"}, XYLayer),
+        ("scatter", {"x": "v", "y": "w", "color": "g", "max_points": 10}, GroupDensityLayer),
+        ("box", {"column": "v", "by": "g"}, BoxLayer),
+        ("box", {"column": "w"}, BoxLayer),
+        ("heatmap", {"x": "g", "y": "v", "top": 5}, MatrixLayer),
+        ("heatmap", {"x": "g", "y": "v", "value": "w", "agg": "mean"}, MatrixLayer),
     ],
 )
 def test_kinds_draw_their_layers(qtbot, app, fake, dock, kind, params, layer_type) -> None:
@@ -95,7 +110,14 @@ def test_kinds_draw_their_layers(qtbot, app, fake, dock, kind, params, layer_typ
     assert dock.view.items()
     if kind == "line":
         assert dock.view.data.x_kind == "time"
-        assert len(dock.view.data.layers) == 2
+        assert len(dock.view.data.layers) == (3 if "color" in params else 2)
+    if "color" in params:  # one legend entry per group
+        assert len(dock.view.legend.items) == 3
+    dock.view.plot.grab()  # paints (coloured density, boxes, matrix + colour bar)
+    if kind == "heatmap":  # the colour bar goes with the next plot
+        assert dock.view._colorbar is not None
+        dock.set_kind("histogram")
+        _wait(qtbot, app, lambda: dock.view.data is not None and dock.view._colorbar is None)
 
 
 def test_large_line_is_reduced_and_zoom_refines(qtbot, app, fake, dock) -> None:
@@ -260,3 +282,29 @@ def test_a_preview_plot_says_it_shows_only_the_first_rows(qtbot, app, fake, dock
     app.state.current = _root(app, fake)
     _wait(qtbot, app, lambda: "500 rows" in dock.status.text())
     assert "preview" not in dock.status.text()
+
+
+@pytest.mark.parametrize(
+    ("kind", "params", "frame"),
+    [
+        ("box", {"column": "v", "by": "g"}, pd.DataFrame({"v": [1.0, 2.0], "g": [None, None]})),
+        ("box", {"column": "v", "by": "g"}, pd.DataFrame({"v": [], "g": []}, dtype=float)),
+        (  # all-null colour column, x all NaN: no group and no "other" in the density
+            "scatter",
+            {"x": "v", "y": "w", "color": "g", "max_points": 2},
+            pd.DataFrame({"v": [np.nan] * 5, "w": [1.0] * 5, "g": [None] * 5}),
+        ),
+    ],
+    ids=["box-null-groups", "box-empty-frame", "group-density-no-groups"],
+)
+def test_plots_without_any_group_draw(qtbot, kind, params, frame) -> None:
+    from datacook.app.widgets.plotview import PlotView
+    from datacook.engine.plots import PlotSource, View, default_plots
+
+    plot_kind = default_plots()[kind]
+    data = plot_kind.prepare(plot_kind.Params(**params), PlotSource(frame), View(200, 100))
+    view = PlotView()
+    qtbot.addWidget(view)
+    view.show_data(data, fit=True)
+    assert view.data is data
+    view.plot.grab()

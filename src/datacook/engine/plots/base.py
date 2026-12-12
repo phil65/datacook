@@ -94,6 +94,8 @@ class XYLayer:
     x: np.ndarray
     y: np.ndarray
     style: Literal["line", "markers"] = "line"
+    muted: bool = False
+    """The rest of a colour grouping ("other"): drawn in grey, after the groups."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,7 +126,78 @@ class DensityLayer:
     y_range: tuple[float, float]
 
 
-type Layer = XYLayer | BinsLayer | CategoryLayer | DensityLayer
+@dataclass(frozen=True, slots=True)
+class GroupDensityLayer:
+    """Points per pixel cell and colour group: `counts[group, row, col]` (row 0 = lowest y).
+
+    Drawn as one image, each cell in the mix of its groups' colours, brighter with more
+    points. `other`: the last group is the rest ("other", grey).
+    """
+
+    names: tuple[str, ...]
+    counts: np.ndarray
+    x_range: tuple[float, float]
+    y_range: tuple[float, float]
+    other: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class BoxLayer:
+    """One box per label (box plot): quartiles, whisker ends, outliers (`reduce.box_stats`).
+
+    Arrays have one entry per label; `fliers[i]` are the outliers drawn for box i (at most
+    `reduce.MAX_FLIERS`, the most extreme ones), `outliers[i]` how many there are.
+    """
+
+    labels: tuple[str, ...]
+    q1: np.ndarray
+    median: np.ndarray
+    q3: np.ndarray
+    low: np.ndarray
+    high: np.ndarray
+    fliers: tuple[np.ndarray, ...]
+    outliers: np.ndarray
+    counts: np.ndarray
+    """Values per box (non-missing)."""
+
+
+@dataclass(frozen=True, slots=True)
+class MatrixLayer:
+    """A table of values (pivot heatmap): `values[row, col]`, row 0 drawn at the bottom.
+
+    NaN: no rows in that cell (drawn empty).
+    """
+
+    name: str
+    x_labels: tuple[str, ...]
+    y_labels: tuple[str, ...]
+    values: np.ndarray
+
+
+type Layer = (
+    XYLayer | BinsLayer | CategoryLayer | DensityLayer | GroupDensityLayer | BoxLayer | MatrixLayer
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Groups:
+    """Colour groups of a column (`PlotSource.groups`): the most frequent values first."""
+
+    labels: tuple[str, ...]
+    codes: np.ndarray
+    """Per row: index into `labels`, -1 for the rest (other values, nulls); int16."""
+    ranks: np.ndarray
+    """Per label: its position when sorted like `groupby` sorts keys (heatmap axes)."""
+
+
+@dataclass(frozen=True, slots=True)
+class GroupRows:
+    """Row numbers per colour group (`PlotSource.group_rows`), ascending."""
+
+    members: tuple[np.ndarray, ...]
+    """Per label of the `Groups`: its row numbers."""
+    other: np.ndarray
+    """Row numbers of the rest."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,6 +241,7 @@ class PlotSource:
         self._values: dict[str, tuple[np.ndarray, AxisKind]] = {}
         self._sorted: dict[str, bool] = {}
         self._ranges: dict[str, tuple[float, float] | None] = {}
+        self._groups: dict[str, Groups | GroupRows] = {}
         self._used: set[str] = set()
 
     @property
@@ -194,7 +268,7 @@ class PlotSource:
     def sweep(self) -> None:
         """Forget the columns not used since the last `sweep` (call before a prepare)."""
         with self._lock:
-            for cache in (self._values, self._sorted, self._ranges):
+            for cache in (self._values, self._sorted, self._ranges, self._groups):
                 for key in [k for k in cache if k not in self._used]:
                     del cache[key]
             self._used = set()
@@ -203,6 +277,39 @@ class PlotSource:
         """Columns with memoized values (tests, inspection)."""
         with self._lock:
             return [k for k in self._values if k != _ROWS]
+
+    def groups(self, column: str, top: int) -> Groups:
+        """The `top` most frequent values of `column` as colour groups (memoized)."""
+        key = f"\0groups\0{column}\0{top}"
+        with self._lock:
+            self._used.add(key)
+            if key not in self._groups:
+                labels, codes, ranks = frames.category_codes(self.frame, column, top)
+                self._groups[key] = Groups(tuple(labels), codes, ranks)
+            found = self._groups[key]
+            assert isinstance(found, Groups)
+            return found
+
+    def group_rows(self, column: str, top: int) -> GroupRows:
+        """The row numbers of each group of `groups(column, top)` (memoized).
+
+        int32 when they fit: 10M rows take 40 MB for all groups together.
+        """
+        groups = self.groups(column, top)
+        codes = groups.codes
+        key = f"\0rows\0{column}\0{top}"
+        with self._lock:
+            self._used.add(key)
+            if key not in self._groups:
+                index = np.int32 if len(codes) < 2**31 else np.int64
+                members = tuple(
+                    np.flatnonzero(codes == k).astype(index) for k in range(len(groups.labels))
+                )
+                other = np.flatnonzero(codes < 0).astype(index)
+                self._groups[key] = GroupRows(members, other)
+            found = self._groups[key]
+            assert isinstance(found, GroupRows)
+            return found
 
     def is_sorted(self, column: str | None) -> bool:
         if column is None:

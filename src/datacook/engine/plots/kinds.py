@@ -1,11 +1,21 @@
-"""Built-in plot kinds: line, scatter, histogram, bar (entry point group `datacook.plots`).
+"""Built-in plot kinds (entry point group `datacook.plots`).
 
-Generated code uses the pandas plotting API (matplotlib backend), one figure per plot:
+Line, scatter, histogram, bar, box, heatmap. Generated code uses the pandas plotting API
+or matplotlib's `Axes` directly (box, heatmap), one figure per plot:
 
     fig, ax = plt.subplots()
     df.plot.line(x="time", y=["price"], ax=ax)
 
 `prepare` computes what that code would draw, reduced to the view (`reduce`).
+
+Colour by a column (line, scatter: `color`): the `groups` most frequent values of the
+column get a series each (matplotlib colours `C0`, `C1`, ...), in the order of
+`value_counts()`; the other values and nulls are "other" (grey; scatter only: a line
+through unrelated rows would mean nothing). The generated code loops over the groups:
+
+    top = df["sensor"].value_counts().index[:8]
+    for i, name in enumerate(top):
+        df[df["sensor"].isin([name])].plot.scatter(..., color=f"C{i}", label=name, ax=ax)
 """
 
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self
@@ -17,8 +27,11 @@ from datacook.engine.ops.base import format_call, literal
 from datacook.engine.plots import reduce
 from datacook.engine.plots.base import (
     BinsLayer,
+    BoxLayer,
     CategoryLayer,
     DensityLayer,
+    GroupDensityLayer,
+    MatrixLayer,
     PlotData,
     PlotKind,
     PlotParams,
@@ -35,6 +48,7 @@ lazy from datacook.engine import frames
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from datacook.engine.frames import AxisKind
     from datacook.engine.plots.base import PlotSource
 
 
@@ -65,6 +79,61 @@ def _expand(bounds: tuple[float, float] | None) -> tuple[float, float]:
     return (lo - 0.5, hi + 0.5) if lo == hi else (lo, hi)
 
 
+OTHER = "other"
+"""Label of the rest of a colour grouping (other values and nulls)."""
+
+MAX_GROUPS = 10
+"""Most colour groups: matplotlib's default cycle (tab10) has ten colours."""
+
+
+def _color_field() -> Any:
+    return Field(
+        None,
+        title=N_("Colour by"),
+        description=N_("A category column: one colour per value (the most frequent ones)."),
+        json_schema_extra={"widget": "column"},
+    )
+
+
+def _groups_field() -> Any:
+    return Field(
+        8,
+        ge=1,
+        le=MAX_GROUPS,
+        title=N_("Colour groups"),
+        description=N_("Values of the colour column with their own colour; the rest is other."),
+    )
+
+
+_COLOR_I = 'f"C{i}"'
+"""The loop's colour: matplotlib's i-th cycle colour (the dock's palette is the same)."""
+
+
+def _grouped_code(
+    var: str, color: str, top: int, method: str, args: str, *, other: bool
+) -> list[str]:
+    """Statements plotting `<rows>.plot.<method>(<args>, ...)` once per colour group.
+
+    Pieces are joined with f-strings, not `str.format`: `args` holds column names, which
+    may contain braces.
+    """
+    col = literal(color)
+
+    def call(rows: str, color: str, label: str) -> str:
+        return f"{rows}.plot.{method}({args}, color={color}, label={label}, ax=ax)"
+
+    group = call(f"{var}[{var}[{col}].isin([name])]", _COLOR_I, "name")
+    lines = [
+        f"top = {var}[{col}].value_counts().index[:{top}]",
+        "for i, name in enumerate(top):",
+        f"    {group}",
+    ]
+    if other:
+        rest = call("rest", '"0.6"', literal(OTHER))
+        lines += [f"rest = {var}[~{var}[{col}].isin(top)]", "if len(rest):", f"    {rest}"]
+    return lines
+
+
 def _union(ranges: Sequence[tuple[float, float] | None]) -> tuple[float, float] | None:
     found = [r for r in ranges if r is not None]
     if not found:
@@ -91,6 +160,15 @@ class LinePlot(PlotKind):
             title=N_("X axis (empty: row number)"),
             json_schema_extra={"widget": "column"},
         )
+        color: str | None = _color_field()
+        groups: int = _groups_field()
+
+        @model_validator(mode="after")
+        def _one_value_per_colour(self) -> Self:
+            if self.color is not None and len(self.y) != 1:
+                msg = "colour by a column needs exactly one value column"
+                raise ValueError(msg)
+            return self
 
     @classmethod
     def prepare(cls, params: Params, source: PlotSource, view: View) -> PlotData:
@@ -101,6 +179,8 @@ class LinePlot(PlotKind):
             x, x_kind = source.values(params.x)
             x_bounds = source.range(params.x)
         ordered = source.is_sorted(params.x)
+        if params.color is not None:
+            return cls._prepare_groups(params, source, view, x, x_kind, x_bounds, ordered)
         layers = []
         methods = set()
         shown = 0
@@ -113,10 +193,6 @@ class LinePlot(PlotKind):
             methods.add(red.method)
             shown += len(red.x)
             layers.append(XYLayer(column, red.x, red.y, "line"))
-        note = {
-            "minmax": str(_("min / max per pixel")),
-            "stride": str(_("x not sorted: every k-th row")),
-        }
         return PlotData(
             tuple(layers),
             x_label=params.x or str(_("row")),
@@ -125,12 +201,84 @@ class LinePlot(PlotKind):
             x_bounds=_expand(x_bounds),
             y_bounds=_expand(_union([source.range(c) for c in params.y])),
             rows=source.rows,
-            note=", ".join(note[m] for m in sorted(methods) if m),
+            note=_line_note(methods),
+            points=shown,
+        )
+
+    @classmethod
+    def _prepare_groups(
+        cls,
+        params: Params,
+        source: PlotSource,
+        view: View,
+        x: np.ndarray,
+        x_kind: AxisKind,
+        x_bounds: tuple[float, float] | None,
+        ordered: bool,
+    ) -> PlotData:
+        """One line per colour group; the rows of a group are gathered for the view only.
+
+        Sorted x: the view's rows are one slice `[start, stop)` of the frame, and each
+        group's (ascending) row numbers are cut to that slice plus one row on each side,
+        so a zoomed view gathers only what it shows. Unsorted x: per group, min / max
+        buckets if the group's own x is sorted (long data sorted by group, then time),
+        else every k-th row.
+        """
+        assert params.color is not None
+        groups = source.groups(params.color, params.groups)
+        column = params.y[0]
+        y, _kind = source.values(column)
+        start, stop = 0, len(x)
+        if ordered and view.x_range is not None:
+            start = int(np.searchsorted(x, view.x_range[0], side="left"))
+            stop = int(np.searchsorted(x, view.x_range[1], side="right"))
+        layers = []
+        methods: set[str] = set()
+        shown = 0
+        width = max(view.width, 1)
+        group_rows = source.group_rows(params.color, params.groups)
+        for label, members in zip(groups.labels, group_rows.members, strict=True):
+            rows = members
+            if ordered:
+                lo = max(int(np.searchsorted(members, start)) - 1, 0)
+                hi = min(int(np.searchsorted(members, stop)) + 1, len(members))
+                rows = members[lo:hi]
+            xs, ys = x[rows], y[rows]
+            if ordered or reduce.is_sorted(xs):
+                red = reduce.minmax_line(xs, ys, width, view.x_range)
+            else:
+                red = reduce.stride(xs, ys, cls.MAX_UNSORTED // len(groups.labels))
+            methods.add(red.method)
+            shown += len(red.x)
+            layers.append(XYLayer(label, red.x, red.y, "line"))
+        notes = [_line_note(methods)] if any(methods) else []
+        if len(group_rows.other):
+            text = str(_("{rows:,} rows in other groups not drawn"))
+            notes.append(text.format(rows=len(group_rows.other)))
+        return PlotData(
+            tuple(layers),
+            x_label=params.x or str(_("row")),
+            y_label=column,
+            x_kind=x_kind,
+            x_bounds=_expand(x_bounds),
+            y_bounds=_expand(source.range(column)),
+            rows=source.rows,
+            note=", ".join(notes),
             points=shown,
         )
 
     @classmethod
     def to_code(cls, params: Params, var: str) -> str:
+        if params.color is not None:
+            lines = ["fig, ax = plt.subplots()"]
+            if params.x is None:  # the row number: an index that sorts / filters kept
+                lines.append(f"rows = {var}.reset_index(drop=True)")
+                var = "rows"
+            kwargs: dict[str, Any] = {} if params.x is None else {"x": params.x}
+            kwargs |= {"y": params.y[0]}
+            args = ", ".join(f"{k}={literal(v)}" for k, v in kwargs.items())
+            lines += _grouped_code(var, params.color, params.groups, "line", args, other=False)
+            return "\n".join(lines)
         # no x: `prepare` draws over the row number, not over a sorted / filtered index
         kwargs: dict[str, Any] = {} if params.x is None else {"x": params.x}
         kwargs |= {"y": list(params.y)}
@@ -143,6 +291,14 @@ class LinePlot(PlotKind):
         x = pick(columns, "time")
         y = pick(columns, "number", prefer=selected, skip=[x] if x else ())
         return {k: v for k, v in {"x": x, "y": [y] if y else None}.items() if v is not None}
+
+
+def _line_note(methods: set[str]) -> str:
+    note = {
+        "minmax": str(_("min / max per pixel")),
+        "stride": str(_("x not sorted: every k-th row")),
+    }
+    return ", ".join(note[m] for m in sorted(methods) if m)
 
 
 class ScatterPlot(PlotKind):
@@ -164,9 +320,13 @@ class ScatterPlot(PlotKind):
             title=N_("Points before density"),
             description=N_("More points in view than this: drawn as points per pixel."),
         )
+        color: str | None = _color_field()
+        groups: int = _groups_field()
 
     @classmethod
     def prepare(cls, params: Params, source: PlotSource, view: View) -> PlotData:
+        if params.color is not None:
+            return cls._prepare_groups(params, source, view)
         x, x_kind = source.values(params.x)
         y, _kind = source.values(params.y)
         x_bounds = _expand(source.range(params.x))
@@ -203,7 +363,63 @@ class ScatterPlot(PlotKind):
         )
 
     @classmethod
+    def _prepare_groups(cls, params: Params, source: PlotSource, view: View) -> PlotData:
+        """Markers per colour group, or one coloured points-per-pixel image."""
+        assert params.color is not None
+        x, x_kind = source.values(params.x)
+        y, _kind = source.values(params.y)
+        groups = source.groups(params.color, params.groups)
+        x_bounds = _expand(source.range(params.x))
+        y_bounds = _expand(source.range(params.y))
+        x_range = view.x_range or x_bounds
+        y_range = view.y_range or y_bounds
+        whole = view.x_range is None and view.y_range is None
+        visible = source.rows if whole else reduce.count_in_range(x, y, x_range, y_range)
+        note = ""
+        layers: list[XYLayer | GroupDensityLayer] = []
+        if visible <= params.max_points:
+            rows = (
+                np.arange(source.rows)
+                if whole
+                else np.flatnonzero(reduce.in_range(x, y, x_range, y_range))
+            )
+            codes = groups.codes[rows]
+            for k, label in enumerate(groups.labels):
+                picked = rows[codes == k]
+                layers.append(XYLayer(label, x[picked], y[picked], "markers"))
+            rest = rows[codes < 0]
+            if len(rest):
+                layers.append(XYLayer(OTHER, x[rest], y[rest], "markers", muted=True))
+            points = len(rows)
+        else:
+            w, h = max(view.width, 1), max(view.height, 1)
+            n = len(groups.labels)
+            counts = reduce.group_density(x, y, groups.codes, n, w, h, x_range, y_range)
+            other = bool(counts[n].any())
+            names = (*groups.labels, OTHER) if other else groups.labels
+            counts = counts if other else counts[:n]
+            layers.append(GroupDensityLayer(names, counts, x_range, y_range, other))
+            points = w * h
+            text = str(_("{points:,} points: points per pixel, coloured by group"))
+            note = text.format(points=int(counts.sum()))
+        return PlotData(
+            tuple(layers),
+            x_label=params.x,
+            y_label=params.y,
+            x_kind=x_kind,
+            x_bounds=x_bounds,
+            y_bounds=y_bounds,
+            rows=source.rows,
+            note=note,
+            points=points,
+        )
+
+    @classmethod
     def to_code(cls, params: Params, var: str) -> str:
+        if params.color is not None:
+            args = f"x={literal(params.x)}, y={literal(params.y)}, s=2"
+            lines = _grouped_code(var, params.color, params.groups, "scatter", args, other=True)
+            return "\n".join(["fig, ax = plt.subplots()", *lines])
         kwargs = {"x": params.x, "y": params.y, "s": 2, "ax": AX}
         return _figure(format_call(f"{var}.plot.scatter", [], kwargs))
 
@@ -332,3 +548,206 @@ class BarPlot(PlotKind):
     def defaults(cls, columns: Sequence[tuple[str, str]], selected: str | None) -> dict[str, Any]:
         x = pick(columns, "other", prefer=selected) or pick(columns, "number", prefer=selected)
         return {"x": x} if x else {}
+
+
+class BoxPlot(PlotKind):
+    id = "box"
+    title = _("Box plot")
+    description = _(
+        "Quartiles, whiskers (1.5 IQR) and outliers of a numeric column, "
+        "per value of a category column (the most frequent ones)."
+    )
+    icon = "mdi.chart-box-outline"
+    primary = "column"
+
+    class Params(PlotParams):
+        column: str = Field(title=N_("Values"), json_schema_extra={"widget": "column"})
+        by: str | None = Field(
+            None, title=N_("Group by (empty: one box)"), json_schema_extra={"widget": "column"}
+        )
+        groups: int = Field(10, ge=1, le=100, title=N_("Boxes"))
+
+    @classmethod
+    def accepts(cls, dtype: str) -> bool:
+        return dtype_kind(dtype) == "number" and not is_bool(dtype)
+
+    @classmethod
+    def prepare(cls, params: Params, source: PlotSource, view: View) -> PlotData:
+        if is_bool(str(source.frame[params.column].dtype)):
+            msg = f"{params.column!r} is boolean: use a bar chart for its counts"
+            raise TypeError(msg)
+        values, kind = source.values(params.column)
+        if kind != "number":
+            msg = f"{params.column!r} is not numeric"
+            raise TypeError(msg)
+        if np.isinf(values).any():
+            msg = f"{params.column!r} has infinite values (no quartiles)"
+            raise ValueError(msg)
+        if params.by is None:
+            labels: tuple[str, ...] = (params.column,)
+            parts = [values]
+            rest = 0
+        else:
+            groups = source.groups(params.by, params.groups)
+            group_rows = source.group_rows(params.by, params.groups)
+            labels = groups.labels
+            parts = [values[rows] for rows in group_rows.members]
+            rest = len(group_rows.other)
+        stats = [reduce.box_stats(part) for part in parts]
+        layer = BoxLayer(
+            labels,
+            *(np.array([getattr(b, f) for b in stats]) for f in ("q1", "median", "q3")),
+            *(np.array([getattr(b, f) for b in stats]) for f in ("low", "high")),
+            fliers=tuple(b.fliers for b in stats),
+            outliers=np.array([b.outliers for b in stats]),
+            counts=np.array([b.count for b in stats]),
+        )
+        ends = [
+            r
+            for b in stats
+            for r in ((b.low, b.high), reduce.finite_range(b.fliers))
+            if r is not None and np.isfinite(r[0])
+        ]
+        notes = []
+        if not all(b.exact for b in stats):
+            text = _("quartiles of boxes over {limit:,} values from a random sample of as many")
+            notes.append(str(text).format(limit=reduce.EXACT_QUANTILES))
+        if (drawn := sum(len(b.fliers) for b in stats)) < (total := int(layer.outliers.sum())):
+            text = _("{drawn:,} of {total:,} outliers drawn (the most extreme)")
+            notes.append(str(text).format(drawn=drawn, total=total))
+        if rest:
+            notes.append(str(_("{rows:,} rows in other groups not drawn")).format(rows=rest))
+        return PlotData(
+            (layer,),
+            x_label=params.by or "",
+            y_label=params.column,
+            y_bounds=_expand(_union(ends)),
+            rows=source.rows,
+            note=", ".join(notes),
+            points=len(labels),
+        )
+
+    @classmethod
+    def to_code(cls, params: Params, var: str) -> str:
+        column = literal(params.column)
+        if params.by is None:
+            call = f"ax.boxplot([{var}[{column}].dropna()], tick_labels=[{column}])"
+            return _figure(call)
+        by = literal(params.by)
+        return "\n".join([
+            "fig, ax = plt.subplots()",
+            f"top = {var}[{by}].value_counts().index[:{params.groups}]",
+            f"boxes = [{var}.loc[{var}[{by}].isin([name]), {column}].dropna() for name in top]",
+            "ax.boxplot(boxes, tick_labels=[str(name) for name in top])",
+        ])
+
+    @classmethod
+    def defaults(cls, columns: Sequence[tuple[str, str]], selected: str | None) -> dict[str, Any]:
+        columns = [(name, dtype) for name, dtype in columns if not is_bool(dtype)]
+        column = pick(columns, "number", prefer=selected)
+        return {"column": column} if column else {}
+
+
+class HeatmapPlot(PlotKind):
+    id = "heatmap"
+    title = _("Heatmap")
+    description = _(
+        "A table of two category columns (the most frequent values of each): rows per "
+        "cell, or an aggregate of a value column, as colours."
+    )
+    icon = "mdi.grid"
+    primary = "value"
+    imports = ("import matplotlib.pyplot as plt", "import numpy as np")
+
+    class Params(PlotParams):
+        x: str = Field(title=N_("Columns"), json_schema_extra={"widget": "column"})
+        y: str = Field(title=N_("Rows"), json_schema_extra={"widget": "column"})
+        value: str | None = Field(
+            None, title=N_("Values (empty: rows)"), json_schema_extra={"widget": "column"}
+        )
+        agg: Aggregation = Field("count", title=N_("Aggregation"))
+        top: int = Field(30, ge=1, le=500, title=N_("Values per axis"))
+
+        @model_validator(mode="after")
+        def _check(self) -> Self:
+            if self.value is None and self.agg != "count":
+                msg = "choose a value column for this aggregation"
+                raise ValueError(msg)
+            if self.x == self.y:
+                msg = "choose two different columns"
+                raise ValueError(msg)
+            return self
+
+    @classmethod
+    def accepts(cls, dtype: str) -> bool:
+        return dtype_kind(dtype) == "number"
+
+    @classmethod
+    def prepare(cls, params: Params, source: PlotSource, view: View) -> PlotData:
+        """Cells from the axes' group codes (memoized: a new aggregation reuses them).
+
+        Same result as the generated `groupby([y, x])...unstack()`: axes sorted like
+        `groupby` sorts keys, only values that have rows in some cell, NaN for empty cells.
+        """
+        xg = source.groups(params.x, params.top)
+        yg = source.groups(params.y, params.top)
+        nx, ny = len(xg.labels), len(yg.labels)
+        keep = (xg.codes >= 0) & (yg.codes >= 0)
+        cells = np.full(len(keep), -1, dtype=np.int32)  # int32: 40 MB per 10M rows
+        cells[keep] = yg.ranks[yg.codes[keep]] * nx + xg.ranks[xg.codes[keep]]
+        flat, counts = frames.cell_aggregate(source.frame, params.value, cells, nx * ny, params.agg)
+        rows = counts.reshape(ny, nx)
+        used_x, used_y = rows.any(axis=0), rows.any(axis=1)
+        values = flat.reshape(ny, nx)[np.ix_(used_y, used_x)]
+        x_labels = [xg.labels[k] for k in np.argsort(xg.ranks)]
+        y_labels = [yg.labels[k] for k in np.argsort(yg.ranks)]
+        layer = MatrixLayer(
+            params.value or str(_("rows")),
+            tuple(label for label, used in zip(x_labels, used_x, strict=True) if used),
+            tuple(label for label, used in zip(y_labels, used_y, strict=True) if used),
+            values,
+        )
+        finite = values[np.isfinite(values)]
+        note = ""
+        if finite.size:
+            text = _("{agg}: {low:,.4g} to {high:,.4g}")
+            agg = f"{params.agg}({params.value})" if params.value else str(_("rows"))
+            note = str(text).format(agg=agg, low=finite.min(), high=finite.max())
+        return PlotData(
+            (layer,),
+            x_label=params.x,
+            y_label=params.y,
+            rows=source.rows,
+            note=note,
+            points=values.size,
+        )
+
+    @classmethod
+    def to_code(cls, params: Params, var: str) -> str:
+        x, y = literal(params.x), literal(params.y)
+        keep = list(dict.fromkeys([params.y, params.x, *([params.value] if params.value else [])]))
+        grouped = f"cells.groupby({literal([params.y, params.x])}, observed=True)"
+        if params.value is None:
+            table = f"{grouped}.size().unstack()"
+        else:
+            table = f"{grouped}[{literal(params.value)}].{params.agg}().unstack()"
+        return "\n".join([
+            "fig, ax = plt.subplots()",
+            f"cols = {var}[{x}].value_counts().index[:{params.top}]",
+            f"rows = {var}[{y}].value_counts().index[:{params.top}]",
+            f"cells = {var}.loc[{var}[{x}].isin(cols) & {var}[{y}].isin(rows), {literal(keep)}]",
+            f"table = {table}",
+            "values = table.to_numpy(dtype=float, na_value=np.nan)",
+            'image = ax.imshow(values, aspect="auto", origin="lower", interpolation="nearest")',
+            "ax.set_xticks(range(len(table.columns)), [str(c) for c in table.columns])",
+            "ax.set_yticks(range(len(table.index)), [str(i) for i in table.index])",
+            "fig.colorbar(image, ax=ax)",
+        ])
+
+    @classmethod
+    def defaults(cls, columns: Sequence[tuple[str, str]], selected: str | None) -> dict[str, Any]:
+        categories = [name for name, dtype in columns if dtype_kind(dtype) == "other"]
+        found: dict[str, Any] = {}
+        if len(categories) >= 2:  # noqa: PLR2004
+            found = {"x": categories[0], "y": categories[1]}
+        return found

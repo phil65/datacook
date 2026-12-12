@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: DataCook\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-11 17:33+0100\n"
+"POT-Creation-Date: 2026-12-11 20:07+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -72,30 +72,42 @@ msgstr ""
 msgid "System default"
 msgstr ""
 
-#: datacook/app/commands.py:67
+#: datacook/app/commands.py:68
 msgid "Add step"
 msgstr ""
 
-#: datacook/app/commands.py:93 datacook/app/docks/nodetree.py:471
+#: datacook/app/commands.py:94 datacook/app/docks/nodetree.py:471
 #: datacook/app/docks/nodetree.py:479
 msgid "Delete step"
 msgstr ""
 
-#: datacook/app/commands.py:120 datacook/app/docks/nodetree.py:473
+#: datacook/app/commands.py:126 datacook/app/docks/nodetree.py:473
 #: datacook/app/docks/nodetree.py:480
 msgid "Delete step (keep following steps)"
 msgstr ""
 
-#: datacook/app/commands.py:146
+#: datacook/app/commands.py:157
 msgid "Edit step"
 msgstr ""
 
-#: datacook/app/commands.py:206
+#: datacook/app/commands.py:217
 msgid "Rename step"
 msgstr ""
 
-#: datacook/app/commands.py:217
+#: datacook/app/commands.py:228
 msgid "Edit comment"
+msgstr ""
+
+#: datacook/app/controllers/command.py:87
+msgid "Save plot"
+msgstr ""
+
+#: datacook/app/controllers/command.py:99
+msgid "Edit plot"
+msgstr ""
+
+#: datacook/app/controllers/command.py:108
+msgid "Delete plot"
 msgstr ""
 
 #: datacook/app/controllers/preview.py:142
@@ -107,7 +119,7 @@ msgid "updating…"
 msgstr ""
 
 #: datacook/app/controllers/project.py:133
-#: datacook/app/controllers/project.py:175 datacook/engine/formats.py:441
+#: datacook/app/controllers/project.py:175 datacook/engine/formats.py:446
 msgid "DataCook project"
 msgstr ""
 
@@ -158,12 +170,12 @@ msgid "No reader for {suffix} files"
 msgstr ""
 
 #: datacook/app/controllers/project.py:288
-#: datacook/app/controllers/project.py:344
+#: datacook/app/controllers/project.py:347
 msgid "Select a step to export."
 msgstr ""
 
 #: datacook/app/controllers/project.py:298
-#: datacook/app/controllers/project.py:417
+#: datacook/app/controllers/project.py:420
 #, python-brace-format
 msgid "Export {title}"
 msgstr ""
@@ -174,68 +186,68 @@ msgid "Export to {path} is already running."
 msgstr ""
 
 #: datacook/app/controllers/project.py:327
-#: datacook/app/controllers/project.py:360
+#: datacook/app/controllers/project.py:363
 #, python-brace-format
 msgid "Export to {path} failed: {error}"
 msgstr ""
 
 #: datacook/app/controllers/project.py:330
-#: datacook/app/controllers/project.py:363
+#: datacook/app/controllers/project.py:366
 #, python-brace-format
 msgid "Exported {path}"
 msgstr ""
 
-#: datacook/app/controllers/project.py:348
+#: datacook/app/controllers/project.py:351
 msgid "Export script"
 msgstr ""
 
-#: datacook/app/controllers/project.py:348 datacook/engine/formats.py:425
+#: datacook/app/controllers/project.py:351 datacook/engine/formats.py:425
 msgid "Python script"
 msgstr ""
 
-#: datacook/app/controllers/project.py:372
+#: datacook/app/controllers/project.py:375
 msgid "Discard the unsaved changes of this project?"
 msgstr ""
 
-#: datacook/app/controllers/project.py:384
+#: datacook/app/controllers/project.py:387
 msgid "Save the changes of this project before closing?"
 msgstr ""
 
-#: datacook/app/controllers/project.py:507
+#: datacook/app/controllers/project.py:510
 msgid "&New project"
 msgstr ""
 
-#: datacook/app/controllers/project.py:508
+#: datacook/app/controllers/project.py:511
 msgid "&Open project…"
 msgstr ""
 
-#: datacook/app/controllers/project.py:509
-#: datacook/app/controllers/project.py:543
+#: datacook/app/controllers/project.py:512
+#: datacook/app/controllers/project.py:546
 msgid "Open &recent"
 msgstr ""
 
-#: datacook/app/controllers/project.py:510
+#: datacook/app/controllers/project.py:513
 msgid "&Save project"
 msgstr ""
 
-#: datacook/app/controllers/project.py:511
+#: datacook/app/controllers/project.py:514
 msgid "Save project &as…"
 msgstr ""
 
-#: datacook/app/controllers/project.py:512
+#: datacook/app/controllers/project.py:515
 msgid "Open &data file…"
 msgstr ""
 
-#: datacook/app/controllers/project.py:513
+#: datacook/app/controllers/project.py:516
 msgid "Open &sample dataset…"
 msgstr ""
 
-#: datacook/app/controllers/project.py:514
-#: datacook/app/controllers/project.py:544
+#: datacook/app/controllers/project.py:517
+#: datacook/app/controllers/project.py:547
 msgid "&Export"
 msgstr ""
 
-#: datacook/app/controllers/project.py:524
+#: datacook/app/controllers/project.py:527
 msgid "Python script…"
 msgstr ""
 
@@ -484,58 +496,78 @@ msgstr ""
 msgid "Parameters"
 msgstr ""
 
-#: datacook/app/docks/plots.py:341
+#: datacook/app/docks/plots.py:392
+msgid "Unsaved plot"
+msgstr ""
+
+#: datacook/app/docks/plots.py:480
 msgid "Preparing plot…"
 msgstr ""
 
-#: datacook/app/docks/plots.py:381
+#: datacook/app/docks/plots.py:520
 #, python-brace-format
 msgid "Cannot plot: {error}"
 msgstr ""
 
-#: datacook/app/docks/plots.py:386
+#: datacook/app/docks/plots.py:525
 msgid "preview: first {rows:,} rows"
 msgstr ""
 
-#: datacook/app/docks/plots.py:386
+#: datacook/app/docks/plots.py:525
 msgid "{rows:,} rows"
 msgstr ""
 
-#: datacook/app/docks/plots.py:390
+#: datacook/app/docks/plots.py:529
 msgid "{points:,} drawn"
 msgstr ""
 
-#: datacook/app/docks/plots.py:401
+#: datacook/app/docks/plots.py:540
 msgid ""
 "Install the \"plots\" extra (pip install \"datacook-app[plots]\") to draw "
 "plots."
 msgstr ""
 
-#: datacook/app/docks/plots.py:404
+#: datacook/app/docks/plots.py:543
 msgid "Select a step to plot its data."
 msgstr ""
 
-#: datacook/app/docks/plots.py:406
+#: datacook/app/docks/plots.py:545
 msgid "Choose the columns to plot."
 msgstr ""
 
-#: datacook/app/docks/plots.py:425
+#: datacook/app/docks/plots.py:564
 msgid "Plot code copied to the clipboard."
 msgstr ""
 
-#: datacook/app/docks/plots.py:431
+#: datacook/app/docks/plots.py:570
 msgid "Follow selected column"
 msgstr ""
 
-#: datacook/app/docks/plots.py:432
+#: datacook/app/docks/plots.py:571
 msgid "Copy code"
 msgstr ""
 
-#: datacook/app/docks/plots.py:433
+#: datacook/app/docks/plots.py:572
+msgid "Save"
+msgstr ""
+
+#: datacook/app/docks/plots.py:574
+msgid "Save the plot with the step (project file and exported script)."
+msgstr ""
+
+#: datacook/app/docks/plots.py:576 datacook/app/docks/recipes.py:472
+msgid "Delete"
+msgstr ""
+
+#: datacook/app/docks/plots.py:577
+msgid "Delete this saved plot."
+msgstr ""
+
+#: datacook/app/docks/plots.py:579
 msgid "Fit"
 msgstr ""
 
-#: datacook/app/docks/plots.py:449
+#: datacook/app/docks/plots.py:602
 msgid "Plot"
 msgstr ""
 
@@ -648,10 +680,6 @@ msgstr ""
 msgid "Export…"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:472
-msgid "Delete"
-msgstr ""
-
 #: datacook/app/docks/recipes.py:473 datacook/app/docks/recipes.py:637
 msgid "Import recipe file…"
 msgstr ""
@@ -710,6 +738,7 @@ msgstr ""
 #: datacook/engine/ops/rows.py:62 datacook/engine/ops/rows.py:76
 #: datacook/engine/ops/rows.py:116 datacook/engine/ops/timeseries.py:566
 #: datacook/engine/ops/timeseries.py:579 datacook/engine/ops/timeseries.py:591
+#: datacook/engine/plots/kinds.py:656
 msgid "Rows"
 msgstr ""
 
@@ -751,7 +780,7 @@ msgid "Items"
 msgstr ""
 
 #: datacook/app/docks/schema.py:349 datacook/engine/categories.py:21
-#: datacook/engine/ops/categorical.py:99 datacook/engine/plots/kinds.py:284
+#: datacook/engine/ops/categorical.py:99 datacook/engine/plots/kinds.py:492
 msgid "Categories"
 msgstr ""
 
@@ -769,6 +798,7 @@ msgstr ""
 #: datacook/engine/ops/sources.py:652 datacook/engine/ops/sources.py:1341
 #: datacook/engine/ops/timeseries.py:608 datacook/engine/ops/values.py:36
 #: datacook/engine/ops/values.py:54 datacook/engine/ops/values.py:85
+#: datacook/engine/plots/kinds.py:655
 msgid "Columns"
 msgstr ""
 
@@ -819,7 +849,7 @@ msgstr ""
 #: datacook/engine/ops/dates.py:108 datacook/engine/ops/rows.py:191
 #: datacook/engine/ops/strings.py:193 datacook/engine/ops/strings.py:353
 #: datacook/engine/ops/strings.py:385 datacook/engine/ops/timeseries.py:361
-#: datacook/engine/plots/kinds.py:225
+#: datacook/engine/plots/kinds.py:433
 msgid "Column"
 msgstr ""
 
@@ -1349,6 +1379,14 @@ msgstr ""
 
 #: datacook/engine/formats.py:429
 msgid "Whole tree"
+msgstr ""
+
+#: datacook/engine/formats.py:432
+msgid "Include plots"
+msgstr ""
+
+#: datacook/engine/formats.py:433
+msgid "The steps' saved plots as matplotlib code (needs matplotlib)."
 msgstr ""
 
 #: datacook/engine/ops/categorical.py:35
@@ -2331,7 +2369,7 @@ msgid "Keep the rows whose value in a column is one of the given values."
 msgstr ""
 
 #: datacook/engine/ops/rows.py:192 datacook/engine/ops/values.py:82
-#: datacook/engine/plots/kinds.py:87
+#: datacook/engine/plots/kinds.py:146 datacook/engine/plots/kinds.py:556
 msgid "Values"
 msgstr ""
 
@@ -3050,7 +3088,7 @@ msgid ""
 "given edges (histogram classes)."
 msgstr ""
 
-#: datacook/engine/ops/stats.py:373 datacook/engine/plots/kinds.py:226
+#: datacook/engine/ops/stats.py:373 datacook/engine/plots/kinds.py:434
 msgid "Bins"
 msgstr ""
 
@@ -3459,96 +3497,166 @@ msgstr ""
 msgid "New value (empty: missing)"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:77
+#: datacook/engine/plots/kinds.py:92
+msgid "Colour by"
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:93
+msgid "A category column: one colour per value (the most frequent ones)."
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:103
+msgid "Colour groups"
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:104
+msgid "Values of the colour column with their own colour; the rest is other."
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:136
 msgid "Line"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:78
+#: datacook/engine/plots/kinds.py:137
 msgid "One line per value column over a sorted x column or the row number."
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:91
+#: datacook/engine/plots/kinds.py:150
 msgid "X axis (empty: row number)"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:117
-msgid "min / max per pixel"
-msgstr ""
-
-#: datacook/engine/plots/kinds.py:118
-msgid "x not sorted: every k-th row"
-msgstr ""
-
-#: datacook/engine/plots/kinds.py:122
+#: datacook/engine/plots/kinds.py:188 datacook/engine/plots/kinds.py:250
 msgid "row"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:150
+#: datacook/engine/plots/kinds.py:246 datacook/engine/plots/kinds.py:611
+msgid "{rows:,} rows in other groups not drawn"
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:289
+msgid "min / max per pixel"
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:290
+msgid "x not sorted: every k-th row"
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:297
 msgid "Scatter"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:152
+#: datacook/engine/plots/kinds.py:299
 msgid ""
 "One point per row; with more points than the limit, points per pixel "
 "(density)."
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:159
+#: datacook/engine/plots/kinds.py:306
 msgid "X axis"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:160
+#: datacook/engine/plots/kinds.py:307
 msgid "Y axis"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:164
+#: datacook/engine/plots/kinds.py:311
 msgid "Points before density"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:165
+#: datacook/engine/plots/kinds.py:312
 msgid "More points in view than this: drawn as points per pixel."
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:192
+#: datacook/engine/plots/kinds.py:343
 msgid "{points:,} points: points per pixel"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:219
+#: datacook/engine/plots/kinds.py:394
+msgid "{points:,} points: points per pixel, coloured by group"
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:427
 msgid "Histogram"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:220
+#: datacook/engine/plots/kinds.py:428
 msgid "Distribution of one numeric column: rows per value range."
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:247 datacook/engine/plots/kinds.py:311
+#: datacook/engine/plots/kinds.py:455 datacook/engine/plots/kinds.py:519
+#: datacook/engine/plots/kinds.py:697 datacook/engine/plots/kinds.py:706
 msgid "rows"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:271
+#: datacook/engine/plots/kinds.py:479
 msgid "Bar"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:273
+#: datacook/engine/plots/kinds.py:481
 msgid ""
 "One bar per category: rows per value, or an aggregate of a value column; the "
 "largest bars first."
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:286
+#: datacook/engine/plots/kinds.py:494 datacook/engine/plots/kinds.py:658
 msgid "Values (empty: rows)"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:288
+#: datacook/engine/plots/kinds.py:496 datacook/engine/plots/kinds.py:660
 msgid "Aggregation"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:289
+#: datacook/engine/plots/kinds.py:497
 msgid "Bars"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:290
+#: datacook/engine/plots/kinds.py:498
 msgid "Order"
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:547
+msgid "Box plot"
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:549
+msgid ""
+"Quartiles, whiskers (1.5 IQR) and outliers of a numeric column, per value of "
+"a category column (the most frequent ones)."
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:558
+msgid "Group by (empty: one box)"
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:560
+msgid "Boxes"
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:605
+msgid ""
+"quartiles of boxes over {limit:,} values from a random sample of as many"
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:608
+msgid "{drawn:,} of {total:,} outliers drawn (the most extreme)"
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:645
+msgid "Heatmap"
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:647
+msgid ""
+"A table of two category columns (the most frequent values of each): rows per "
+"cell, or an aggregate of a value column, as colours."
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:661
+msgid "Values per axis"
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:705
+msgid "{agg}: {low:,.4g} to {high:,.4g}"
 msgstr ""
 
 #: datacook/engine/recipes.py:115

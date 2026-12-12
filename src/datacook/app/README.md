@@ -48,7 +48,7 @@ texts connects to that signal itself (`retranslate()`).
 | `docks/schema.py` | Columns dock: `SchemaModel` of the displayed slot, column statistics on the view pool, categories; a hint while no column is selected | `widget.profile`, `widget.hint` |
 | `docks/messages.py` | Messages dock: `app.notify()`, failing steps, `datacook` log records; View > Language (`application.LanguageMenu`) | — |
 | `docks/recipes.py` | Recipes dock (right, tab with Parameters) + Steps > Recipes: `RecipeController` (`window.recipes`): save a step path / subtree as recipe, apply to the current or chosen steps (required columns checked first; unknown schemas computed on the view pool, slot "recipe-check"), run an import recipe / on files, library (rename, description, delete, merge, import, export); one undo macro per apply | `controller.create()`, `apply(recipe, targets)`, `apply_to_chosen()`, `import_files()`, `library` (`engine.recipes.RecipeLibrary`); hooks `ask_text`, `ask_paths`, `ask_save_path`, `ask_targets`, `confirm` |
-| `docks/plots.py` | Plot dock (bottom, tab with Code): one `PlotRecord` (engine `plots`) of the displayed frame, kind combo + `ParamsForm`, follow selected column, zoom re-prepares for the visible range (view pool, slot "plot"), Fit, Copy code (`plots.plot_script`); renderer `widgets/plotview.py` (pyqtgraph, extra `plots`; created on the first plot) | `dock.set_kind(id)`, `dock.set_params(**fields)`, `dock.record`, `dock.view` (`PlotView`: `data`, `items()`, `view_box`), `dock.code()`, `dock.set_shown()` |
+| `docks/plots.py` | Plot dock (bottom, tab with Code): one `PlotRecord` (engine `plots`) of the displayed frame, kind combo + `ParamsForm`, follow selected column, zoom re-prepares for the visible range (view pool, slot "plot"), Fit, Copy code (`plots.plot_script`); saved plots of the current node (`Node.plots`: Save / Delete, the saved combo; a shown saved plot takes the form's edits, undoable); renderer `widgets/plotview.py` (pyqtgraph, extra `plots`; created on the first plot) | `dock.set_kind(id)`, `dock.set_params(**fields)`, `dock.record`, `dock.view` (`PlotView`: `data`, `items()`, `view_box`), `dock.code()`, `dock.set_shown()`, `dock.save()`, `dock.select_saved(i)`, `dock.remove_saved()`, `dock.saved_index` |
 | `application.py` | `create_window()`, `main()` (`datacook [project \| data file]`), `set_language()` / `choose_language()` | `open_paths(window, paths)` |
 
 The first dock of a tab group is the visible tab (Code before Messages, Parameters before
@@ -116,6 +116,8 @@ depending on `app.state.display`.
 `remove_step(id)` (delete one step, its children move to its parent; raises
 `engine.restructure.StepError` with a translated reason for sources / merges / missing columns),
 `edit_params(id, record)`, `rename(id, name)`, `set_comment(id, text)` (consecutive edits merge),
+`add_plot(id, plot_record) -> index`, `edit_plot(id, index, plot_record)` (consecutive edits of
+one plot merge), `remove_plot(id, index)` (saved plots: `Node.plots`),
 `with macro(text):` (one undo step), `undo()`, `redo()`, `clear()`, `is_clean()` / `set_clean()`
 (saved state), `undo_stack` (`createUndoAction` / `createRedoAction`; the main window already
 has Undo / Redo in the Edit menu). A failing command raises and is not put on the stack.
