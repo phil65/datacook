@@ -1,7 +1,8 @@
 """Custom code op: arbitrary Python working on the variable `df`."""
 
+import io
 from typing import TYPE_CHECKING, Any
-lazy import textwrap
+lazy import tokenize
 
 from pydantic import Field
 lazy import numpy as np
@@ -20,6 +21,63 @@ if TYPE_CHECKING:
 
 VAR = "df"
 FUNCTION = "custom_step"
+INDENT = "    "
+
+
+def _string_lines(code: str) -> set[int]:
+    """1-based numbers of the lines inside a multi-line token (triple-quoted string).
+
+    Indenting or dedenting them would change the string's value.
+    """
+    try:
+        tokens = list(tokenize.generate_tokens(io.StringIO(code).readline))
+    except tokenize.TokenError, SyntaxError:
+        return set()
+    return {i for tok in tokens for i in range(tok.start[0] + 1, tok.end[0] + 1)}
+
+
+def _is_comment(line: str) -> bool:
+    return line.lstrip().startswith("#")
+
+
+def indent_body(code: str) -> str:
+    """`code` indented as a function body, lines inside strings left alone."""
+    inside = _string_lines(code)
+    return "\n".join(
+        line if i in inside or not line.strip() else INDENT + line
+        for i, line in enumerate(code.split("\n"), 1)
+    )
+
+
+def dedent_body(text: str) -> str:
+    """Inverse of `indent_body`: remove the body's margin, lines inside strings left alone."""
+    lines = text.split("\n")
+    inside = _string_lines(text)
+    outer = [line for i, line in enumerate(lines, 1) if i not in inside and line.strip()]
+    statements = [line for line in outer if not _is_comment(line)]
+    indents = [line[: len(line) - len(line.lstrip())] for line in statements or outer]
+    margin = min(indents, default="")
+    while not all(indent.startswith(margin) for indent in indents):
+        margin = margin[:-1]
+    return "\n".join(
+        line
+        if i in inside
+        else line.removeprefix(margin)
+        if line.startswith(margin)
+        else line.lstrip()  # a comment (or blank line) indented less than the code
+        for i, line in enumerate(lines, 1)
+    )
+
+
+def needs_function(code: str) -> bool:
+    """Whether `code` cannot be written as plain statements on `df`.
+
+    The parser splits a script into steps at blank lines, and a step without a statement
+    (comments only) would vanish.
+    """
+    inside = _string_lines(code)
+    lines = [line for i, line in enumerate(code.split("\n"), 1) if i not in inside]
+    return any(not line.strip() for line in lines) or all(_is_comment(line) for line in lines)
 
 
 class CustomCode(base.Op):
@@ -58,13 +116,14 @@ class CustomCode(base.Op):
     @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
         code = params.code.strip("\n")
-        if inputs[0] == VAR == output:
+        if inputs[0] == VAR == output and not needs_function(code):
             return code
-        # other variables (branches): a function, so `df` of other steps stays untouched
-        body = textwrap.indent(code, "    ")
-        return (
-            f"def {FUNCTION}({VAR}):\n{body}\n    return {VAR}\n{output} = {FUNCTION}({inputs[0]})"
-        )
+        # other variables (branches), or code the parser would not read back as one step: a
+        # function on a shallow copy (as in `apply`), so in-place edits like `df["c"] = 1`
+        # cannot reach the input variable, which other steps may still read
+        body = indent_body(code)
+        call = f"{FUNCTION}({inputs[0]}.copy(deep=False))"
+        return f"def {FUNCTION}({VAR}):\n{body}\n{INDENT}return {VAR}\n{output} = {call}"
 
     @classmethod
     def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
