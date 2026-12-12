@@ -162,6 +162,12 @@ tz_convert = "datacook.engine.ops.dates:TzConvert"
 tz_localize = "datacook.engine.ops.dates:TzLocalize"
 upsample = "datacook.engine.ops.timeseries:Upsample"
 
+[project.entry-points."datacook.plots"]
+line = "datacook.engine.plots.kinds:LinePlot"
+scatter = "datacook.engine.plots.kinds:ScatterPlot"
+histogram = "datacook.engine.plots.kinds:HistogramPlot"
+bar = "datacook.engine.plots.kinds:BarPlot"
+
 [project.entry-points."datacook.writers"]
 csv = "datacook.engine.formats:WriteCsv"
 json = "datacook.engine.formats:WriteJson"
@@ -174,6 +180,9 @@ project = "datacook.engine.formats:WriteProject"
 [project.optional-dependencies]
 excel = [
   "openpyxl>=3.1.5",
+]
+plots = [
+  "pyqtgraph>=0.14.0",
 ]
 samples = [
   "vega-datasets>=0.9.0",

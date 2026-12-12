@@ -9,7 +9,7 @@ and the view slots, write `AppState` and call controllers. They never call
 
 `uimodules.UI_MODULES` already lists every planned module (`docks.dataview`,
 `docks.nodetree`, `docks.code`, `widgets.memoryindicator`, `docks.params`, `actions`,
-`controllers.project`, `docks.schema`, `docks.messages`, `docks.recipes`). Missing modules are skipped, so a
+`controllers.project`, `docks.schema`, `docks.messages`, `docks.recipes`, `docks.plots`). Missing modules are skipped, so a
 work package only creates its module. A module may define:
 
 ```python
@@ -48,6 +48,7 @@ texts connects to that signal itself (`retranslate()`).
 | `docks/schema.py` | Columns dock: `SchemaModel` of the displayed slot, column statistics on the view pool, categories; a hint while no column is selected | `widget.profile`, `widget.hint` |
 | `docks/messages.py` | Messages dock: `app.notify()`, failing steps, `datacook` log records; View > Language (`application.LanguageMenu`) | — |
 | `docks/recipes.py` | Recipes dock (right, tab with Parameters) + Steps > Recipes: `RecipeController` (`window.recipes`): save a step path / subtree as recipe, apply to the current or chosen steps (required columns checked first; unknown schemas computed on the view pool, slot "recipe-check"), run an import recipe / on files, library (rename, description, delete, merge, import, export); one undo macro per apply | `controller.create()`, `apply(recipe, targets)`, `apply_to_chosen()`, `import_files()`, `library` (`engine.recipes.RecipeLibrary`); hooks `ask_text`, `ask_paths`, `ask_save_path`, `ask_targets`, `confirm` |
+| `docks/plots.py` | Plot dock (bottom, tab with Code): one `PlotRecord` (engine `plots`) of the displayed frame, kind combo + `ParamsForm`, follow selected column, zoom re-prepares for the visible range (view pool, slot "plot"), Fit, Copy code (`plots.plot_script`); renderer `widgets/plotview.py` (pyqtgraph, extra `plots`; created on the first plot) | `dock.set_kind(id)`, `dock.set_params(**fields)`, `dock.record`, `dock.view` (`PlotView`: `data`, `items()`, `view_box`), `dock.code()`, `dock.set_shown()` |
 | `application.py` | `create_window()`, `main()` (`datacook [project \| data file]`), `set_language()` / `choose_language()` | `open_paths(window, paths)` |
 
 The first dock of a tab group is the visible tab (Code before Messages, Parameters before
