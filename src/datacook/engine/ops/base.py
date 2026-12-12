@@ -82,6 +82,12 @@ class Op:
         on a row after the head must raise here too, or return None). None (the default):
         the full op runs and its head is shown. The result is a head only: it is never a
         node's frame.
+
+        Readers (no inputs) read only the start of their source (Parquet / Feather record
+        batches, the first rows of a CSV / JSON lines / Excel file, the first chunk of an
+        SQLite query): the values are those of the full read; types a reader infers from the
+        data (CSV, JSON, SQLite) come from the rows read, and errors further on in the file
+        show when the node is computed.
         """
         return None
 

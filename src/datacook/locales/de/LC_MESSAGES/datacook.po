@@ -1001,6 +1001,10 @@ msgstr "Einige Zeichen konnten nicht als {encoding} dekodiert werden."
 msgid "Reading preview…"
 msgstr "Vorschau wird gelesen…"
 
+#: datacook/app/widgets/readerdialog.py:361
+msgid "Detecting file format…"
+msgstr "Dateiformat wird erkannt…"
+
 #: datacook/app/widgets/readerdialog.py:482
 #: datacook/app/widgets/sampledialog.py:256
 #, python-brace-format

@@ -9,11 +9,17 @@ from dataclasses import dataclass
 import functools
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 lazy import ast
+lazy import io
+lazy import json
 lazy import math
+lazy import pathlib
 lazy import sqlite3
 
 from pydantic import Field, JsonValue, field_validator, model_validator
 lazy import pandas as pd
+lazy import pyarrow as pa
+lazy from pyarrow import feather
+lazy import pyarrow.parquet as pq
 lazy import vega_datasets
 
 from datacook.engine import categories
@@ -237,6 +243,76 @@ def _zero_to_none(value: Any) -> Any:
     return None if value == 0 else value
 
 
+# --- preview heads (`apply_head`): read only the start of a file ---------------------------
+CSV_PREFIX_BYTES = 1 << 20
+"""First prefix of a CSV file parsed for a PyArrow-engine preview (grows 4x per retry)."""
+CSV_PREFIX_MAX_BYTES = 64 << 20
+"""Prefix limit: beyond it the preview reads the whole file."""
+_SUFFIX_COMPRESSION = {".gz": "gzip", ".bz2": "bz2", ".zip": "zip", ".xz": "xz", ".zst": "zstd"}
+
+
+def _head_table(batches: list[Any], metadata: Mapping[bytes, bytes] | None, n: int) -> Any:
+    """The first `n` rows of Arrow record batches as a table with the file's schema metadata.
+
+    pandas restores a RangeIndex from the metadata; its `stop` is set to the head's length
+    so the head has the full read's first labels (and index name).
+    """
+    table = pa.Table.from_batches(batches).slice(0, n)
+    if metadata and b"pandas" in metadata:
+        meta = json.loads(metadata[b"pandas"])
+        for index in meta.get("index_columns", []):
+            if isinstance(index, dict) and index.get("kind") == "range":
+                index["stop"] = index["start"] + index["step"] * table.num_rows
+        metadata = {**metadata, b"pandas": json.dumps(meta).encode()}
+    return table.replace_schema_metadata(metadata)
+
+
+def _csv_prefix_head(  # noqa: PLR0911
+    op: type[ReadCsv], params: ReadCsv.Params, n: int
+) -> Frame | None:
+    """The first `n` rows of a PyArrow-engine CSV read from a prefix of whole lines.
+
+    The prefix (decompressed like pandas does) is cut after its last newline and parsed
+    with the same call; it grows until it has more than `n` rows or is the whole file.
+    None (read the whole file): a line terminator other than newline, an encoding in which
+    a newline is not the byte 0x0A, zip or a compression pandas would not apply, a prefix
+    that does not parse (e.g. cut in a quoted value) or no `n` rows in the first 64 MiB.
+    """
+    if params.lineterminator is not None:
+        return None
+    try:
+        if "\n".encode(params.encoding or "utf-8") != b"\n":
+            return None
+    except LookupError:
+        return None
+    path = pathlib.Path(params.path)
+    expected = params.compression
+    if expected == "infer":  # as pandas infers it (`.tar*` = tar archive)
+        name = path.name.lower()
+        if name.endswith((".tar", ".tar.gz", ".tar.bz2", ".tar.xz")):
+            return None
+        expected = next((c for ext, c in _SUFFIX_COMPRESSION.items() if name.endswith(ext)), None)
+    if expected == "zip":
+        return None
+    size = CSV_PREFIX_BYTES
+    while size <= CSV_PREFIX_MAX_BYTES:
+        raw, compression = probe.read_binary_sample(path, size)
+        if compression != expected:
+            return None  # pandas reads it differently (or fails): leave it to the full read
+        whole = len(raw) < size
+        if not whole and (cut := raw.rfind(b"\n")) >= 0:
+            raw = raw[: cut + 1]
+        if whole or b"\n" in raw:
+            try:
+                result = op._call_on(params, io.BytesIO(raw), compression=None)
+            except Exception:  # noqa: BLE001 - e.g. cut inside a quoted value
+                return None
+            if whole or len(result) > n:
+                return result.head(n)
+        size *= 4
+    return None
+
+
 class ReadOp(base.CallOp):
     """A reader: a source op with file extensions (the format registry looks them up)."""
 
@@ -257,6 +333,22 @@ class ReadOp(base.CallOp):
     @classmethod
     def finish(cls, params: Any, result: Any) -> Any:
         return result.rename(columns=str) if cls._needs_str_columns(params) else result
+
+    @classmethod
+    def _nrows_head(cls, params: Any, n: int) -> Frame:
+        """The first `n` rows read with `nrows` (the reader stops after them)."""
+        cap = max(n, 1)  # at least one row: types are inferred from the rows read
+        limit = cap if params.nrows is None else min(params.nrows, cap)
+        return cls.apply(params.model_copy(update={"nrows": limit})).head(n)
+
+    @classmethod
+    def _call_on(cls, params: Any, source: Any, **update: Any) -> Frame:
+        """The reader's call with `source` (a buffer) in place of the path."""
+        args, kwargs = cls.call_args(params)
+        assert cls.function is not None
+        module, _sep, name = cls.function.rpartition(".")
+        assert module == "pd"
+        return cls.finish(params, getattr(pd, name)(source, *args[1:], **{**kwargs, **update}))
 
     @classmethod
     def to_code(cls, params: Any, inputs: Sequence[str], output: str) -> str:
@@ -606,6 +698,14 @@ class ReadCsv(ReadOp):
     def _needs_str_columns(cls, params: Params) -> bool:
         return params.header is None and not params.names
 
+    @classmethod
+    def apply_head(cls, params: Params, n: int, *inputs: Frame) -> Frame | None:
+        if params.skipfooter:
+            return None  # the footer is known only at the end of the file
+        if params.engine == "pyarrow":  # no `nrows`: parse a prefix of whole lines
+            return _csv_prefix_head(cls, params, n)
+        return cls._nrows_head(params, n)
+
 
 class ReadParquet(ReadOp):
     id = "read_parquet"
@@ -636,6 +736,28 @@ class ReadParquet(ReadOp):
         def _clean_empty_columns(cls, value: Any) -> Any:
             return _empty_list_to_none(value)
 
+    @classmethod
+    def apply_head(cls, params: Params, n: int, *inputs: Frame) -> Frame | None:
+        if params.engine == "fastparquet":
+            return None
+        with pq.ParquetFile(params.path) as file:
+            batches = []
+            rows = 0
+            for batch in file.iter_batches(
+                batch_size=max(n, 1), columns=params.columns, use_pandas_metadata=True
+            ):
+                batches.append(batch)
+                rows += batch.num_rows
+                if rows >= n:
+                    break
+            if not batches:
+                return None  # no rows: the full read is as cheap
+            table = _head_table(batches, file.schema_arrow.metadata, n)
+        buffer = io.BytesIO()
+        pq.write_table(table, buffer)
+        buffer.seek(0)
+        return cls._call_on(params, buffer)
+
 
 class ReadFeather(ReadOp):
     id = "read_feather"
@@ -665,6 +787,28 @@ class ReadFeather(ReadOp):
         @classmethod
         def _clean_empty_columns(cls, value: Any) -> Any:
             return _empty_list_to_none(value)
+
+    @classmethod
+    def apply_head(cls, params: Params, n: int, *inputs: Frame) -> Frame | None:
+        with pa.memory_map(params.path) as source:
+            try:
+                reader = pa.ipc.open_file(source)
+            except pa.ArrowInvalid:
+                return None  # Feather v1 (not an IPC file)
+            batches = []
+            rows = 0
+            for i in range(reader.num_record_batches):
+                batches.append(batch := reader.get_batch(i))
+                rows += batch.num_rows
+                if rows >= max(n, 1):
+                    break
+            if not rows:
+                return None  # no rows: the full read is as cheap
+            table = _head_table(batches, reader.schema.metadata, n)
+            buffer = io.BytesIO()
+            feather.write_feather(table, buffer, compression="uncompressed")
+        buffer.seek(0)
+        return cls._call_on(params, buffer)
 
 
 class ReadJson(ReadOp):
@@ -776,6 +920,12 @@ class ReadJson(ReadOp):
     @classmethod
     def _needs_str_columns(cls, params: Params) -> bool:
         return params.orient == "values"
+
+    @classmethod
+    def apply_head(cls, params: Params, n: int, *inputs: Frame) -> Frame | None:
+        if not params.lines or params.engine == "pyarrow":
+            return None  # `nrows` needs JSON lines and the ujson engine
+        return cls._nrows_head(params, n)
 
 
 class ReadExcel(ReadOp):
@@ -1008,6 +1158,10 @@ class ReadExcel(ReadOp):
         return bool(probe.available_excel_engines())
 
     @classmethod
+    def apply_head(cls, params: Params, n: int, *inputs: Frame) -> Frame | None:
+        return None if params.skipfooter else cls._nrows_head(params, n)
+
+    @classmethod
     def _needs_str_columns(cls, params: Params) -> bool:
         return params.header is None and not params.names
 
@@ -1212,6 +1366,20 @@ class ReadSqlite(base.Op):
         except ValueError:
             return None
         return base.Match(cls.Params(path=path, query=query, **kwargs), (), output)
+
+    @classmethod
+    def apply_head(cls, params: Params, n: int, *inputs: Frame) -> Frame | None:
+        """Only the first chunk of the query's rows is fetched (read-only, no ATTACH)."""
+        uri = pathlib.Path(params.path).resolve().as_uri() + "?mode=ro"
+        with contextlib.closing(sqlite3.connect(uri, uri=True)) as con:
+            con.setlimit(sqlite3.SQLITE_LIMIT_ATTACHED, 0)
+            chunks = pd.read_sql_query(
+                params.query, con, chunksize=max(n, 1), **cls._kwargs(params)
+            )
+            first = next(iter(chunks), None)
+        if first is None or first.empty:
+            return None  # no rows: the full read builds the empty frame's types
+        return first.head(n)
 
 
 _NON_TABULAR_VEGA = frozenset({
