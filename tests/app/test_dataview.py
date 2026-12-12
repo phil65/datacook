@@ -38,7 +38,7 @@ def _chain(app: AppController) -> tuple[str, str]:
 
 def _overlay(view: DataView) -> str | None:
     overlay = view.page.overlay
-    return overlay.title.text() if overlay.isVisibleTo(view) else None
+    return overlay.title_label.text() if overlay.isVisibleTo(view) else None
 
 
 def test_slot_states_drive_the_overlay(
@@ -66,15 +66,15 @@ def test_slot_states_drive_the_overlay(
     fake.drop(a)
     drain(app)
     assert _overlay(view) == "Not in memory"
-    recompute = view.page.overlay.button("Recompute")
+    recompute = view.page.overlay.get_button("Recompute")
     assert recompute is not None
     recompute.click()
     assert app.nodes.slot.state == SlotState.LOADING
     fake.fail(fake.pending(a)[0], OpError("boom"), failing=root)
     drain(app)
     assert _overlay(view) == "Step data failed"
-    assert "boom" in view.page.overlay.detail.text()
-    go = view.page.overlay.button("Go to step")
+    assert "boom" in view.page.overlay.detail_label.text()
+    go = view.page.overlay.get_button("Go to step")
     assert go is not None
     go.click()
     assert app.state.current == root
@@ -113,7 +113,7 @@ def test_header_sort_is_a_permutation_not_a_copy(
     assert list(view.page.model.row_order) == [0, 2, 1]
     model = view.page.model
     assert [model.data(model.index(r, 0)) for r in range(3)] == ["3", "2", "1"]
-    assert "Sorted by x" in view.banner.text()
+    assert "Sorted by x" in view.sort_bar.get_text()
     check_invariant(app)
     # selecting another node resets the display sort
     app.state.current = root
@@ -228,4 +228,4 @@ def test_sort_superseded_by_new_frame_is_redone(
     qtbot.waitUntil(lambda: view.page.model.row_order is not None, timeout=2000)
     assert list(view.page.model.row_order) == [1, 0]
     assert app.state.sort == SortSpec("x")
-    assert "Sorted by x" in view.banner.text()
+    assert "Sorted by x" in view.sort_bar.get_text()

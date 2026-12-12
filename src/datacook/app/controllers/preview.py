@@ -28,7 +28,7 @@ from datacook.i18n import _
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from datacook.app.bridge import SessionBridge
     from datacook.app.controllers.command import CommandController
@@ -46,6 +46,9 @@ SLOT = "preview"
 class PreviewController(QtCore.QObject):
     committed = QtCore.Signal(str)
     """(node id) a commit finished (the current slot shows its result or error)."""
+    started = QtCore.Signal(object)
+    """(PreviewSpec) `start_add` / `start_edit` opened a preview (the user started an op or
+    an edit; not emitted for updates of an open preview)."""
 
     def __init__(
         self,
@@ -72,6 +75,10 @@ class PreviewController(QtCore.QObject):
         """Node id whose full result ends a commit."""
         self._base: Params | None = None
         """Edit mode: the target's committed params (to notice outside changes)."""
+        self.params_reader: Callable[[], Params | None] | None = None
+        """The open form's current input (set by the params dock): `commit()` without
+        params commits that, so an Apply right after typing (inside the form's debounce)
+        commits what was typed; None from it = invalid input, nothing to commit."""
         bridge.nodes_removed.connect(self._on_removed)
         bridge.nodes_invalidated.connect(self._on_invalidated)
         bridge.nodes_changed.connect(self._on_changed)
@@ -94,7 +101,9 @@ class PreviewController(QtCore.QObject):
         """Open a preview for a new step of `op_id` on `inputs` (none for readers)."""
         inputs = tuple(inputs)
         spec = PreviewSpec("add", op_id, inputs[0] if inputs else None, inputs)
-        return self._start(spec, params)
+        spec = self._start(spec, params)
+        self.started.emit(spec)
+        return spec
 
     def start_edit(self, node_id: str) -> PreviewSpec:
         """Open a preview for new params of an existing step (starts from its params)."""
@@ -104,6 +113,7 @@ class PreviewController(QtCore.QObject):
         spec = PreviewSpec("edit", node.op_id, node_id, node.parents)
         spec = self._start(spec, node.record.params)
         self._base = node.record.params
+        self.started.emit(spec)
         return spec
 
     def set_params(self, params: Params | None) -> None:
@@ -125,6 +135,10 @@ class PreviewController(QtCore.QObject):
         spec = self.spec
         if spec is None or self.committing:
             return None
+        if params is None and self.params_reader is not None:
+            params = self.params_reader()
+            if params is None:
+                return None
         params = params if params is not None else (spec.params or self._requested)
         if params is None:
             return None

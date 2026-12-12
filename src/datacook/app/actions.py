@@ -96,10 +96,11 @@ class OpActions(QtCore.QObject):
         self.edit_action.setObjectName("action-edit-step")
         self.edit_action.setShortcut("Ctrl+E")  # F2 = rename in the tree
         self.edit_action.triggered.connect(self.edit_current)
+        # no window-wide Esc: the params dock and the preview table take Enter / Esc
+        # themselves while they have the focus (other widgets keep their keys)
         self.cancel_action = QtGui.QAction(window)
         self.cancel_action.setObjectName("action-cancel-preview")
-        self.cancel_action.setShortcut("Esc")  # enabled only while a preview is open
-        self.cancel_action.triggered.connect(self._on_cancel)
+        self.cancel_action.triggered.connect(app.preview.cancel)
         app.state.language_changed.connect(self.retranslate)
         app.state.current_changed.connect(self._update_enabled)
         app.state.preview_changed.connect(self._update_enabled)
@@ -109,12 +110,6 @@ class OpActions(QtCore.QObject):
         """The main window (not stored: no Python reference cycle with it)."""
         parent = self.parent()
         return parent if isinstance(parent, QtWidgets.QWidget) else None
-
-    def _on_cancel(self) -> None:
-        if self.palette.isVisible():
-            self.palette.hide()
-            return
-        self.app.preview.cancel()
 
     # --- building ----------------------------------------------------------------------
     def _make_action(self, op: type[Op]) -> QtGui.QAction:
@@ -170,7 +165,7 @@ class OpActions(QtCore.QObject):
                 sub.setTitle(str(op.category.title))
         self.palette_action.setText(str(_("Command palette…")))
         self.edit_action.setText(str(_("Edit step…")))
-        self.cancel_action.setText(str(_("Cancel preview")))
+        self.cancel_action.setText(str(_("Discard preview")))
         self.palette._line.setPlaceholderText(str(_("Search operations…")))
         self.palette.set_actions(self.actions.values())
         self._update_enabled()

@@ -1,1 +1,1 @@
-"""Smaller app widgets (overlay, memory indicator, column chooser, reader dialog)."""
+"""Smaller app widgets (memory indicator, column chooser, reader dialog)."""

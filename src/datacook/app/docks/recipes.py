@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 lazy import html
 
 from prettyqt.qt import QtCore, QtGui, QtWidgets
+from prettyqt.widgets import activate_dock
 
 from datacook.app.uimodules import DockSpec
 from datacook.engine import recipes
@@ -647,7 +648,7 @@ class RecipeMenu(QtCore.QObject):
         self.import_action = action(_("Import recipe file…"), controller.import_file)
         dock = window.docks.get("recipes")
         if dock is not None:
-            self.show_action = action(_("Recipe library"), lambda: (dock.show(), dock.raise_()))
+            self.show_action = action(_("Recipe library"), lambda: activate_dock(dock))
         window.menu("steps").addSeparator()
         window.menu("steps").addMenu(self.menu)
         tree = window.widgets.get("nodetree")

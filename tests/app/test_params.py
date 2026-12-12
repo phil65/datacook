@@ -47,7 +47,7 @@ def test_form_for_every_op(app: AppController, fake: FakeSession, panel: ParamsP
         assert panel.form is not None, op.id
         assert panel.form.get_model() is op.Params
         assert panel.op is op
-        assert panel.title_label.text().endswith(str(op.title))
+        assert str(op.title) in panel.header_text()
         app.preview.cancel()
         assert panel.form is None
     check_invariant(app)

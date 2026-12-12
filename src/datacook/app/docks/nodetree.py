@@ -6,6 +6,10 @@ parents (merge, concat) is shown under its first parent. Selecting a row writes
 `app.state.current`; rename / comment / delete go through `app.commands` (undoable);
 "Branch from here" selects the node, so the next added step becomes a child (a branch if
 the node already has children).
+
+While a preview is open the tree shows it as pending (not applied yet): the edited step, or
+for a new step a placeholder row under its input (`PENDING`, not a node: not selectable,
+`node_id()` is None for it).
 """
 
 import enum
@@ -28,6 +32,11 @@ if TYPE_CHECKING:
 
 NODE_ID_ROLE = QtCore.Qt.ItemDataRole.UserRole + 1
 STATUS_ROLE = QtCore.Qt.ItemDataRole.UserRole + 2
+PENDING_ROLE = QtCore.Qt.ItemDataRole.UserRole + 3
+"""True for the row of the open preview (the edited step or the new-step placeholder)."""
+PENDING = "\0pending"
+"""Key of the new-step placeholder row (never a node id)."""
+PENDING_COLOR = "#e07b00"
 
 
 class NodeStatus(enum.StrEnum):
@@ -84,7 +93,22 @@ def node_label(session: SessionLike, nid: str) -> str:
         return node.op_id
 
 
-_ICONS: dict[NodeStatus, QtGui.QIcon] = {}
+_ICONS: dict[NodeStatus | str, QtGui.QIcon] = {}
+
+
+def pending_icon() -> QtGui.QIcon:
+    """A pencil-orange dot with a white centre: the step of the open preview."""
+    if PENDING not in _ICONS:
+        pixmap = QtGui.QPixmap(12, 12)
+        pixmap.fill(QtCore.Qt.GlobalColor.transparent)
+        painter = QtGui.QPainter(pixmap)
+        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        painter.setPen(QtGui.QPen(QtGui.QColor(PENDING_COLOR), 2.0))
+        painter.setBrush(QtGui.QColor(PENDING_COLOR).lighter(170))
+        painter.drawEllipse(2, 2, 8, 8)
+        painter.end()
+        _ICONS[PENDING] = QtGui.QIcon(pixmap)
+    return _ICONS[PENDING]
 
 
 def status_icon(status: NodeStatus) -> QtGui.QIcon:
@@ -119,6 +143,10 @@ class NodeTreeModel(QtCore.QAbstractItemModel):
         self._next_key = 1
         self._badged: frozenset[str] = frozenset()
         """Nodes shown as pinned / computing at the last refresh (to repaint changes)."""
+        self._editing: str | None = None
+        """The step of an open edit preview (shown as pending)."""
+        self._ids[0] = PENDING
+        self._keys[PENDING] = 0
         bridge = app.bridge
         bridge.nodes_added.connect(self._on_added)
         bridge.nodes_removed.connect(self._on_removed)
@@ -132,6 +160,7 @@ class NodeTreeModel(QtCore.QAbstractItemModel):
         app.jobs_changed.connect(self.refresh_badges)
         app.state.current_changed.connect(self.refresh_badges)
         app.state.preview_changed.connect(self.refresh_badges)
+        app.state.preview_changed.connect(self._sync_pending)
         app.state.language_changed.connect(self._on_language)
         self.rebuild()
 
@@ -140,12 +169,70 @@ class NodeTreeModel(QtCore.QAbstractItemModel):
         self.beginResetModel()
         self._children = {None: []}
         self._parent = {}
-        self._keys.clear()
-        self._ids.clear()
+        self._keys = {PENDING: 0}
+        self._ids = {0: PENDING}
         for node in self.session.nodes():  # parents first
             self._attach(node.id, node.parents[0] if node.parents else None)
+        shown, parent = self._pending_parent()
+        if shown:
+            self._children.setdefault(parent, []).append(PENDING)
+            self._parent[PENDING] = parent
         self._badged = self._badge_ids()
         self.endResetModel()
+
+    # --- the open preview (pending) ----------------------------------------------------
+    def _pending_parent(self) -> tuple[bool, str | None]:
+        """Whether there is a new-step placeholder, and its parent (its input; None: root)."""
+        spec = self.app.state.preview
+        if spec is None or spec.mode != "add":
+            return False, None
+        parent = spec.inputs[0] if spec.inputs else None
+        return parent is None or parent in self._parent, parent
+
+    def _sync_pending(self, _spec: object = None) -> None:
+        spec = self.app.state.preview
+        editing = spec.target if spec is not None and spec.mode == "edit" else None
+        if editing != self._editing:
+            old, self._editing = self._editing, editing
+            self.refresh_ids([n for n in (old, editing) if n is not None])
+        wanted, parent = self._pending_parent()
+        shown = PENDING in self._parent
+        if shown and (not wanted or self._parent[PENDING] != parent):
+            self._remove_pending()
+            shown = False
+        if not shown and wanted:
+            siblings = self._children.setdefault(parent, [])
+            row = len(siblings)
+            self.beginInsertRows(self.index_of(parent), row, row)
+            siblings.append(PENDING)
+            self._parent[PENDING] = parent
+            self.endInsertRows()
+        elif shown:
+            self.refresh_ids([PENDING])  # the op's title
+
+    def _remove_pending(self) -> None:
+        parent = self._parent[PENDING]
+        row = self._children[parent].index(PENDING)
+        self.beginRemoveRows(self.index_of(parent), row, row)
+        self._children[parent].pop(row)
+        del self._parent[PENDING]
+        self.endRemoveRows()
+
+    def pending_row(self) -> QtCore.QModelIndex:
+        """The row shown as pending (the edited step or the placeholder; invalid: none)."""
+        if self._editing is not None:
+            return self.index_of(self._editing)
+        return self.index_of(PENDING)
+
+    def _pending_label(self) -> str:
+        spec = self.app.state.preview
+        if spec is None:
+            return ""
+        try:
+            title = str(self.session.registry.get(spec.op_id).title)
+        except KeyError:
+            title = spec.op_id
+        return str(_("New: {title}")).format(title=title)
 
     def _attach(self, nid: str, parent: str | None) -> None:
         if parent is not None and parent not in self._parent:
@@ -211,6 +298,8 @@ class NodeTreeModel(QtCore.QAbstractItemModel):
         for child in self._children.pop(nid, []):
             self._forget(child)
         self._parent.pop(nid, None)
+        if nid == PENDING:
+            return  # its key stays
         key = self._keys.pop(nid, None)
         if key is not None:
             self._ids.pop(key, None)
@@ -260,6 +349,11 @@ class NodeTreeModel(QtCore.QAbstractItemModel):
 
     # --- lookups -----------------------------------------------------------------------
     def node_id(self, index: Index) -> str | None:
+        """The node of a row (None: no row, or the new-step placeholder)."""
+        key = self._key(index)
+        return None if key == PENDING else key
+
+    def _key(self, index: Index) -> str | None:
         if not index.isValid():
             return None
         return self._ids.get(index.internalId())
@@ -277,8 +371,9 @@ class NodeTreeModel(QtCore.QAbstractItemModel):
 
         def visit(parent: str | None) -> None:
             for child in self._children.get(parent, []):
-                out.append(child)
-                visit(child)
+                if child != PENDING:
+                    out.append(child)
+                    visit(child)
 
         visit(None)
         return out
@@ -324,13 +419,13 @@ class NodeTreeModel(QtCore.QAbstractItemModel):
 
     # --- Qt model API ------------------------------------------------------------------
     def index(self, row: int, column: int, parent: Index = _ROOT) -> QtCore.QModelIndex:
-        children = self._children.get(self.node_id(parent), [])
+        children = self._children.get(self._key(parent), [])
         if not 0 <= row < len(children) or not 0 <= column < len(HEADERS):
             return QtCore.QModelIndex()
         return self.createIndex(row, column, self._keys[children[row]])
 
     def parent(self, index: Index = _ROOT) -> QtCore.QModelIndex:  # ty: ignore[incompatible-method-override]
-        nid = self.node_id(index)
+        nid = self._key(index)
         if nid is None:
             return QtCore.QModelIndex()
         return self.index_of(self._parent.get(nid))
@@ -338,7 +433,7 @@ class NodeTreeModel(QtCore.QAbstractItemModel):
     def rowCount(self, parent: Index = _ROOT) -> int:  # noqa: N802
         if parent.isValid() and parent.column() != 0:
             return 0
-        return len(self._children.get(self.node_id(parent), []))
+        return len(self._children.get(self._key(parent), []))
 
     def columnCount(self, parent: Index = _ROOT) -> int:  # noqa: N802
         return len(HEADERS)
@@ -355,16 +450,23 @@ class NodeTreeModel(QtCore.QAbstractItemModel):
         return None
 
     def flags(self, index: Index) -> QtCore.Qt.ItemFlag:
+        if self._key(index) == PENDING:
+            return QtCore.Qt.ItemFlag.ItemIsEnabled  # not a node: not selectable
         flags = super().flags(index)
         if index.isValid() and index.column() == 0:
             flags |= QtCore.Qt.ItemFlag.ItemIsEditable
         return flags
 
     def data(self, index: Index, role: int = 0) -> Any:  # noqa: PLR0911
-        nid = self.node_id(index)
+        key = self._key(index)
+        if key == PENDING:
+            return self._pending_data(index.column(), role)
+        nid = key
         if nid is None:
             return None
         col = index.column()
+        if nid == self._editing and (value := self._editing_data(nid, col, role)) is not None:
+            return value
         match role:
             case QtCore.Qt.ItemDataRole.DisplayRole:
                 if col == 0:
@@ -399,6 +501,46 @@ class NodeTreeModel(QtCore.QAbstractItemModel):
                 return nid
             case _ if role == STATUS_ROLE:
                 return self.status(nid).value
+        return None
+
+    def _pending_data(self, col: int, role: int) -> Any:  # noqa: PLR0911
+        match role:
+            case QtCore.Qt.ItemDataRole.DisplayRole if col == 0:
+                return self._pending_label()
+            case QtCore.Qt.ItemDataRole.DisplayRole:
+                return ""
+            case QtCore.Qt.ItemDataRole.DecorationRole if col == 0:
+                return pending_icon()
+            case QtCore.Qt.ItemDataRole.ToolTipRole:
+                return str(_("New step, not applied yet: set its options, then Apply"))
+            case QtCore.Qt.ItemDataRole.FontRole if col == 0:
+                font = QtGui.QFont()
+                font.setItalic(True)
+                return font
+            case QtCore.Qt.ItemDataRole.ForegroundRole:
+                return QtGui.QBrush(QtGui.QColor(PENDING_COLOR))
+            case _ if role == PENDING_ROLE:
+                return True
+        return None
+
+    def _editing_data(self, nid: str, col: int, role: int) -> Any:  # noqa: PLR0911
+        """Overrides for the edited step's row (None: the normal value)."""
+        match role:
+            case QtCore.Qt.ItemDataRole.DisplayRole if col == 0:
+                return str(_("{name} (editing)")).format(name=self.label(nid))
+            case QtCore.Qt.ItemDataRole.DecorationRole if col == 0:
+                return pending_icon()
+            case QtCore.Qt.ItemDataRole.ToolTipRole:
+                text = str(_("Being edited, not applied yet: change its options, then Apply"))
+                return f"{self._tooltip(nid)}\n{text}"
+            case QtCore.Qt.ItemDataRole.FontRole if col == 0:
+                font = QtGui.QFont()
+                font.setItalic(True)
+                return font
+            case QtCore.Qt.ItemDataRole.ForegroundRole if col == 0:
+                return QtGui.QBrush(QtGui.QColor(PENDING_COLOR))
+            case _ if role == PENDING_ROLE:
+                return True
         return None
 
     def setData(self, index: Index, value: Any, role: int = 2) -> bool:  # noqa: N802
@@ -452,6 +594,7 @@ class NodeTreeWidget(QtWidgets.QWidget):
         """More context menu entries (other modules append, e.g. "Save as recipe")."""
         self._make_actions()
         app.state.language_changed.connect(self.retranslate)
+        app.state.preview_changed.connect(self._show_pending)
 
     # --- actions -----------------------------------------------------------------------
     def _make_actions(self) -> None:
@@ -580,6 +723,10 @@ class NodeTreeWidget(QtWidgets.QWidget):
                 selection.clear()
         finally:
             self._syncing = False
+
+    def _show_pending(self, _spec: object = None) -> None:
+        if (index := self.model.pending_row()).isValid():
+            self.view.scrollTo(index)
 
     def _on_rows_inserted(self, parent: QtCore.QModelIndex, _first: int, _last: int) -> None:
         if parent.isValid():
