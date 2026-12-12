@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import Field
 
 from datacook.engine import categories, frames
-from datacook.engine.ops import base, series
+from datacook.engine.ops import base, series, values
 from datacook.i18n import N_, _
 
 
@@ -51,6 +51,27 @@ class FillMissing(base.CallOp):
     class Params(base.Params):
         value: Scalar | dict[str, Scalar] = Field(title=N_("Value"))
 
+    @classmethod
+    def float_columns(cls, params: Params) -> values.FloatColumns:
+        """A fractional value turns the integer columns it fills into floats."""
+        if isinstance(params.value, dict):
+            return [c for c, v in params.value.items() if values.is_fraction(v)] or None
+        return "all" if values.is_fraction(params.value) else None
+
+    @classmethod
+    def apply(cls, params: Params, *inputs: Frame) -> Frame:
+        frame = values.ints_to_floats(inputs[0], cls.float_columns(params))
+        return super().apply(params, frame, *inputs[1:])
+
+    @classmethod
+    def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
+        frame = values.ints_to_floats_code(inputs[0], cls.float_columns(params))
+        return super().to_code(params, [frame, *inputs[1:]], output)
+
+    @classmethod
+    def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
+        return values.match_ints_to_floats(cls, stmt, bound, super().from_code)
+
 
 class FillForward(series.SeriesOp):
     id = "ffill"
@@ -80,8 +101,11 @@ STATISTICS = ("mean", "median", "min", "max", "mode")
 class FillWithStatistic(base.Op):
     """`df.fillna(df[cols].mean())` (one fill value per column).
 
-    The mode is `df[cols].mode().head(1).squeeze(axis=0)`: the first mode per column, and
-    no error on an empty table (`.iloc[0]` would raise).
+    Means and medians are fractions: the integer columns become floats first
+    (`values.ints_to_floats`). The mode is the first (smallest) mode per column,
+    `{c: df[c].mode().get(0) for c in cols}` (None: no value, an empty or all-missing
+    column); `df[cols].mode()` would pad every column to the longest list of tied modes
+    (rows x columns for a column of unique values).
     """
 
     id = "fill_statistic"
@@ -100,30 +124,34 @@ class FillWithStatistic(base.Op):
         )
 
     @classmethod
+    def float_columns(cls, params: Params) -> values.FloatColumns:
+        return params.columns if params.statistic in {"mean", "median"} else None
+
+    @classmethod
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
         frame = inputs[0]
-        part = frame[params.columns]
         if params.statistic == "mode":
-            fill = part.mode().head(1).squeeze(axis=0)
+            fill: Any = {c: frame[c].mode().get(0) for c in params.columns}
         else:
-            fill = getattr(part, params.statistic)()
-        return frame.fillna(fill)
+            fill = getattr(frame[params.columns], params.statistic)()
+        return values.ints_to_floats(frame, cls.float_columns(params)).fillna(fill)
 
     @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
         frame = inputs[0]
-        part = f"{frame}[{base.literal(params.columns)}]"
+        columns = base.literal(params.columns)
         if params.statistic == "mode":
-            fill = f"{part}.mode().head(1).squeeze(axis=0)"
+            c = "col" if frame == "c" else "c"
+            fill = f"{{{c}: {frame}[{c}].mode().get(0) for {c} in {columns}}}"
         else:
-            fill = f"{part}.{params.statistic}()"
-        return f"{output} = {frame}.fillna({fill})"
+            fill = f"{frame}[{columns}].{params.statistic}()"
+        target = values.ints_to_floats_code(frame, cls.float_columns(params))
+        return f"{output} = {target}.fillna({fill})"
 
     @classmethod
-    def from_code(  # noqa: PLR0911
-        cls, stmt: ast.stmt, bound: Mapping[str, Any]
-    ) -> base.Match | None:
-        assign = base.assignment(stmt)
+    def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
+        plain, _found = values.without_ints_to_floats(stmt)
+        assign = base.assignment(plain)
         if assign is None:
             return None
         output, value = assign
@@ -135,28 +163,36 @@ class FillWithStatistic(base.Op):
             and (frame := value.func.value.id) in bound
             and len(value.args) == 1
             and not value.keywords
-            and isinstance(fill := value.args[0], ast.Call)
         ):
             return None
-        text = ast.unparse(fill)
-        prefix = f"{frame}["
-        if not text.startswith(prefix):
-            return None
-        index_end = text.find("].", len(prefix))
-        if index_end < 0:
+        found = cls._fill(value.args[0])
+        if found is None:
             return None
         try:
-            columns = ast.literal_eval(text[len(prefix) : index_end])
-        except ValueError, SyntaxError:
+            params = cls.Params(columns=found[0], statistic=found[1])  # ty: ignore[invalid-argument-type]
+        except ValueError:
             return None
-        rest = text[index_end + 2 :]
-        statistic = {f"{s}()": s for s in STATISTICS if s != "mode"}.get(rest)
-        if rest == "mode().head(1).squeeze(axis=0)":
-            statistic = "mode"
-        if statistic is None or not isinstance(columns, list):
+        return series.confirm(cls, params, [frame], output, stmt)
+
+    @classmethod
+    def _fill(cls, node: ast.expr) -> tuple[Any, str] | None:
+        """`(columns, statistic)` of a fill value expression; `to_code` confirms the rest."""
+        if isinstance(node, ast.DictComp):
+            if len(node.generators) != 1:
+                return None
+            columns_node, statistic = node.generators[0].iter, "mode"
+        else:
+            chain = series.unchain(node)
+            if chain is None or len(chain[1]) != 2:  # noqa: PLR2004
+                return None
+            item, call = chain[1]
+            if item.kind != "item" or item.key is None or call.name not in STATISTICS:
+                return None
+            columns_node, statistic = item.key, call.name
+        try:
+            return base.literal_value(columns_node), statistic
+        except ValueError:
             return None
-        params = cls.Params.model_validate({"columns": columns, "statistic": statistic})
-        return base.Match(params, (frame,), output)
 
 
 class Interpolate(series.SeriesOp):

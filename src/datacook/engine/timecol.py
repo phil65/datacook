@@ -9,7 +9,7 @@ it survives project files, recipes and code edits:
 
 1. the nearest step on the path to the node (the node itself first, then its first parents)
    with a time-role param ("Use as time column", "Resample", ...) whose column still exists;
-2. else the first column with a date / time dtype.
+2. else the first column with a date / time dtype (a timestamp before a date).
 
 The app pre-fills time-role fields of a new step with `time_column(session, input_id)`.
 """
@@ -48,13 +48,25 @@ def time_fields(model: type[pydantic.BaseModel]) -> list[str]:
 
 
 def is_datetime(dtype: str) -> bool:
-    """Whether a dtype name (`frames.Column.dtype`) is a date / time type."""
-    return dtype.startswith(("datetime64", "timestamp"))
+    """Whether a dtype name (`frames.Column.dtype`) is a date / time type (or a date).
+
+    Dates are arrow types (`date32[day][pyarrow]` from Parquet / Feather, `date64`).
+    """
+    return dtype.startswith(("datetime64", "timestamp")) or _is_date(dtype)
 
 
 def infer(columns: Sequence[Column]) -> str | None:
-    """The first date / time column."""
-    return next((c.name for c in columns if is_datetime(c.dtype)), None)
+    """The first date / time column; the first date column if there is none.
+
+    (pandas resamples only date / time values, so a timestamp is the better default.)
+    """
+    times = [c.name for c in columns if is_datetime(c.dtype)]
+    stamps = [c.name for c in columns if is_datetime(c.dtype) and not _is_date(c.dtype)]
+    return next(iter(stamps or times), None)
+
+
+def _is_date(dtype: str) -> bool:
+    return dtype.startswith(("date32", "date64"))
 
 
 def time_column(session: NodeSource, node_id: str) -> str | None:
