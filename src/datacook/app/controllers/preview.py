@@ -11,7 +11,9 @@ the current generation, then the display goes back to "node" and the preview clo
 
 Edits of the inputs (undo, an ancestor's params, code) re-run the preview; a changed target
 (edit mode, e.g. undo) reloads the spec's params from the session (the form follows
-`preview_changed`); removal of the target or an input closes the preview.
+`preview_changed`); a moved target (edit mode: a middle step deleted / restored) takes its
+new parents as inputs; removal of the target or an input closes the preview. A structure
+reset does the same from the session's current state and re-runs the preview.
 """
 
 import dataclasses
@@ -73,6 +75,8 @@ class PreviewController(QtCore.QObject):
         bridge.nodes_removed.connect(self._on_removed)
         bridge.nodes_invalidated.connect(self._on_invalidated)
         bridge.nodes_changed.connect(self._on_changed)
+        bridge.nodes_moved.connect(self._on_moved)
+        bridge.structure_reset.connect(self._on_reset)
         nodes.slot.state_changed.connect(self._check_commit)
 
     @property
@@ -253,3 +257,48 @@ class PreviewController(QtCore.QObject):
         self._base = node.record.params
         self.state.preview = dataclasses.replace(spec, params=node.record.params)
         self._rerun()
+
+    def _on_moved(self, ids: tuple[str, ...]) -> None:
+        spec = self.spec
+        if spec is None or self.committing or spec.mode != "edit" or spec.target not in ids:
+            return
+        if self._follow_target(spec, params=False):
+            self._rerun()
+
+    def _on_reset(self) -> None:
+        """Many events at once, delivered as one reset: check the spec against the session."""
+        spec = self.spec
+        if spec is None:
+            return
+        if self.committing:
+            if self._awaiting not in self.session:
+                self.cancel()
+            return
+        if spec.mode == "edit" and self._follow_target(spec, params=True):
+            spec = self.spec
+            assert spec is not None
+        if any(n not in self.session for n in (spec.target, *spec.inputs) if n is not None):
+            self.cancel()
+            return
+        self._rerun()
+
+    def _follow_target(self, spec: PreviewSpec, *, params: bool) -> bool:
+        """Edit mode: take the target's parents (and `params`: its params) from the session.
+
+        Returns True if the spec changed.
+        """
+        assert spec.target is not None
+        node = self.session.get(spec.target)
+        if node is None:
+            return False
+        changes: dict[str, object] = {}
+        if node.parents != spec.inputs:
+            self.pins.set(SLOT, node.parents)
+            changes["inputs"] = node.parents
+        if params and node.record.params != self._base:
+            self._base = node.record.params
+            changes["params"] = node.record.params
+        if not changes:
+            return False
+        self.state.preview = dataclasses.replace(spec, **changes)
+        return True

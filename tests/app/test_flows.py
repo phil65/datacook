@@ -234,6 +234,66 @@ def test_preview_closes_when_target_removed(app: AppController, fake: FakeSessio
     assert app.pins.pinned_ids() == frozenset()
 
 
+def test_preview_follows_moved_target(app: AppController, fake: FakeSession) -> None:
+    """Undo of "delete step, keep following steps" gives the edited step its old parent."""
+    root, a, b = _chain(app)
+    app.commands.remove_step(a)
+    drain(app)
+    app.preview.start_edit(b)
+    spec = app.state.preview
+    assert spec is not None
+    assert spec.inputs == (root,)
+    app.commands.undo()  # b's parent is a again
+    drain(app)
+    spec = app.state.preview
+    assert spec is not None
+    assert spec.inputs == (a,)
+    assert a in app.pins.pinned_ids()
+    (req,) = fake.pending_previews()
+    assert req.parent_generations == fake.generations((a,))
+    check_invariant(app)
+
+
+def test_preview_closes_after_reset_that_removed_its_input(
+    app: AppController, fake: FakeSession
+) -> None:
+    root = app.commands.add_node(sources.InlineData.record(data={"a": [1, 2, 3]}))
+    drain(app)
+    app.preview.start_add("head", [root], rows.Head.Params(n=1))
+    for i in range(210):  # more than RESET_THRESHOLD events: one structure_reset
+        fake.add(rows.Head.record(n=i + 1), [root])
+    fake.remove(root)
+    resets: list[bool] = []
+    app.bridge.structure_reset.connect(lambda: resets.append(True))
+    drain(app)
+    assert resets == [True]
+    assert app.state.preview is None
+    assert fake.pending_previews() == []
+    app.preview.set_params(rows.Head.Params(n=10))  # no KeyError from request_evaluate
+
+
+def test_preview_reruns_after_reset_with_new_target_state(
+    app: AppController, fake: FakeSession
+) -> None:
+    root, a, b = _chain(app)
+    app.preview.start_edit(b)
+    (p1,) = fake.pending_previews()
+    fake.remove_step(a)  # b moves to root, inside a reset
+    fake.update(b, rows.Head.record(n=4))
+    for i in range(210):
+        fake.add(rows.Head.record(n=i + 1), [root])
+    drain(app)
+    spec = app.state.preview
+    assert spec is not None
+    assert spec.inputs == (root,)
+    assert spec.params == rows.Head.Params(n=4)
+    assert p1.cancelled
+    (p2,) = fake.pending_previews()
+    assert p2.parent_generations == fake.generations((root,))
+    assert p2.record == rows.Head.record(n=4)
+    check_invariant(app)
+
+
 # --- branch ------------------------------------------------------------------------------
 
 
