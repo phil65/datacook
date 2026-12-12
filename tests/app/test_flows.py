@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from datacook import allocator
 from datacook.app.slots import SlotState
 from datacook.engine import OpError
+from datacook.engine.events import Event, EventKind
 from datacook.engine.ops import combine, rows, sources
 from tests.app.conftest import check_invariant, drain, frame
 
@@ -356,6 +357,23 @@ def test_explicit_drop_of_shown_node(app: AppController, fake: FakeSession) -> N
     fake.complete(fake.pending(a)[0], frame(2))
     drain(app)
     assert slot.state == SlotState.READY
+
+
+def test_stale_evicted_event_for_cached_node_is_ignored(
+    app: AppController, fake: FakeSession
+) -> None:
+    """An EVICTED event that arrives after the node was cached again changes nothing."""
+    _root, a, _ = _chain(app)
+    fake.put(a, frame(2))
+    app.state.current = a
+    drain(app)
+    slot = app.nodes.slot
+    assert slot.state == SlotState.READY
+    app.bridge.on_event(Event(EventKind.EVICTED, (a,)))
+    drain(app)
+    assert fake.is_cached(a)
+    assert slot.state == SlotState.READY
+    assert slot.frame is not None
 
 
 def test_free_memory_drops_unpinned_and_releases_allocator_memory(
