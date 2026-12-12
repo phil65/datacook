@@ -30,9 +30,10 @@ GOLDEN = {
     "drop_duplicates": 'df = df.drop_duplicates(subset=["s"], keep="last")',
     "fill_missing": 'df = df.fillna({"x": 0.0, "s": "?"})',
     "fill_missing_fraction": (
-        'df = df.assign(**df[["x", "i"]].select_dtypes("integer").mul(1.0)).fillna(\n'
-        '    {"x": 0.5, "i": 1.5},\n'
-        ")"
+        "df = df.copy(deep=False)\n"
+        'for name, column in df[["x", "i"]].select_dtypes("integer").items():\n'
+        "    df[name] = column.mul(1.0)\n"
+        'df = df.fillna({"x": 0.5, "i": 1.5})'
     ),
     "ffill": "df = df.ffill()",
     "bfill": "df = df.bfill(limit=1)",
@@ -89,27 +90,32 @@ GOLDEN = {
     "abs": 'df = df.assign(**df[["x"]].abs())',
     "clip": 'df = df.assign(**df[["x", "i"]].clip(lower=2.0, upper=35.0))',
     "clip_fraction": (
-        'df = df.assign(**df.assign(**df[["x", "i"]].select_dtypes("integer").mul(1.0))'
-        '[["x", "i"]]'
-        ".clip(\n"
-        "    lower=2.5,\n"
-        "    upper=35.5,\n"
-        "))"
+        "df = df.copy(deep=False)\n"
+        'for name, column in df[["x", "i"]].select_dtypes("integer").items():\n'
+        "    df[name] = column.mul(1.0)\n"
+        'df[["x", "i"]] = df[["x", "i"]].clip(lower=2.5, upper=35.5)'
     ),
     "replace_values": "df = df.replace(3.0, 0.0)",
     "replace_values_fraction": (
-        'df = df.assign(**df[["i"]].select_dtypes("integer").mul(1.0))'
-        '.replace({"i": [10, 20]}, 15.5)'
+        "df = df.copy(deep=False)\n"
+        'for name, column in df[["i"]].select_dtypes("integer").items():\n'
+        "    df[name] = column.mul(1.0)\n"
+        'df = df.replace({"i": [10, 20]}, 15.5)'
     ),
     "replace_values_missing": 'df = df.replace({"s": ["a", "d"]}, pd.NA)',
     "ffill_columns": 'df = df.assign(**df[["x"]].ffill())',
     "fill_statistic": (
-        'df = df.assign(**df[["x"]].select_dtypes("integer").mul(1.0)).fillna(df[["x"]].median())'
+        "df = df.copy(deep=False)\n"
+        'for name, column in df[["x"]].select_dtypes("integer").items():\n'
+        "    df[name] = column.mul(1.0)\n"
+        'df = df.fillna(df[["x"]].median())'
     ),
     "fill_statistic_mode": 'df = df.fillna({c: df[c].mode().get(0) for c in ["s"]})',
     "fill_statistic_mean": (
-        'df = df.assign(**df[["x", "i"]].select_dtypes("integer").mul(1.0))'
-        '.fillna(df[["x", "i"]].mean())'
+        "df = df.copy(deep=False)\n"
+        'for name, column in df[["x", "i"]].select_dtypes("integer").items():\n'
+        "    df[name] = column.mul(1.0)\n"
+        'df = df.fillna(df[["x", "i"]].mean())'
     ),
     "fill_statistic_max": 'df = df.fillna(df[["i"]].max())',
     "interpolate": 'df = df.assign(**df[["x"]].interpolate(limit_direction="both"))',
@@ -172,7 +178,10 @@ GOLDEN = {
         ").reset_index().rename(columns=str).rename_axis(columns=None)"
     ),
     "pivot_fill_fraction": (
-        'df = df.assign(**df[["i"]].select_dtypes("integer").mul(1.0)).pivot_table(\n'
+        "df = df.copy(deep=False)\n"
+        'for name, column in df[["i"]].select_dtypes("integer").items():\n'
+        "    df[name] = column.mul(1.0)\n"
+        "df = df.pivot_table(\n"
         '    index=["s"],\n'
         '    columns="k",\n'
         '    values="i",\n'

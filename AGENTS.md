@@ -57,7 +57,9 @@ feature without a row saying where it went or which owner decision dropped it. O
     new columns in one `pd.concat`). A column named `self` cannot go through
     `DataFrame.assign` (its own first parameter): the code is then
     `out = df.copy(deep=False)` + `out["self"] = ...` (`base.assign_block()`), which
-    `Op.from_block` reads back as the `assign` (`base.unblock()`).
+    `Op.from_block` reads back as the `assign` (`base.unblock()`). The same for new columns
+    named `self` (duplicate columns, extract); turning integer columns into floats
+    (`values.ints_to_floats_code()`, any column may be `self`) is always a copy + loop block.
   - `timecol.py`: the time column (no DatetimeIndex: time is a column named by params with
     the hint `TIME_COLUMN`, `{"widget": "column", "role": "time"}`); `time_column(session,
     node_id)` = nearest step on the path with a time param, else the first date / time

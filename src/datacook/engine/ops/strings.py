@@ -289,7 +289,12 @@ class _ExpandOp(base.Op):
         parts = getattr(frame[params.column].str, cls.method)(*args, **kwargs)
         if prefix := cls.prefix(params):
             parts = parts.add_prefix(prefix)
-        return frame.assign(**parts)
+        return base.assign_columns(frame, parts)
+
+    @classmethod
+    def names(cls, params: Any) -> list[str] | None:
+        """The new columns' names, if known before applying (Split: as many as parts)."""
+        return None
 
     @classmethod
     def to_code(cls, params: Any, inputs: Sequence[str], output: str) -> str:
@@ -299,6 +304,9 @@ class _ExpandOp(base.Op):
         parts = base.format_call(func, list(map(base.literal, args)), kwargs)
         if prefix := cls.prefix(params):
             parts += f".add_prefix({base.literal(prefix)})"
+        names = cls.names(params)
+        if names is not None and base.SELF in names:
+            return base.assign_frame_block(var, output, names, parts)
         return f"{output} = {var}.assign(**{parts})"
 
     @classmethod
@@ -380,6 +388,17 @@ class Extract(_ExpandOp):
     @classmethod
     def call(cls, params: Params) -> tuple[list[Any], dict[str, Any]]:
         return [params.pat], {}
+
+    @classmethod
+    def names(cls, params: Params) -> list[str] | None:
+        """One column per group: its name, else its number (from 0)."""
+        try:
+            pattern = re.compile(params.pat)
+        except re.error:
+            return None  # pandas reports it
+        names = {i: name for name, i in pattern.groupindex.items()}
+        prefix = cls.prefix(params)
+        return [f"{prefix}{names.get(i, i - 1)}" for i in range(1, pattern.groups + 1)]
 
     @classmethod
     def params_from(

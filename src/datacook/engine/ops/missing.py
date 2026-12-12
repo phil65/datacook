@@ -65,12 +65,18 @@ class FillMissing(base.CallOp):
 
     @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
-        frame = values.ints_to_floats_code(inputs[0], cls.float_columns(params))
-        return super().to_code(params, [frame, *inputs[1:]], output)
+        floats = cls.float_columns(params)
+        frame = inputs[0] if floats is None else output
+        code = super().to_code(params, [frame, *inputs[1:]], output)
+        return values.ints_to_floats_code(inputs[0], output, floats, code)
 
     @classmethod
     def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
         return values.match_ints_to_floats(cls, stmt, bound, super().from_code)
+
+    @classmethod
+    def from_block(cls, stmts: Sequence[ast.stmt], bound: Mapping[str, Any]) -> base.Match | None:
+        return values.match_ints_to_floats_block(cls, stmts, bound, super().from_code)
 
 
 class FillForward(series.SeriesOp):
@@ -129,29 +135,42 @@ class FillWithStatistic(base.Op):
 
     @classmethod
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
-        frame = inputs[0]
+        floats = cls.float_columns(params)
+        frame = values.ints_to_floats(inputs[0], floats)  # the statistic of the floats
         if params.statistic == "mode":
             fill: Any = {c: frame[c].mode().get(0) for c in params.columns}
         else:
             fill = getattr(frame[params.columns], params.statistic)()
-        return values.ints_to_floats(frame, cls.float_columns(params)).fillna(fill)
+        return frame.fillna(fill)
 
     @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
-        frame = inputs[0]
+        floats = cls.float_columns(params)
+        frame = inputs[0] if floats is None else output
         columns = base.literal(params.columns)
         if params.statistic == "mode":
             c = "col" if frame == "c" else "c"
             fill = f"{{{c}: {frame}[{c}].mode().get(0) for {c} in {columns}}}"
         else:
             fill = f"{frame}[{columns}].{params.statistic}()"
-        target = values.ints_to_floats_code(frame, cls.float_columns(params))
-        return f"{output} = {target}.fillna({fill})"
+        code = f"{output} = {frame}.fillna({fill})"
+        return values.ints_to_floats_code(inputs[0], output, floats, code)
 
     @classmethod
     def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
-        plain, _found = values.without_ints_to_floats(stmt)
-        assign = base.assignment(plain)
+        found = cls._from_code(stmt, bound)
+        if found is None:
+            return None
+        return series.confirm(cls, found.params, found.inputs, found.output, stmt)
+
+    @classmethod
+    def from_block(cls, stmts: Sequence[ast.stmt], bound: Mapping[str, Any]) -> base.Match | None:
+        return values.match_ints_to_floats_block(cls, stmts, bound, cls._from_code)
+
+    @classmethod
+    def _from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
+        """The params of `out = var.fillna(<statistic>)`; `to_code` confirms the rest."""
+        assign = base.assignment(stmt)
         if assign is None:
             return None
         output, value = assign
@@ -172,7 +191,7 @@ class FillWithStatistic(base.Op):
             params = cls.Params(columns=found[0], statistic=found[1])  # ty: ignore[invalid-argument-type]
         except ValueError:
             return None
-        return series.confirm(cls, params, [frame], output, stmt)
+        return base.Match(params, (frame,), output)
 
     @classmethod
     def _fill(cls, node: ast.expr) -> tuple[Any, str] | None:

@@ -396,6 +396,17 @@ def _self_text_frame() -> pd.DataFrame:
     })
 
 
+def _self_int_frame() -> pd.DataFrame:
+    """An integer column `self` (the float conversion of fractional fills), text to extract."""
+    return pd.DataFrame({
+        "self": pd.array([1, None, 3, 4], dtype="int64[pyarrow]"),
+        "sel": pd.array([1, 2, None, 4], dtype="Int64"),
+        "g": pd.array(["a", "a", "b", "b"], dtype="string"),
+        "k": pd.array(["x", "y", "x", "y"], dtype="string"),
+        "s": pd.array(["a-1", "b-2", None, "d-4"], dtype="string"),
+    })
+
+
 SELF_CASES = {
     "clip": (values.Clip, {"columns": ["self", "self_x"], "lower": 2000.0}, _self_frame),
     "abs": (values.Abs, {"columns": ["self"]}, _self_frame),
@@ -421,6 +432,33 @@ SELF_CASES = {
         _self_frame,
     ),
     "float_year": (dates.FloatYearToDatetime, {"columns": ["self"]}, _self_frame),
+    # new columns named "self"
+    "duplicate": (columns.DuplicateColumns, {"columns": ["sel"], "suffix": "f"}, _self_int_frame),
+    "extract": (
+        strings.Extract,
+        {"column": "s", "pat": r"(?P<self>\w)-(?P<n>\d)", "prefix": ""},
+        _self_int_frame,
+    ),
+    "extract_prefix": (
+        strings.Extract,
+        {"column": "s", "pat": r"(?P<lf>\w)-", "prefix": "se"},
+        _self_int_frame,
+    ),
+    # fractions turn the integer column "self" into floats first
+    "fill_fraction": (missing.FillMissing, {"value": 1.5}, _self_int_frame),
+    "fill_fraction_dict": (missing.FillMissing, {"value": {"self": 1.5}}, _self_int_frame),
+    "fill_mean": (missing.FillWithStatistic, {"columns": ["self", "sel"]}, _self_int_frame),
+    "clip_fraction": (values.Clip, {"columns": ["self"], "lower": 1.5}, _self_int_frame),
+    "replace_fraction": (
+        values.ReplaceValues,
+        {"to_replace": [3], "value": 2.5},
+        _self_int_frame,
+    ),
+    "pivot_fraction": (
+        reshape.Pivot,
+        {"index": ["g"], "columns": "k", "values": "self", "fill_value": 0.5},
+        _self_int_frame,
+    ),
 }
 
 
@@ -431,7 +469,7 @@ def test_column_named_self(case: str) -> None:
     params = op.Params(**kwargs)
     frame = make()
     applied = op.apply(params, frame)
-    assert "self" in applied.columns
+    assert "self" in applied.columns or op is reshape.Pivot
     code = op.to_code(params, ["df"], "df")
     namespace: dict = {"df": frame}
     exec("\n".join([*op.imports_for(params), code]), namespace)

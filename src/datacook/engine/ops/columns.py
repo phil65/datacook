@@ -345,12 +345,15 @@ class DuplicateColumns(base.Op):
     @classmethod
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
         frame = inputs[0]
-        return frame.assign(**frame[params.columns].add_suffix(params.suffix))
+        return base.assign_columns(frame, frame[params.columns].add_suffix(params.suffix))
 
     @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
         frame = inputs[0]
         part = f"{frame}[{base.literal(params.columns)}].add_suffix({base.literal(params.suffix)})"
+        names = [f"{c}{params.suffix}" for c in params.columns]
+        if base.SELF in names:
+            return base.assign_frame_block(frame, output, names, part)
         return f"{output} = {frame}.assign(**{part})"
 
     @classmethod

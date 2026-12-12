@@ -5,12 +5,12 @@ to the integer type (`int64[pyarrow]`: `fillna(1.5)` writes 1) and refuses it fo
 where numpy integers would become floats. Ops writing a non-integral float (fill, clip,
 replace, pivot fill value) therefore turn the integer columns they work on into floats of
 the same backend first (`ints_to_floats()`, `double[pyarrow]` / `Float64` / `float64`), in
-`apply` and in the code alike. Whole numbers keep integer columns as they are.
+`apply` and in the code alike (a shallow copy and a loop before the op's statement, which
+works on the copy: `ints_to_floats_code()`). Whole numbers keep integer columns as they are.
 """
 
 import ast
 from typing import TYPE_CHECKING, Any, Literal
-lazy import copy
 lazy import math
 
 import pydantic
@@ -52,65 +52,24 @@ def ints_to_floats(frame: Frame, columns: FloatColumns) -> Frame:
     if columns is None:
         return frame
     part = frame if columns == "all" else frame[columns]
-    return frame.assign(**part.select_dtypes("integer").mul(1.0))
+    return base.assign_columns(frame, part.select_dtypes("integer").mul(1.0))
 
 
-def ints_to_floats_code(var: str, columns: FloatColumns) -> str:
-    """Code of `ints_to_floats()` on the variable `var`."""
+FLOATS_CODE = """{out} = {var}.copy(deep=False)
+for name, column in {part}.select_dtypes("integer").items():
+    {out}[name] = column.mul(1.0)"""
+
+
+def ints_to_floats_code(var: str, output: str, columns: FloatColumns, code: str) -> str:
+    """`code` (the op's statement on `output`) after setting `output` to `ints_to_floats()`.
+
+    A shallow copy and a loop, not `var.assign(**...)`: `assign` cannot take a column named
+    "self" (`base.SELF`), and with "all" any column may be named so.
+    """
     if columns is None:
-        return var
-    part = var if columns == "all" else f"{var}[{base.literal(columns)}]"
-    return f'{var}.assign(**{part}.select_dtypes("integer").mul(1.0))'
-
-
-class _IntsToFloats(ast.NodeTransformer):
-    """Replaces `ints_to_floats_code(var, ...)` expressions by `var`."""
-
-    def __init__(self) -> None:
-        self.found = False
-
-    def visit_Call(self, node: ast.Call) -> ast.AST:
-        var = _ints_to_floats_var(node)
-        if var is None:
-            return self.generic_visit(node)
-        self.found = True
-        return ast.Name(var, ast.Load())
-
-
-def _ints_to_floats_var(node: ast.Call) -> str | None:
-    """`var` if `node` is exactly `ints_to_floats_code(var, columns)`."""
-    match node:
-        case ast.Call(
-            func=ast.Attribute(value=ast.Name(id=var), attr="assign"),
-            args=[],
-            keywords=[ast.keyword(arg=None, value=ast.Call(func=ast.Attribute(value=inner)))],
-        ):
-            pass
-        case _:
-            return None
-    match inner:
-        case ast.Call(func=ast.Attribute(value=ast.Name(id=name))) if name == var:
-            columns: FloatColumns = "all"
-        case ast.Call(func=ast.Attribute(value=ast.Subscript(value=ast.Name(id=name)) as part)):
-            if name != var:
-                return None
-            try:
-                columns = base.literal_value(part.slice)
-            except ValueError:
-                return None
-            if not (isinstance(columns, list) and all(isinstance(c, str) for c in columns)):
-                return None
-        case _:
-            return None
-    expected = ast.parse(ints_to_floats_code(var, columns), mode="eval").body
-    return var if ast.dump(expected) == ast.dump(node) else None
-
-
-def without_ints_to_floats(stmt: ast.stmt) -> tuple[ast.stmt, bool]:
-    """`stmt` with `ints_to_floats_code(var, ...)` replaced by `var`; whether it had one."""
-    transformer = _IntsToFloats()
-    plain = transformer.visit(copy.deepcopy(stmt))
-    return plain, transformer.found
+        return code
+    part = output if columns == "all" else f"{output}[{base.literal(columns)}]"
+    return f"{FLOATS_CODE.format(out=output, var=var, part=part)}\n{code}"
 
 
 def match_ints_to_floats(
@@ -119,19 +78,55 @@ def match_ints_to_floats(
     bound: Mapping[str, Any],
     recognise: Callable[[ast.stmt, Mapping[str, Any]], base.Match | None],
 ) -> base.Match | None:
-    """Recognise the code of an op that may turn integer columns into floats first.
+    """Recognise the one-statement code of an op that may turn integer columns into floats.
 
-    `recognise` reads the statement without the conversion. If there was one, or the params
-    need one, the op must regenerate exactly `stmt` (else: user code, e.g. a plain
-    `df.fillna(1.5)`, which truncates on arrow integers).
+    Params needing the conversion have block code (`match_ints_to_floats_block`): as one
+    statement (`df.fillna(1.5)`, which truncates on arrow integers) it is user code.
     """
-    plain, found = without_ints_to_floats(stmt)
-    match = recognise(plain, bound)
-    if match is None:
+    match = recognise(stmt, bound)
+    if match is None or op.float_columns(match.params) is not None:
         return None
-    if not found and op.float_columns(match.params) is None:
-        return match
-    return series.confirm(op, match.params, match.inputs, match.output, stmt)
+    return match
+
+
+def match_ints_to_floats_block(
+    op: Any,
+    stmts: Sequence[ast.stmt],
+    bound: Mapping[str, Any],
+    recognise: Callable[[ast.stmt, Mapping[str, Any]], base.Match | None],
+) -> base.Match | None:
+    """Recognise the `ints_to_floats_code()` block of an op.
+
+    `recognise` reads the op's last statement, on `output` (`out[cols] = e` is read as
+    `out = out.assign(**e)`); the op must regenerate exactly `stmts` from its params.
+    """
+    if len(stmts) != 3:  # noqa: PLR2004
+        return None
+    match base.assignment(stmts[0]):
+        case (output, ast.Call(func=ast.Attribute(value=ast.Name(id=var), attr="copy"))) if (
+            var in bound
+        ):
+            pass
+        case _:
+            return None
+    last = stmts[2]
+    if isinstance(last, ast.Assign) and isinstance(last.targets[0], ast.Subscript):
+        copy = ast.parse(f"{output} = {output}.copy(deep=False)").body[0]
+        last = base.unblock([copy, last], None)
+        if last is None:
+            return None
+    found = recognise(last, {**bound, output: bound[var]})
+    if (
+        found is None
+        or not found.inputs
+        or found.inputs[0] != output
+        or op.float_columns(found.params) is None
+    ):
+        return None
+    inputs = (var, *found.inputs[1:])
+    if not base.same_block(stmts, op.to_code(found.params, inputs, found.output)):
+        return None
+    return base.Match(found.params, inputs, found.output)
 
 
 class Abs(series.SeriesOp):
@@ -179,21 +174,26 @@ class Clip(series.SeriesOp):
         frame = inputs[0]
         if floats is None or any(c not in frame.columns for c in params.columns):
             return super().apply(params, *inputs)  # (unknown columns: its error)
-        return frame.assign(**cls.call(params, ints_to_floats(frame, floats)[params.columns]))
+        frame = ints_to_floats(frame, floats)
+        return base.assign_columns(frame, cls.call(params, frame[params.columns]))
 
     @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
         floats = cls.float_columns(params)
         if floats is None:
             return super().to_code(params, inputs, output)
-        var = inputs[0]
-        source = f"{ints_to_floats_code(var, floats)}[{base.literal(params.columns)}]"
-        prefix = f"{output} = {var}.assign(**"
-        return f"{prefix}{cls.call_code(params, source, len(prefix))})"
+        part = f"{output}[{base.literal(params.columns)}]"  # `output` is a copy already
+        code = f"{part} = {cls.call_code(params, part, len(part) + 3)}"
+        return ints_to_floats_code(inputs[0], output, floats, code)
 
     @classmethod
     def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
         return match_ints_to_floats(cls, stmt, bound, super().from_code)
+
+    @classmethod
+    def from_block(cls, stmts: Sequence[ast.stmt], bound: Mapping[str, Any]) -> base.Match | None:
+        found = match_ints_to_floats_block(cls, stmts, bound, super().from_code)
+        return found if found is not None else super().from_block(stmts, bound)
 
 
 def _no_nan(values: list[Scalar]) -> list[Scalar]:
@@ -252,13 +252,18 @@ class ReplaceValues(base.Op):
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
         old, new = cls._call(params)
         new_code = "pd.NA" if new is None else base.literal(new)
-        frame = ints_to_floats_code(inputs[0], cls.float_columns(params))
+        floats = cls.float_columns(params)
+        frame = inputs[0] if floats is None else output
         call = base.format_call(f"{frame}.replace", [base.literal(old), new_code], {})
-        return f"{output} = {call}"
+        return ints_to_floats_code(inputs[0], output, floats, f"{output} = {call}")
 
     @classmethod
     def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
         return match_ints_to_floats(cls, stmt, bound, cls._from_code)
+
+    @classmethod
+    def from_block(cls, stmts: Sequence[ast.stmt], bound: Mapping[str, Any]) -> base.Match | None:
+        return match_ints_to_floats_block(cls, stmts, bound, cls._from_code)
 
     @classmethod
     def _from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:

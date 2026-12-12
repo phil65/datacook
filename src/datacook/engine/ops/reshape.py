@@ -107,12 +107,18 @@ class Pivot(base.CallOp):
 
     @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
-        frame = values.ints_to_floats_code(inputs[0], cls.float_columns(params))
-        return super().to_code(params, [frame], output)
+        floats = cls.float_columns(params)
+        frame = inputs[0] if floats is None else output
+        code = super().to_code(params, [frame], output)
+        return values.ints_to_floats_code(inputs[0], output, floats, code)
 
     @classmethod
     def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
         return values.match_ints_to_floats(cls, stmt, bound, super().from_code)
+
+    @classmethod
+    def from_block(cls, stmts: Sequence[ast.stmt], bound: Mapping[str, Any]) -> base.Match | None:
+        return values.match_ints_to_floats_block(cls, stmts, bound, super().from_code)
 
 
 class Crosstab(base.Op):
