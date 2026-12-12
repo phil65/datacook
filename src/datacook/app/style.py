@@ -184,21 +184,21 @@ QToolButton#params-back:hover {
     text-decoration: underline;
 }
 
-/* --- Operations browser ----------------------------------------------------------- */
-QLineEdit#ops-search {
+/* --- Operations browser (prettyqt FilterTree) ---------------------------------- */
+QLineEdit#filtertree-search {
     padding: 5px 6px;
     border: 1px solid palette(mid);
     border-radius: 4px;
     background: palette(base);
 }
-QLineEdit#ops-search:focus {
+QLineEdit#filtertree-search:focus {
     border-color: palette(highlight);
 }
-QTreeWidget#ops-tree {
+QTreeWidget#filtertree-tree {
     border: none;
     background: palette(base);
 }
-QLabel#ops-empty {
+QLabel#filtertree-empty {
     color: palette(placeholder-text);
     padding: 16px;
 }

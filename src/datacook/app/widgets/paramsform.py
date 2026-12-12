@@ -47,6 +47,12 @@ if TYPE_CHECKING:
     import pydantic
 
 
+# prettyqt's PydanticForm passes these through `translate`; listed so that the gettext
+# scan (`_`, `N_`) keeps them in our catalog. "Enter a value": an empty required field
+# (prettyqt collapses its union / list-item errors into this one message).
+PRETTYQT_LABELS = (N_("Enter a value"),)
+
+
 def _unwrap_aliases(ann: Any) -> Any:
     """Recursively unwrap PEP 695 `TypeAliasType` (`type X = ...`)."""
     while isinstance(ann, typing.TypeAliasType):
@@ -569,32 +575,6 @@ class ParamsForm(PydanticForm):
 
     def get_value(self) -> Any:
         return super().get_value()
-
-    @typing.override
-    def _set_errors(self, errors: Sequence[Any]) -> None:
-        """One message per plain field, shown at the field.
-
-        A union-typed field reports one error per member (`value.union[…].int`, `bins.int`):
-        they go to the field's own label, joined. An empty field (None) that needs a value
-        just says "Enter a value". Errors inside nested models (`ModelEditor`) stay as
-        they are.
-        """
-        raw = self.get_raw_value()
-        merged: list[Any] = []
-        fields: dict[str, Any] = {}
-        for err in errors:
-            loc = tuple(err["loc"])
-            name = loc[0] if loc else None
-            editor = self._editors.get(name) if isinstance(name, str) else None
-            if not isinstance(name, str) or editor is None or hasattr(editor, "form"):
-                merged.append(err)
-            elif name not in fields:
-                msg = self._tr(N_("Enter a value")) if raw.get(name) is None else err["msg"]
-                fields[name] = {**err, "loc": (name,), "msg": msg}
-                merged.append(fields[name])
-            elif raw.get(name) is not None and err["msg"] not in fields[name]["msg"]:
-                fields[name]["msg"] += f"\n{err['msg']}"
-        super()._set_errors(merged)
 
     def _advanced_modified_count(self) -> int:
         if not self._advanced_fields:

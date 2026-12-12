@@ -54,6 +54,7 @@ ALL_SCENARIOS = (
     "ops-search",
     "ops-edit",
     "ops-column-menu",
+    "columns-menu",
 )
 RECENT_DEMO = ("fill_missing", "sort_rows", "filter_rows", "groupby_aggregate")
 """Recently used ops shown in the `ops-*` scenarios."""
@@ -373,35 +374,53 @@ def _run_scenario(
                 _raise_dock(window, "params")
                 panel = window.widgets["params"]
                 assert isinstance(panel, ParamsPanel)
-                panel.browser.group_item("text").setExpanded(True)
+                if (text_group := panel.browser.group_row("text")) is not None:
+                    text_group.setExpanded(True)
                 if scenario == "ops-search":
                     panel.browser.focus_search()
                     panel.browser.search.setText("missing")
                 elif scenario == "ops-edit":
-                    item = panel.browser.op_item("fill_missing")
-                    assert item is not None
-                    panel.browser.tree.activate_item(item)
+                    panel.browser.activate("fill_missing")
                     wait_settled(qapp, window, expect_preview=True)
                     if panel.flash is not None:
                         panel.flash.stop()
                 pump(qapp, 80)
 
-            elif scenario == "ops-column-menu":
+            elif scenario in ("ops-column-menu", "columns-menu"):
                 from prettyqt.qt import QtGui
 
                 from datacook.app.docks.dataview import DataView
+                from datacook.app.docks.schema import SchemaWidget
 
                 if (nid := _find_node(window, "With stores")) is not None:
                     window.app.state.current = nid
                     wait_settled(qapp, window)
-                _raise_dock(window, "params")
-                view = window.widgets["dataview"]
-                assert isinstance(view, DataView)
-                header = view.page.viewer.table_columns
-                position = view.page.column_position("city") or 0
-                x = header.columnViewportPosition(position) + 20
-                at = header.viewport().mapToGlobal(QtCore.QPoint(x, header.height() // 2))
-                menu = view.header_menu("city", "node")
+                if scenario == "ops-column-menu":  # the data view's column header
+                    _raise_dock(window, "params")
+                    view = window.widgets["dataview"]
+                    assert isinstance(view, DataView)
+                    header = view.page.viewer.table_columns
+                    position = view.page.column_position("city") or 0
+                    x = header.columnViewportPosition(position) + 20
+                    at = header.viewport().mapToGlobal(QtCore.QPoint(x, header.height() // 2))
+                    menu = view.header_menu("city", "node")
+                else:  # a row of the Columns dock's list
+                    _raise_dock(window, "schema")
+                    pump(qapp, 60)
+                    columns = window.widgets["schema"]
+                    assert isinstance(columns, SchemaWidget)
+                    window.app.state.column = "city"  # selects and scrolls to its row
+                    pump(qapp, 60)
+                    row = next(
+                        r
+                        for r in range(columns.model.rowCount())
+                        if columns.model.column(r).name == "city"
+                    )
+                    rect = columns.table.visualRect(columns.model.index(row, 0))
+                    at = columns.table.viewport().mapToGlobal(rect.center())
+                    column_menu = columns.column_menu("city")
+                    assert column_menu is not None
+                    menu = column_menu
                 menu.popup(at)
                 pump(qapp, 60)
                 sub_action = next(a for a in menu.actions() if a.menu() is not None)
