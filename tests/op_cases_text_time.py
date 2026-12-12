@@ -100,9 +100,17 @@ CASES = {
         {"columns": ["naive"], "tz": "Europe/Berlin", "nonexistent": "shift_forward"},
     ),
     "tz_localize_remove": (dates.TzLocalize, {"columns": ["t"], "tz": None}),
+    "tz_localize_nat": (
+        dates.TzLocalize,
+        {"columns": ["naive"], "tz": "Europe/Berlin", "ambiguous": "NaT", "nonexistent": "NaT"},
+    ),
     "tz_convert": (dates.TzConvert, {"columns": ["t"], "tz": "America/New_York"}),
     "dt_round": (dates.RoundTime, {"columns": ["naive"], "how": "round", "freq": "1min"}),
     "dt_floor": (dates.RoundTime, {"columns": ["t"], "freq": "1h", "suffix": "_hour"}),
+    "dt_floor_dst": (
+        dates.RoundTime,
+        {"columns": ["t"], "freq": "1h", "ambiguous": "NaT", "nonexistent": "shift_forward"},
+    ),
     # time series
     "set_time_column": (timeseries.SetTimeColumn, {"time_column": "t"}),
     "resample": (
@@ -128,9 +136,13 @@ CASES = {
         },
     ),
     "upsample": (timeseries.Upsample, {"time_column": "t", "rule": "20s"}),
-    "upsample_interpolate": (
+    "upsample_asfreq": (
         timeseries.Upsample,
         {"time_column": "naive", "rule": "30s", "method": "asfreq"},
+    ),
+    "upsample_interpolate": (
+        timeseries.Upsample,
+        {"time_column": "naive", "rule": "30s", "method": "interpolate"},
     ),
     "seconds_since_start": (timeseries.SecondsSinceStart, {"time_column": "t"}),
     "detect_gaps": (timeseries.DetectGaps, {"time_column": "t", "max_gap": "30s"}),
@@ -234,9 +246,24 @@ GOLDEN = {
         ")"
     ),
     "tz_localize_remove": 'df = df.assign(t=df["t"].dt.tz_localize(None))',
+    "tz_localize_nat": (
+        "df = df.assign(\n"
+        '    naive=pd.DatetimeIndex(df["naive"]).tz_localize(\n'
+        '        "Europe/Berlin",\n'
+        '        ambiguous="NaT",\n'
+        '        nonexistent="NaT",\n'
+        "    ),\n"
+        ")"
+    ),
     "tz_convert": 'df = df.assign(t=df["t"].dt.tz_convert("America/New_York"))',
     "dt_round": 'df = df.assign(naive=df["naive"].dt.round("1min"))',
     "dt_floor": 'df = df.assign(t_hour=df["t"].dt.floor("1h"))',
+    "dt_floor_dst": (
+        "df = df.assign(\n"
+        '    t=pd.DatetimeIndex(df["t"]).floor("1h", ambiguous="NaT", nonexistent="shift_fo'
+        'rward"),\n'
+        ")"
+    ),
     "set_time_column": 'df = df.sort_values("t", kind="stable", ignore_index=True)',
     "resample": (
         "df = (\n"
@@ -254,7 +281,17 @@ GOLDEN = {
         ")"
     ),
     "upsample": 'df = df.set_index("t").resample("20s").ffill().reset_index()',
-    "upsample_interpolate": 'df = df.set_index("naive").resample("30s").asfreq().reset_index()',
+    "upsample_asfreq": 'df = df.set_index("naive").resample("30s").asfreq().reset_index()',
+    "upsample_interpolate": (
+        "df = (\n"
+        '    df.set_index("naive")\n'
+        '    .resample("30s")\n'
+        "    .asfreq()\n"
+        '    .assign(**df.set_index("naive").select_dtypes("number").resample("30s").interpo'
+        "late())\n"
+        "    .reset_index()\n"
+        ")"
+    ),
     "seconds_since_start": 'df = df.assign(secs=(df["t"] - df["t"].min()).dt.total_seconds())',
     "detect_gaps": (
         "df = df.assign(\n"

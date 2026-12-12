@@ -8,8 +8,9 @@ import pandas as pd
 import pytest
 
 from datacook.engine import Session, default_ops, parser, timecol
+from datacook.engine.frames import Column
 from datacook.engine.ops import OpError, sources
-from datacook.engine.ops.dates import DatetimeParts, ToDatetime
+from datacook.engine.ops.dates import DatetimeParts, RoundTime, ToDatetime, TzLocalize
 from datacook.engine.ops.strings import ChangeCase, FilterText, Test
 from datacook.engine.ops.timeseries import (
     DetectGaps,
@@ -18,6 +19,7 @@ from datacook.engine.ops.timeseries import (
     SecondsSinceStart,
     SetTimeColumn,
     ToleranceBands,
+    Upsample,
 )
 from tests.op_cases_text_time import CASES, GOLDEN, frame
 
@@ -98,6 +100,59 @@ def test_window_params_validation() -> None:
 def test_set_time_column_rejects_text() -> None:
     with pytest.raises(OpError, match="convert it"):
         SetTimeColumn.apply(SetTimeColumn.Params(time_column="s"), frame())
+
+
+def test_set_time_column_takes_dates_not_booleans() -> None:
+    data = pd.DataFrame({
+        "d": pd.Series(["2024-01-02", "2024-01-01"], dtype="date32[pyarrow]"),
+        "d64": pd.Series(["2024-01-02", "2024-01-01"], dtype="date64[pyarrow]"),
+        "b": [True, False],
+        "ab": pd.Series([True, False], dtype="bool[pyarrow]"),
+    })
+    for column in ("d", "d64"):
+        result = SetTimeColumn.apply(SetTimeColumn.Params(time_column=column), data)
+        assert result[column].is_monotonic_increasing
+    for column in ("b", "ab"):
+        with pytest.raises(OpError, match="convert it"):
+            SetTimeColumn.apply(SetTimeColumn.Params(time_column=column), data)
+    date, stamp = Column("d", "date32[day][pyarrow]"), Column("t", "timestamp[us][pyarrow]")
+    assert timecol.infer([date, stamp]) == "t"  # pandas resamples timestamps, not dates
+    assert timecol.infer([Column("b", "bool"), date]) == "d"
+
+
+@pytest.mark.parametrize("variant", ["arrow", "numpy"])
+def test_upsample_interpolates_numbers_only(variant: str) -> None:
+    params = Upsample.Params(time_column="naive", rule="10s", method="interpolate")
+    out = Upsample.apply(params, VARIANTS[variant]())
+    assert out["x"].tolist()[:4] == pytest.approx([1.5, 2.0, 2.5, 3.0])
+    assert out["epoch"].tolist()[:3] == pytest.approx([0.0, 30.0, 60.0])
+    assert out["s"].isna().tolist()[:4] == [False, True, False, True]  # missing in new rows
+    assert out["t"].isna().tolist()[:4] == [False, True, False, False]
+    assert sorted(out.columns) == sorted(frame().columns)
+
+
+@pytest.mark.parametrize("arrow", [True, False])
+def test_dst_options(arrow: bool) -> None:
+    """`ambiguous` / `nonexistent` on numpy datetimes and arrow timestamps (via numpy)."""
+    naive = pd.Series(pd.to_datetime(["2024-10-27 02:30:00", "2024-03-31 02:30:00"]))
+    utc = pd.Series(pd.date_range("2024-10-27 00:30", periods=3, freq="30min", tz="UTC"))
+    data = pd.DataFrame({"naive": naive.astype("timestamp[us][pyarrow]") if arrow else naive})
+    params = TzLocalize.Params(columns=["naive"], tz="Europe/Berlin", ambiguous="NaT")
+    with pytest.raises(Exception, match=r"ambiguous|nonexistent|infer dst"):
+        TzLocalize.apply(params, data)
+    params = TzLocalize.Params(**{**params.model_dump(), "nonexistent": "NaT"})
+    assert TzLocalize.apply(params, data)["naive"].isna().all()
+    berlin = utc.dt.tz_convert("Europe/Berlin")  # 02:30 CEST, 02:00 CET, 02:30 CET
+    data = pd.DataFrame({
+        "t": berlin.astype("timestamp[us, Europe/Berlin][pyarrow]") if arrow else berlin
+    })
+    params = RoundTime.Params(columns=["t"], freq="1h")
+    with pytest.raises(Exception, match=r"ambiguous|infer dst"):
+        RoundTime.apply(params, data)
+    params = RoundTime.Params(columns=["t"], freq="1h", how="ceil", ambiguous="NaT")
+    result = RoundTime.apply(params, data)["t"]
+    assert result.isna().tolist() == [False, True, False]  # 02:00 is ambiguous
+    assert result.dropna().dt.hour.tolist() == [3, 3]
 
 
 def test_parse_does_not_confuse_ops() -> None:

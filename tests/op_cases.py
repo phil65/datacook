@@ -25,6 +25,7 @@ CASES = {
     "sample": (rows.Sample, {"n": 2, "random_state": 7}),
     "drop_duplicates": (rows.DropDuplicates, {"subset": ["s"], "keep": "last"}),
     "fill_missing": (missing.FillMissing, {"value": {"x": 0.0, "s": "?"}}),
+    "fill_missing_fraction": (missing.FillMissing, {"value": {"x": 0.5, "i": 1.5}}),
     "ffill": (missing.FillForward, {}),
     "bfill": (missing.FillBackward, {"limit": 1}),
     "drop_missing": (missing.DropMissing, {"how": "any", "subset": ["x"]}),
@@ -56,7 +57,12 @@ CASES = {
     "reset_index": (rows.ResetIndex, {"drop": True}),
     "abs": (values.Abs, {"columns": ["x"]}),
     "clip": (values.Clip, {"columns": ["x", "i"], "lower": 2.0, "upper": 35.0}),
+    "clip_fraction": (values.Clip, {"columns": ["x", "i"], "lower": 2.5, "upper": 35.5}),
     "replace_values": (values.ReplaceValues, {"to_replace": [3.0], "value": 0.0}),
+    "replace_values_fraction": (
+        values.ReplaceValues,
+        {"to_replace": [10, 20], "value": 15.5, "columns": ["i"]},
+    ),
     "replace_values_missing": (
         values.ReplaceValues,
         {"to_replace": ["a", "d"], "columns": ["s"]},
@@ -65,6 +71,8 @@ CASES = {
     "ffill_columns": (missing.FillForward, {"columns": ["x"]}),
     "fill_statistic": (missing.FillWithStatistic, {"columns": ["x"], "statistic": "median"}),
     "fill_statistic_mode": (missing.FillWithStatistic, {"columns": ["s"], "statistic": "mode"}),
+    "fill_statistic_mean": (missing.FillWithStatistic, {"columns": ["x", "i"]}),
+    "fill_statistic_max": (missing.FillWithStatistic, {"columns": ["i"], "statistic": "max"}),
     "interpolate": (missing.Interpolate, {"columns": ["x"], "limit_direction": "both"}),
     "drop_missing_columns": (missing.DropMissingColumns, {"how": "any"}),
     "isna": (missing.IsMissing, {}),
@@ -129,6 +137,10 @@ CASES = {
             "margins_name": "Total",
             "fill_value": 0.0,
         },
+    ),
+    "pivot_fill_fraction": (
+        reshape.Pivot,
+        {"index": ["s"], "columns": "k", "values": "i", "aggfunc": "sum", "fill_value": 0.5},
     ),
     "crosstab": (reshape.Crosstab, {"index": ["s"], "columns": "k"}),
     "crosstab_shares": (

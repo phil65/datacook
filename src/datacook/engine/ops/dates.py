@@ -198,7 +198,66 @@ class Strftime(series.SeriesOp):
         )
 
 
-class TzLocalize(series.SeriesOp):
+def _ambiguous() -> Any:
+    return Field(
+        "raise",
+        title=N_("Ambiguous times"),
+        description=N_("Times that occur twice when daylight saving time ends."),
+    )
+
+
+def _nonexistent() -> Any:
+    return Field(
+        "raise",
+        title=N_("Nonexistent times"),
+        description=N_("Times skipped when daylight saving time starts."),
+    )
+
+
+class DstSeriesOp(series.SeriesOp):
+    """A `.dt` call with the options `ambiguous` / `nonexistent` (daylight saving time).
+
+    pandas implements some of them only for numpy datetimes (on arrow timestamps
+    `tz_localize` has no `"NaT"`, rounding none at all). With those (`numpy_only()`), the
+    call goes through `pd.DatetimeIndex(df["t"])`, numpy datetimes for every column
+    backend (the result is a numpy column then):
+
+        df = df.assign(t=pd.DatetimeIndex(df["t"]).floor("1h", ambiguous="NaT"))
+    """
+
+    accessor = "dt"
+
+    @classmethod
+    def numpy_only(cls, params: Any) -> bool:
+        raise NotImplementedError
+
+    @classmethod
+    def call(cls, params: Any, obj: Any) -> Any:
+        if not cls.numpy_only(params):
+            return super().call(params, obj)
+        args, kwargs = cls.call_args(params)
+        return getattr(pd.DatetimeIndex(obj), cls.method_name(params))(*args, **kwargs)
+
+    @classmethod
+    def call_code(cls, params: Any, source: str, indent: int = 0) -> str:
+        if not cls.numpy_only(params):
+            return super().call_code(params, source, indent)
+        args, kwargs = cls.call_args(params)
+        func = f"pd.DatetimeIndex({source}).{cls.method_name(params)}"
+        return base.format_call(func, list(map(base.literal, args)), kwargs, indent)
+
+    @classmethod
+    def match_expr(cls, node: ast.expr, var: str) -> tuple[str, dict[str, Any]] | None:
+        match node:  # `pd.DatetimeIndex(x).f(...)` reads as `x.dt.f(...)`; `confirm()` checks
+            case ast.Call(
+                func=ast.Attribute(value=ast.Call(func=func, args=[column], keywords=[]), attr=name)
+            ) if base.dotted_name(func) == "pd.DatetimeIndex":
+                dt = ast.Attribute(column, "dt", ast.Load())
+                node = ast.Call(ast.Attribute(dt, name, ast.Load()), node.args, node.keywords)
+        return super().match_expr(node, var)
+
+
+class TzLocalize(DstSeriesOp):
     id = "tz_localize"
     title = _("Set time zone")
     description = _(
@@ -206,22 +265,17 @@ class TzLocalize(series.SeriesOp):
     )
     category = categories.DATETIME
     icon = "mdi.map-clock"
-    accessor = "dt"
     method = "tz_localize"
     positional = ("tz",)
 
     class Params(series.ColumnParams):
         tz: str | None = Field(title=N_("Time zone"), examples=["Europe/Berlin", "UTC"])
-        ambiguous: Literal["raise", "NaT"] = Field(
-            "raise",
-            title=N_("Ambiguous times"),
-            description=N_("Times that occur twice when daylight saving time ends."),
-        )
-        nonexistent: Literal["raise", "NaT", "shift_forward", "shift_backward"] = Field(
-            "raise",
-            title=N_("Nonexistent times"),
-            description=N_("Times skipped when daylight saving time starts."),
-        )
+        ambiguous: Literal["raise", "NaT"] = _ambiguous()
+        nonexistent: Literal["raise", "NaT", "shift_forward", "shift_backward"] = _nonexistent()
+
+    @classmethod
+    def numpy_only(cls, params: Params) -> bool:
+        return "NaT" in (params.ambiguous, params.nonexistent)
 
 
 class TzConvert(series.SeriesOp):
@@ -243,13 +297,12 @@ class TzConvert(series.SeriesOp):
         )
 
 
-class RoundTime(series.SeriesOp):
+class RoundTime(DstSeriesOp):
     id = "dt_round"
     title = _("Round date / time")
     description = _("Round date / time values down, up or to the nearest multiple of a frequency.")
     category = categories.DATETIME
     icon = "mdi.clock-start"
-    accessor = "dt"
     method_param = "how"
     positional = ("freq",)
 
@@ -261,3 +314,9 @@ class RoundTime(series.SeriesOp):
             min_length=1,
             description=N_("e.g. 1s, 15min, 1h, 1D"),
         )
+        ambiguous: Literal["raise", "NaT"] = _ambiguous()
+        nonexistent: Literal["raise", "NaT", "shift_forward", "shift_backward"] = _nonexistent()
+
+    @classmethod
+    def numpy_only(cls, params: Params) -> bool:
+        return params.ambiguous != "raise" or params.nonexistent != "raise"
