@@ -2,11 +2,12 @@
 
 Two states (the owner's design, 2026-12-12):
 
-- **browse** (no preview open): `widgets/opbrowser.py`, a search field over a tree of the
-  ops grouped by category, "Recently used" on top (`AppSettings.recent_ops`). One click or
-  Enter starts an op through `window.op_actions.start` (the same path as the Steps menu
-  and the palette); ops that cannot start now look disabled, with the reason
-  (`actions.blocker`) in the tooltip. Selecting the dock's tab focuses the search field.
+- **browse** (no preview open): prettyqt's `FilterTree` (groups from
+  `widgets/opbrowser.py`), a search field over a tree of the ops grouped by category,
+  "Recently used" on top (`AppSettings.recent_ops`). One click or Enter starts an op
+  through `window.op_actions.start` (the same path as the Steps menu and the palette); ops
+  that cannot start now look disabled, with the reason (`actions.blocker`) in the tooltip,
+  and starting one shows the reason. Selecting the dock's tab focuses the search field.
 - **edit** (a preview is open): the params form below. "← Operations" goes back: it
   discards the preview, after asking (`confirm_back`) if the form was changed since it
   opened; Apply and Discard also return to browsing.
@@ -40,7 +41,7 @@ import html
 from typing import TYPE_CHECKING
 
 from prettyqt.animations import flash_attention
-from prettyqt.custom_widgets import InfoBar
+from prettyqt.custom_widgets import FilterTree, InfoBar
 from prettyqt.qt import QtCore, QtGui, QtWidgets
 from prettyqt.widgets import activate_dock
 from prettyqt.widgets.dockwidget import find_dock, first_tab_focus_widget
@@ -51,7 +52,7 @@ from datacook.app.actions import blocker, ops_by_category
 from datacook.app.docks.nodetree import node_label
 from datacook.app.uimodules import DockSpec
 from datacook.app.widgets.columnchooser import form_factories
-from datacook.app.widgets.opbrowser import OpBrowser
+from datacook.app.widgets.opbrowser import op_groups
 from datacook.app.widgets.paramsform import ParamsForm
 from datacook.engine import timecol
 from datacook.i18n import _
@@ -109,8 +110,10 @@ class ParamsPanel(QtWidgets.QWidget):
         self.confirm_back: Callable[[], bool] = self._confirm_back
         """Asked before "← Operations" discards a changed form (tests replace it)."""
 
-        self.browser = OpBrowser(ops_by_category(app.session.registry))
-        self.browser.op_activated.connect(self.start_op)
+        self.browser = FilterTree()  # the groups come with `retranslate()`
+        self.browser.setObjectName("ops-browser")
+        self.browser.item_activated.connect(self.start_op)
+        self.browser.blocked_item_activated.connect(self._start_blocked_op)
         self.edit_page = QtWidgets.QWidget()
         self.edit_page.setObjectName("params-edit")
         self.stack = QtWidgets.QStackedWidget()
@@ -190,9 +193,8 @@ class ParamsPanel(QtWidgets.QWidget):
                 app.preview.params_reader = None
 
         self.destroyed.connect(forget_reader)
-        self._update_recent()
-        self._update_blockers()
         self.retranslate()
+        self._update_recent()
         self._on_preview_changed(app.state.preview)
 
     # --- public ------------------------------------------------------------------------
@@ -227,6 +229,9 @@ class ParamsPanel(QtWidgets.QWidget):
         current = self.app.state.current
         self.app.preview.start_add(op_id, [current] if op.n_inputs and current else [])
         return True
+
+    def _start_blocked_op(self, op_id: str, _reason: str) -> None:
+        self.start_op(op_id)  # shows why it cannot start
 
     def form_changed(self) -> bool:
         """Whether the form differs from what it showed when it opened."""
@@ -321,8 +326,15 @@ class ParamsPanel(QtWidgets.QWidget):
         self.cancel_button.setToolTip(str(_("Discard the changes (Esc)")))
         self.back_button.setText(f"← {_('Operations')}")
         self.back_button.setToolTip(str(_("Back to the operations (discards this step)")))
-        self.browser.retranslate()
-        self._update_blockers()
+        browser = self.browser
+        browser.set_placeholder_text(str(_("Search operations…")))
+        browser.search.setToolTip(
+            str(_("Type to filter; Down moves into the list, Enter starts, Esc clears"))
+        )
+        browser.set_empty_text(str(_("No operation matches the search.")))
+        browser.set_recent_title(str(_("Recently used")))
+        browser.set_groups(op_groups(ops_by_category(self.app.session.registry)))
+        self._update_blockers()  # the new rows are all enabled
         if self.form is not None:
             self.form.retranslate()
         self._update_header()
@@ -453,7 +465,7 @@ class ParamsPanel(QtWidgets.QWidget):
     def _update_blockers(self, *_args: object) -> None:
         app = self.app
         blockers = {op.id: r for op in app.session.registry if (r := blocker(app, op)) is not None}
-        self.browser.set_blockers(blockers)
+        self.browser.set_disabled_reasons(blockers)
 
     def _on_dock_visible(self, visible: bool) -> None:
         """The dock's tab was selected (or the dock opened): browsing, type to search."""

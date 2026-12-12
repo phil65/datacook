@@ -9,6 +9,8 @@
   request replaces the old job; a result that no longer matches the displayed frame and
   column is dropped.
 - Categorical columns additionally list their categories (`CategoryModel`).
+- The context menu of a column row is the data view header's "Transform '<column>'" menu
+  (`OpActions.column_menu`), only while the current step is displayed (not the preview).
 - Labels go through `datacook.i18n.translate` (cutepandas `translate=`), retranslated on
   `AppState.language_changed`.
 - While the dock is a tab behind Operations (or closed) no statistics are computed; they
@@ -95,6 +97,8 @@ class SchemaWidget(QtWidgets.QWidget):
         self.table.verticalHeader().setMinimumSectionSize(20)
         self.table.verticalHeader().setDefaultSectionSize(24)
         self.table.horizontalHeader().setStretchLastSection(False)
+        self.table.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._on_context_menu)
         self.profile = ColumnProfileWidget(translate=translate)
         self.profile.setObjectName("column-profile")
         self.profile.title.setWordWrap(True)
@@ -290,6 +294,23 @@ class SchemaWidget(QtWidgets.QWidget):
         if self._selecting or not current.isValid():
             return
         self.app.state.column = self.model.column(current.row()).name
+
+    def column_menu(self, column: str) -> QtWidgets.QMenu | None:
+        """Context menu of a column row: "Transform '<column>'" (None: preview, no actions)."""
+        actions = getattr(self.window(), "op_actions", None)
+        if self._display != "node" or actions is None:
+            return None
+        menu = QtWidgets.QMenu(self)
+        menu.addMenu(actions.column_menu(column, menu))
+        return menu
+
+    def _on_context_menu(self, pos: QtCore.QPoint) -> None:
+        index = self.table.indexAt(pos)
+        if not index.isValid():
+            return
+        if (menu := self.column_menu(str(self.model.column(index.row()).name))) is not None:
+            menu.exec(self.table.viewport().mapToGlobal(pos))
+            menu.deleteLater()
 
     # --- statistics ----------------------------------------------------------------------
     def _clear_profile(self) -> None:

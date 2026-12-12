@@ -101,7 +101,7 @@ feature without a row saying where it went or which owner decision dropped it. O
   only of pinned nodes (`app.held_ids() <= app.pins.pinned_ids()`). Docks in `docks/`
   (`nodetree`, `dataview`, `params`, `schema`, `code`, `messages`, `recipes`, `plots`: pyqtgraph from
   the extra `plots`), widgets in
-  `widgets/`, `actions.py` (Steps menu, command palette and the column header's "Transform" menu from the op registry; `OpActions.start` is the one way to start an op), the "Operations" dock `docks/params.py` (browse: `widgets/opbrowser.py`; edit: the params form), `controllers/project.py`
+  `widgets/`, `actions.py` (Steps menu, command palette and the "Transform '<column>'" menu of the column header and the Columns list, from the op registry; `OpActions.start` is the one way to start an op), the "Operations" dock `docks/params.py` (browse: prettyqt's `FilterTree`, groups from `widgets/opbrowser.py`; edit: the params form), `controllers/project.py`
   (File menu, project files, reader dialog, exports, unsaved-changes prompt). The app runs on
   a plain `QApplication` (why: `application.py` docstring).
 - `src/datacook/i18n.py`: `_()` returns a `LazyText` (translated when used as a string, so

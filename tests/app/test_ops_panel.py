@@ -9,6 +9,7 @@ category tree of every op, a search field, "Recently used") and the edit state o
 from typing import TYPE_CHECKING
 
 import pandas as pd
+from prettyqt.custom_widgets.filtertree import RECENT_ID
 from prettyqt.qt import QtCore, QtTest, QtWidgets
 import pytest
 
@@ -16,10 +17,10 @@ from datacook import i18n
 from datacook.app.actions import CATEGORY_ORDER, RECENT_LIMIT
 from datacook.app.docks.dataview import DataView
 from datacook.app.docks.params import ParamsPanel
+from datacook.app.docks.schema import SchemaWidget
 from datacook.app.mainwindow import MainWindow
 from datacook.app.settings import AppSettings
 from datacook.app.widgets.columnchooser import ColumnChooser
-from datacook.app.widgets.opbrowser import RECENT, ROLE_BLOCKED, match_spans
 from datacook.engine.ops import missing, rows, sources
 from tests.app.conftest import drain
 
@@ -27,6 +28,8 @@ from tests.app.conftest import drain
 if TYPE_CHECKING:
     from collections.abc import Iterator
     import pathlib
+
+    from prettyqt.custom_widgets import FilterTree
 
     from datacook.app.controllers import AppController
     from datacook.app.testing import FakeSession
@@ -74,6 +77,19 @@ def _panel(window: MainWindow) -> ParamsPanel:
     return panel
 
 
+def _group(browser: FilterTree, group_id: str) -> QtWidgets.QTreeWidgetItem:
+    row = browser.group_row(group_id)
+    assert row is not None
+    return row
+
+
+def _blocked(browser: FilterTree, op_id: str) -> str | None:
+    """Why the browser shows `op_id` disabled (None: enabled)."""
+    item = browser.get_item(op_id)
+    assert item is not None
+    return None if item.enabled else item.disabled_reason
+
+
 def _click(tree: QtWidgets.QTreeWidget, item: QtWidgets.QTreeWidgetItem) -> None:
     tree.scrollToItem(item)
     center = tree.visualItemRect(item).center()
@@ -92,13 +108,13 @@ def test_tree_lists_every_op_by_category_in_menu_order(
     used = {op.category.id for op in registry}
     expected_groups = [c.id for c in CATEGORY_ORDER if c.id in used]
     assert browser.visible_groups() == expected_groups  # no recent ops yet: no such group
-    assert sorted(browser.visible_ops()) == sorted(registry.ids())
+    assert sorted(browser.visible_ids()) == sorted(registry.ids())
     for category in expected_groups:
         in_registry = [op.id for op in registry if op.category.id == category]
-        assert browser.visible_ops(category) == in_registry
+        assert browser.visible_ids(category) == in_registry
     # the category rows carry the translated titles, op rows the op titles
-    assert browser.group_item("text").text(0) == "Text"
-    item = browser.op_item("fill_missing")
+    assert _group(browser, "text").text(0) == "Text"
+    item = browser.item_row("fill_missing")
     assert item is not None
     assert item.text(0) == "Fill missing values"
     assert "Replace missing values" in item.toolTip(0)
@@ -108,24 +124,20 @@ def test_ops_that_cannot_start_look_disabled_with_a_reason(
     app: AppController, fake: FakeSession, window: MainWindow
 ) -> None:
     browser = _panel(window).browser
-    head = browser.op_item("head")
-    reader = browser.op_item("read_csv")
-    merge = browser.op_item("merge")
-    assert head is not None
-    assert reader is not None
-    assert merge is not None
-    assert "Select a step first" in head.data(0, ROLE_BLOCKED)
-    assert "Select a step first" in head.toolTip(0)
-    assert reader.data(0, ROLE_BLOCKED) is None  # imports start a new table
+    assert "Select a step first" in (_blocked(browser, "head") or "")
+    row = browser.item_row("head")
+    assert row is not None
+    assert "Select a step first" in row.toolTip(0)
+    assert _blocked(browser, "read_csv") is None  # imports start a new table
     _root(app, fake)
-    assert head.data(0, ROLE_BLOCKED) is None
-    assert "second table" in merge.data(0, ROLE_BLOCKED)  # only one table so far
+    assert _blocked(browser, "head") is None
+    assert "second table" in (_blocked(browser, "merge") or "")  # only one table so far
     other = app.commands.add_node(sources.InlineData.record(data={"y": [1]}))
     drain(app)
-    assert merge.data(0, ROLE_BLOCKED) is None
+    assert _blocked(browser, "merge") is None
     app.commands.remove_subtree(other)
     drain(app)
-    assert merge.data(0, ROLE_BLOCKED) is not None
+    assert _blocked(browser, "merge") is not None
 
 
 # --- search ------------------------------------------------------------------------------
@@ -133,9 +145,9 @@ def test_ops_that_cannot_start_look_disabled_with_a_reason(
 
 def test_search_filters_highlights_and_restores(app: AppController, window: MainWindow) -> None:
     browser = _panel(window).browser
-    browser.group_item("text").setExpanded(True)
+    _group(browser, "text").setExpanded(True)
     browser.set_filter("missing")
-    shown = browser.visible_ops()
+    shown = browser.visible_ids()
     assert "fill_missing" in shown
     assert "sort_rows" not in shown
     registry = app.session.registry
@@ -144,33 +156,26 @@ def test_search_filters_highlights_and_restores(app: AppController, window: Main
         text = f"{op.title} {op.description} {op.category.title} {op.id}".lower()
         assert "missing" in text
     assert "nan" in browser.visible_groups()
-    assert browser.group_item("nan").isExpanded()
-    assert browser.tree.delegate.terms == ["missing"]
+    assert _group(browser, "nan").isExpanded()
+    assert browser.delegate.query == "missing"
     # the best match (title starts with the term) is selected: Enter starts it
-    current = browser.current_op()
+    current = browser.get_current_id()
     assert current is not None
     assert str(registry.get(current).title).lower().startswith("missing")
     # every term must match; pandas names and ids count
     browser.set_filter("fillna")
-    assert browser.visible_ops() == ["fill_missing"]
+    assert browser.visible_ids() == ["fill_missing"]
     browser.set_filter("sort_values")
-    assert browser.visible_ops() == ["sort_rows"]
+    assert browser.visible_ids() == ["sort_rows"]
     browser.set_filter("no such operation")
-    assert browser.visible_ops() == []
+    assert browser.visible_ids() == []
     assert browser.empty_label.isVisibleTo(browser)
     # cleared: everything back, the groups as the user left them
     browser.clear_filter()
-    assert sorted(browser.visible_ops()) == sorted(registry.ids())
-    assert browser.group_item("text").isExpanded()
-    assert not browser.group_item("nan").isExpanded()
+    assert sorted(browser.visible_ids()) == sorted(registry.ids())
+    assert _group(browser, "text").isExpanded()
+    assert not _group(browser, "nan").isExpanded()
     assert not browser.empty_label.isVisibleTo(browser)
-
-
-def test_match_spans() -> None:
-    assert match_spans("Fill missing values", ["missing"]) == [(5, 12)]
-    assert match_spans("aaa", ["a", "aa"]) == [(0, 3)]
-    assert match_spans("Sort rows", ["ROWS".lower(), "so"]) == [(0, 2), (5, 9)]
-    assert match_spans("x", []) == []
 
 
 def test_search_follows_the_language(app: AppController, window: MainWindow) -> None:
@@ -179,13 +184,13 @@ def test_search_follows_the_language(app: AppController, window: MainWindow) -> 
     browser = _panel(window).browser
     set_language(app, "de")
     assert window.docks["params"].windowTitle() == "Operationen"
-    item = browser.op_item("fill_missing")
+    item = browser.item_row("fill_missing")
     assert item is not None
     assert item.text(0) == str(missing.FillMissing.title) != "Fill missing values"
     browser.set_filter(str(missing.FillMissing.title).split()[0].lower())
-    assert "fill_missing" in browser.visible_ops()
+    assert "fill_missing" in browser.visible_ids()
     browser.set_filter("fill missing")  # the English title still finds it
-    assert "fill_missing" in browser.visible_ops()
+    assert "fill_missing" in browser.visible_ids()
     assert _panel(window).back_button.text().endswith("Operationen")
 
 
@@ -198,13 +203,13 @@ def test_click_starts_the_op_and_switches_to_the_form(
     root = _root(app, fake)
     panel = _panel(window)
     browser = panel.browser
-    group = browser.group_item("rows")
+    group = _group(browser, "rows")
     _click(browser.tree, group)  # a category row opens / closes
     assert group.isExpanded()
     _click(browser.tree, group)
     assert not group.isExpanded()
     group.setExpanded(True)
-    item = browser.op_item(rows.Head.id)
+    item = browser.item_row(rows.Head.id)
     assert item is not None
     _click(browser.tree, item)
     spec = app.state.preview
@@ -228,14 +233,14 @@ def test_keyboard_search_down_enter(
     browser.focus_search()
     qtbot.waitUntil(lambda: window.focusWidget() is browser.search)
     QtTest.QTest.keyClicks(browser.search, "sort")
-    assert browser.visible_ops() == ["sort_columns", "sort_rows"] or "sort_rows" in (
-        browser.visible_ops()
+    assert browser.visible_ids() == ["sort_columns", "sort_rows"] or "sort_rows" in (
+        browser.visible_ids()
     )
     QtTest.QTest.keyClick(browser.search, Key.Key_Down)
     assert window.focusWidget() is browser.tree
     current = browser.tree.currentItem()
     assert current is not None
-    while browser.current_op() != "sort_rows":
+    while browser.get_current_id() != "sort_rows":
         QtTest.QTest.keyClick(browser.tree, Key.Key_Down)
     QtTest.QTest.keyClick(browser.tree, Key.Key_Return)
     spec = app.state.preview
@@ -273,8 +278,8 @@ def test_a_blocked_op_says_why(app: AppController, window: MainWindow) -> None:
     messages = []
     app.message_posted.connect(messages.append)
     browser = _panel(window).browser
-    browser.group_item("rows").setExpanded(True)
-    item = browser.op_item(rows.Head.id)
+    _group(browser, "rows").setExpanded(True)
+    item = browser.item_row(rows.Head.id)
     assert item is not None
     _click(browser.tree, item)
     assert app.state.preview is None
@@ -349,7 +354,7 @@ def test_recently_used_is_recorded_and_persisted(
 ) -> None:
     root = _root(app, fake)
     browser = _panel(window).browser
-    assert RECENT not in browser.visible_groups()
+    assert RECENT_ID not in browser.visible_groups()
     app.preview.start_add(rows.Head.id, [root])
     app.preview.commit()
     drain(app)
@@ -358,9 +363,9 @@ def test_recently_used_is_recorded_and_persisted(
     app.preview.commit()
     drain(app)
     assert app.state.settings.recent_ops == (rows.Tail.id, rows.Head.id)
-    assert browser.visible_groups()[0] == RECENT
-    assert browser.visible_ops(RECENT) == [rows.Tail.id, rows.Head.id]
-    assert browser.group_item(RECENT).isExpanded()
+    assert browser.visible_groups()[0] == RECENT_ID
+    assert browser.visible_ids(RECENT_ID) == [rows.Tail.id, rows.Head.id]
+    assert _group(browser, RECENT_ID).isExpanded()
     # discarded previews and edits do not count; the list is bounded
     app.state.current = root
     app.preview.start_add(rows.SortRows.id, [root])
@@ -375,12 +380,12 @@ def test_recently_used_is_recorded_and_persisted(
     assert len(app.state.settings.recent_ops) == RECENT_LIMIT
     # a recent row starts the op like its category row
     recent = app.state.settings.recent_ops
-    item = browser.op_item(recent[0], RECENT)
+    item = browser.item_row(recent[0], RECENT_ID)
     assert item is not None
-    assert browser.op_item(recent[0]) is not item
+    assert browser.item_row(recent[0]) is not item
     # hidden while searching (no duplicates)
     browser.set_filter("a")
-    assert RECENT not in browser.visible_groups()
+    assert RECENT_ID not in browser.visible_groups()
     browser.clear_filter()
     # persisted with the settings file
     path = tmp_path / "settings.json"
@@ -441,6 +446,36 @@ def test_header_menu_transform_prefills_the_column(
     app.preview.cancel()
     # the preview table's header has no Transform menu (that table is not a step)
     assert view.header_menu("x", "preview").findChild(QtWidgets.QMenu) is None
+
+
+def test_column_list_has_the_transform_menu(qtbot, app: AppController, fake: FakeSession) -> None:
+    modules = ("datacook.app.docks.schema", "datacook.app.docks.params", "datacook.app.actions")
+    win = MainWindow(app, modules=modules)
+    qtbot.addWidget(win)
+    win.show()
+    root = _root(app, fake)
+    columns = win.widgets["schema"]
+    assert isinstance(columns, SchemaWidget)
+    menu = columns.column_menu("s")
+    assert menu is not None
+    transform = menu.findChild(QtWidgets.QMenu, "menu-transform-column")
+    assert transform is not None
+    assert transform.title() == "Transform 's'"
+    found = _transform_actions(transform)  # the data view header's menu (by column kind)
+    assert "str_case" in found
+    assert "abs" not in found
+    found["str_case"].trigger()  # ty: ignore[unresolved-attribute]
+    spec = app.state.preview
+    assert spec is not None
+    assert (spec.op_id, spec.inputs) == ("str_case", (root,))
+    panel = _panel(win)
+    assert panel.form is not None
+    assert panel.form.get_editor("columns").get_value() == ["s"]  # ty: ignore[unresolved-attribute]
+    # while the preview is displayed the list shows the preview's columns: no menu
+    app.state.display = "preview"
+    assert columns.column_menu("s") is None
+    app.preview.cancel()
+    win.close()
 
 
 # --- required values ---------------------------------------------------------------------

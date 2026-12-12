@@ -251,8 +251,7 @@ class OpActions(QtCore.QObject):
         """
         menu = QtWidgets.QMenu(str(_("Transform '{column}'")).format(column=column), parent)
         menu.setObjectName("menu-transform-column")
-        color = menu.palette().color(QtGui.QPalette.ColorRole.Text).name()  # dark themes
-        menu.setIcon(_icon("mdi.function-variant", color))
+        menu.setIcon(_icon("mdi.function-variant"))
         app = self.app
         current = app.state.current
         summary = app.session.summary(current) if current is not None else None
@@ -267,10 +266,10 @@ class OpActions(QtCore.QObject):
                 continue
             category = op.category
             if (sub := subs.get(category.id)) is None:
-                sub = menu.addMenu(_icon(category.icon, color), str(category.title))
+                sub = menu.addMenu(_icon(category.icon), str(category.title))
                 sub.setObjectName(f"menu-transform-{category.id}")
                 subs[category.id] = sub
-            action = sub.addAction(_icon(op.icon, color), str(op.title))
+            action = sub.addAction(_icon(op.icon), str(op.title))
             action.setObjectName(f"transform-{op.id}")
             action.setData(op.id)
             action.setToolTip(str(op.description))
@@ -345,9 +344,9 @@ class OpActions(QtCore.QObject):
         return [n.id for i, n in enumerate(candidates) if items.item(i).checkState() == checked]
 
 
-def _icon(name: str, color: str | None = None) -> QtGui.QIcon:
+def _icon(name: str) -> QtGui.QIcon:
     try:
-        return iconprovider.get_icon(name, color=color)
+        return iconprovider.get_icon(name)
     except Exception:  # noqa: BLE001 - an unknown icon name must not break a menu
         logger.debug("no icon %r", name)
         return QtGui.QIcon()
