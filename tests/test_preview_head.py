@@ -7,6 +7,9 @@ than the rows. `Session.evaluate(..., head=n)` uses the path and returns the sam
 """
 
 import contextlib
+import io
+import pathlib
+import sqlite3
 
 import numpy as np
 import pandas as pd
@@ -408,3 +411,191 @@ def test_drop_duplicates_last_head_gives_up_early(monkeypatch: pytest.MonkeyPatc
     assert rows.DropDuplicates._prefix_kept_last(params, df, 5) is None
     assert len(taken) <= 1
     _same_head(rows.DropDuplicates, params, df, 5)  # the whole frame is checked instead
+
+
+# --- readers: the preview reads only the start of the file ----------------------------------
+
+R = 500  # rows of the reader files (several Parquet row groups / Feather record batches)
+READER_HEADS = [0, 1, 7, R + 10]
+
+
+def _reader_frame() -> pd.DataFrame:
+    """Types every format stores; missing values only after the first rows."""
+    rng = np.random.default_rng(2)
+    df = pd.DataFrame({
+        "i": rng.integers(-50, 50, R),
+        "f": rng.normal(size=R).round(3),
+        "s": rng.choice(["alpha", "beta", "gamma, delta", 'q"uote'], R),
+        "b": rng.random(R) < 0.5,
+        "t": pd.date_range("2024-01-01", periods=R, freq="37min"),
+    })
+    df.loc[[300, 410], ["f", "s"]] = None
+    return df
+
+
+def _write_readers(tmp_path) -> dict[str, str]:
+    """One file per format (and variant); keys name them."""
+    import sqlite3
+
+    df = _reader_frame()
+    paths = {}
+    paths["parquet"] = str(tmp_path / "plain.parquet")
+    df.to_parquet(paths["parquet"], row_group_size=64)
+    # a RangeIndex not starting at 0, with a name: restored from the pandas metadata
+    paths["parquet_range"] = str(tmp_path / "range.parquet")
+    df.set_axis(pd.RangeIndex(10, 10 + 2 * R, 2, name="row")).to_parquet(
+        paths["parquet_range"], row_group_size=64
+    )
+    paths["parquet_index"] = str(tmp_path / "index.parquet")  # a stored index column
+    df.set_index("s").assign(c=pd.Categorical(df["s"].fillna("x"))).to_parquet(
+        paths["parquet_index"], row_group_size=64
+    )
+    paths["feather"] = str(tmp_path / "data.feather")
+    df.to_feather(paths["feather"], chunksize=64)
+    paths["csv"] = str(tmp_path / "data.csv")
+    df.to_csv(paths["csv"], index=False)
+    paths["csv_gz"] = str(tmp_path / "data.csv.gz")
+    df.to_csv(paths["csv_gz"], index=False, sep=";")
+    paths["jsonl"] = str(tmp_path / "data.jsonl")
+    df.to_json(paths["jsonl"], orient="records", lines=True, date_format="iso")
+    paths["xlsx"] = str(tmp_path / "data.xlsx")
+    df.head(120).to_excel(paths["xlsx"], index=False)
+    paths["sqlite"] = str(tmp_path / "data.sqlite")
+    with contextlib.closing(sqlite3.connect(paths["sqlite"])) as con:
+        df.assign(t=df["t"].astype(str)).to_sql("data", con, index=False)
+    return paths
+
+
+READER_CASES = [
+    ("parquet", sources.ReadParquet, {}),
+    ("parquet", sources.ReadParquet, {"columns": ["s", "i"], "dtype_backend": "numpy_nullable"}),
+    ("parquet_range", sources.ReadParquet, {}),
+    ("parquet_range", sources.ReadParquet, {"columns": ["t"]}),
+    ("parquet_index", sources.ReadParquet, {}),
+    ("parquet_index", sources.ReadParquet, {"columns": ["c", "f"]}),
+    ("feather", sources.ReadFeather, {}),
+    ("feather", sources.ReadFeather, {"columns": ["t", "s"], "dtype_backend": "numpy_nullable"}),
+    ("csv", sources.ReadCsv, {}),
+    ("csv", sources.ReadCsv, {"usecols": ["s", "f"], "dtype_backend": "numpy_nullable"}),
+    ("csv", sources.ReadCsv, {"sep": None, "engine": "python", "nrows": 3}),  # user's nrows
+    ("csv", sources.ReadCsv, {"engine": "pyarrow"}),
+    ("csv", sources.ReadCsv, {"engine": "pyarrow", "usecols": ["t", "i"], "index_col": "i"}),
+    ("csv", sources.ReadCsv, {"engine": "pyarrow", "dtype_backend": "numpy_nullable"}),
+    ("csv_gz", sources.ReadCsv, {"engine": "pyarrow", "sep": ";", "header": None}),
+    ("jsonl", sources.ReadJson, {"lines": True}),
+    ("jsonl", sources.ReadJson, {"lines": True, "dtype_backend": "numpy_nullable"}),
+    ("xlsx", sources.ReadExcel, {}),
+    ("xlsx", sources.ReadExcel, {"usecols": "A:C", "skiprows": 2, "header": None}),
+    ("sqlite", sources.ReadSqlite, {"query": "SELECT * FROM data"}),
+    ("sqlite", sources.ReadSqlite, {"query": "SELECT s, t FROM data", "parse_dates": ["t"]}),
+    (
+        "sqlite",
+        sources.ReadSqlite,
+        {"query": "SELECT i, f FROM data", "dtype_backend": "numpy_nullable", "dtype": "string"},
+    ),
+]
+
+
+@pytest.fixture(scope="module")
+def reader_files(tmp_path_factory) -> dict[str, str]:
+    return _write_readers(tmp_path_factory.mktemp("readers"))
+
+
+@pytest.mark.parametrize(("file", "op", "params"), READER_CASES, ids=str)
+def test_reader_heads_equal_the_full_read(
+    reader_files, file: str, op, params: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sources, "CSV_PREFIX_BYTES", 512)  # the prefix has to grow
+    record = op.Params(path=reader_files[file], **params)
+    full = op.apply(record)
+    for n in READER_HEADS:
+        head = op.apply_head(record, n)
+        assert head is not None, n
+        pd.testing.assert_frame_equal(head, full.head(n), check_exact=True)
+        assert list(head.dtypes) == list(full.dtypes)
+
+
+def test_reader_heads_read_only_the_start(reader_files, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The reader call gets only the start of the file or is asked for the shown rows only.
+
+    Parquet, Feather, PyArrow CSV: a buffer of the first rows; the others: `nrows`, SQLite
+    `chunksize`.
+    """
+    monkeypatch.setattr(sources, "CSV_PREFIX_BYTES", 512)
+    calls: list[tuple[str, object, dict]] = []
+    for name in ("read_parquet", "read_feather", "read_csv", "read_json", "read_excel"):
+        original = getattr(pd, name)
+
+        def spy(source, *args, __name=name, __original=original, **kwargs):
+            calls.append((__name, source, kwargs))
+            return __original(source, *args, **kwargs)
+
+        monkeypatch.setattr(pd, name, spy)
+    original_sql = pd.read_sql_query
+
+    def sql_spy(query, con, **kwargs):
+        calls.append(("read_sql_query", query, kwargs))
+        return original_sql(query, con, **kwargs)
+
+    monkeypatch.setattr(pd, "read_sql_query", sql_spy)
+    cases = [
+        ("parquet", sources.ReadParquet, {}),
+        ("feather", sources.ReadFeather, {}),
+        ("csv", sources.ReadCsv, {"engine": "pyarrow"}),
+        ("csv", sources.ReadCsv, {}),
+        ("jsonl", sources.ReadJson, {"lines": True}),
+        ("xlsx", sources.ReadExcel, {}),
+        ("sqlite", sources.ReadSqlite, {"query": "SELECT * FROM data"}),
+    ]
+    size = pathlib.Path(reader_files["csv"]).stat().st_size
+    with Session() as s:
+        for file, op, params in cases:
+            calls.clear()
+            head = s.evaluate(op.record(path=reader_files[file], **params), head=4)
+            assert len(head) == 4
+            [(_name, source, kwargs)] = calls
+            if op is sources.ReadSqlite:
+                assert kwargs["chunksize"] == 4
+            elif "engine" in params or op in {sources.ReadParquet, sources.ReadFeather}:
+                assert isinstance(source, io.BytesIO), op.id
+                assert len(source.getvalue()) < size
+            else:
+                assert source == reader_files[file]
+                assert kwargs["nrows"] == 4
+
+
+def test_reader_heads_fall_back_to_the_full_read(tmp_path) -> None:
+    """None (the full read) where the start of the file is not enough or not safe to cut."""
+    path = tmp_path / "data.csv"
+    _reader_frame().to_csv(path, index=False)
+    for params in (
+        {"skipfooter": 1},
+        {"engine": "pyarrow", "encoding": "utf-16"},
+        {"engine": "pyarrow", "compression": "zip"},
+    ):
+        csv_params = sources.ReadCsv.Params(path=str(path), **params)
+        assert sources.ReadCsv.apply_head(csv_params, 5) is None
+    json_params = sources.ReadJson.Params(path=str(path), lines=False)
+    assert sources.ReadJson.apply_head(json_params, 5) is None
+    tar = tmp_path / "data.csv.tar"
+    tar.write_bytes(b"")
+    tar_params = sources.ReadCsv.Params(path=str(tar), engine="pyarrow")
+    assert sources.ReadCsv.apply_head(tar_params, 5) is None
+
+
+def test_sqlite_head_is_read_only(tmp_path: pathlib.Path) -> None:
+    """The preview of a query must not change the database (as the full read, #8)."""
+    db = tmp_path / "test.db"
+    with contextlib.closing(sqlite3.connect(db)) as con:
+        con.execute("CREATE TABLE t(a INTEGER)")
+        con.execute("INSERT INTO t VALUES (1)")
+        con.commit()
+    params = sources.ReadSqlite.Params(path=str(db), query="DELETE FROM t RETURNING a")
+    with pytest.raises(Exception, match="readonly"):
+        sources.ReadSqlite.apply_head(params, 5)
+    with contextlib.closing(sqlite3.connect(db)) as con:
+        assert con.execute("SELECT count(*) FROM t").fetchone() == (1,)
+    missing = sources.ReadSqlite.Params(path=str(tmp_path / "missing.db"), query="SELECT 1")
+    with pytest.raises(Exception):  # noqa: B017, PT011
+        sources.ReadSqlite.apply_head(missing, 5)
+    assert not (tmp_path / "missing.db").exists()
