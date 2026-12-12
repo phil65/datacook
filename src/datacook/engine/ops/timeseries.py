@@ -58,7 +58,8 @@ class SetTimeColumn(base.Op):
         frame = inputs[0]
         _check_column(frame, params.time_column)
         dtype = frame[params.time_column].dtype
-        if not (is_datetime(str(dtype)) or pd.api.types.is_numeric_dtype(dtype)):
+        numeric = pd.api.types.is_numeric_dtype(dtype) and not pd.api.types.is_bool_dtype(dtype)
+        if not (is_datetime(str(dtype)) or numeric):
             msg = f"{params.time_column!r} is {dtype}: convert it to date / time first"
             raise base.OpError(msg)
         return frame.sort_values(params.time_column, kind="stable", ignore_index=True)
@@ -250,6 +251,12 @@ class Resample(base.Op):
 
 
 class Upsample(base.Op):
+    """`df.set_index("t").resample("1s").ffill().reset_index()`.
+
+    Interpolation works on numbers only: the other columns are missing in new rows (as with
+    `asfreq`), `.assign(**<the numeric columns interpolated>)` on the `asfreq()` result.
+    """
+
     id = "upsample"
     title = _("Upsample")
     description = _(
@@ -270,15 +277,24 @@ class Upsample(base.Op):
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
         frame = inputs[0]
         _check_column(frame, params.time_column)
-        resampler = frame.set_index(params.time_column).resample(params.rule)
-        return getattr(resampler, params.method)().reset_index()
+        indexed = frame.set_index(params.time_column)
+        resampler = indexed.resample(params.rule)
+        if params.method != "interpolate":
+            return getattr(resampler, params.method)().reset_index()
+        numbers = indexed.select_dtypes("number").resample(params.rule).interpolate()
+        return resampler.asfreq().assign(**numbers).reset_index()
 
     @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
         var = inputs[0]
         column, rule = base.literal(params.time_column), base.literal(params.rule)
+        indexed = f"{var}.set_index({column})"
+        if params.method != "interpolate":
+            return f"{output} = {indexed}.resample({rule}).{params.method}().reset_index()"
+        numbers = f'{indexed}.select_dtypes("number").resample({rule}).interpolate()'
         return (
-            f"{output} = {var}.set_index({column}).resample({rule}).{params.method}().reset_index()"
+            f"{output} = (\n    {indexed}\n    .resample({rule})\n    .asfreq()\n"
+            f"    .assign(**{numbers})\n    .reset_index()\n)"
         )
 
     @classmethod
@@ -286,7 +302,17 @@ class Upsample(base.Op):
         assign = base.assignment(stmt)
         if assign is None:
             return None
-        chain = series.unchain(assign[1])
+        value, method = assign[1], None
+        match value:  # interpolation: `....asfreq().assign(**...).reset_index()`
+            case ast.Call(
+                func=ast.Attribute(
+                    value=ast.Call(func=ast.Attribute(value=receiver, attr="assign")),
+                    attr="reset_index",
+                )
+            ):
+                value = ast.Call(ast.Attribute(receiver, "reset_index", ast.Load()), [], [])
+                method = "interpolate"
+        chain = series.unchain(value)
         if chain is None:
             return None
         root, links = chain
@@ -304,7 +330,7 @@ class Upsample(base.Op):
         try:
             column = base.literal_value(links[0].args[0])
             rule = base.literal_value(links[1].args[0])
-            params = cls.Params(time_column=column, rule=rule, method=links[2].name)  # ty: ignore[invalid-argument-type]
+            params = cls.Params(time_column=column, rule=rule, method=method or links[2].name)  # ty: ignore[invalid-argument-type]
         except ValueError:
             return None
         return series.confirm(cls, params, [root.id], assign[0], stmt)
