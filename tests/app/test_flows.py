@@ -370,6 +370,16 @@ def test_free_memory_drops_unpinned_and_releases_allocator_memory(
     monkeypatch.setattr(allocator, "release", lambda: released.append(True))
     assert app.free_memory() == (root,)  # b + its parent a are pinned
     assert released == [True]
+    assert fake.dropped_evaluated == 1  # the engine's kept preview result too
+
+
+def test_closing_a_preview_releases_the_kept_result(app: AppController, fake: FakeSession) -> None:
+    _root, a, _b = _chain(app)
+    app.preview.start_add("head", [a], rows.Head.Params(n=1))
+    drain(app)
+    before = fake.dropped_evaluated
+    app.preview.cancel()
+    assert fake.dropped_evaluated == before + 1
 
 
 def test_invalidated_shown_node_drops_frame(app: AppController, fake: FakeSession) -> None:

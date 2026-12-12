@@ -90,6 +90,7 @@ class AppController(QtCore.QObject):
         dropped = tuple(n for n in self.session.cached_ids() if n not in pinned)
         for nid in dropped:
             self.session.drop(nid)
+        self.session.drop_evaluated()
         allocator.release()
         return dropped
 

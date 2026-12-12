@@ -34,13 +34,19 @@ Event and threading contract (the app's views build on this):
   Pinned nodes (`pin`/`unpin`, e.g. the selected node and its parent) are not evicted.
   Summaries (shape, schema, bytes) survive eviction until the node's generation changes.
 - **Previews.** `evaluate(record, parents)` computes a candidate op (e.g. a params form
-  with unsaved edits) on committed parents without touching the tree or caching the result;
+  with unsaved edits) on committed parents without touching the tree;
   `request_evaluate` does the same on the executor; its `Request.is_stale()` is true once a
   parent was edited or removed after the request was made. With `head=n` only the first `n`
   rows are returned, and ops that can compute them without the rest (`Op.apply_head`:
   sort = top-k, filters = only the first matches taken, element-wise text / date ops on the
   first rows) do so: such a result is a head only and must never stand in for a node's
   full frame.
+  The full result of the last evaluation (ops with inputs only) is kept while it fits in the
+  budget without evicting anything: when a node with the same record on the same parents (same
+  generations) is materialised next, i.e. the preview is committed, it is used instead of
+  computing the op again. Only full results are kept, never a head from `apply_head`. It counts
+  in `memory().used` (not as a cached node), is evicted first like any old frame, and
+  `drop_evaluated()` releases it (preview closed, "Free memory").
 """
 
 from dataclasses import dataclass
@@ -157,6 +163,19 @@ class Request:
         self.future.add_done_callback(lambda _f: fn(self))
 
 
+_EVALUATED = "\0evaluated"
+"""Cache key of the kept preview result (never a node id: those are generated)."""
+
+
+@dataclass(frozen=True, slots=True)
+class _Evaluated:
+    """What the kept preview result was computed from (see `Session._keep_evaluated`)."""
+
+    record: OpRecord
+    parents: tuple[str, ...]
+    generations: tuple[int, ...]
+
+
 @dataclass(slots=True)
 class _Inflight:
     """One running computation of a node; waiters read its outcome after `done`."""
@@ -183,6 +202,7 @@ class Session:
         self._summaries: dict[str, tuple[int, FrameSummary]] = {}
         self._errors: dict[str, tuple[int, BaseException]] = {}
         self._inflight: dict[str, _Inflight] = {}
+        self._evaluated: _Evaluated | None = None
         self._generation = 0  # session-wide counter, see `_next_generation`
         self._callbacks: tuple[Callback, ...] = ()
         self._executor = executor
@@ -492,13 +512,25 @@ class Session:
 
     def memory(self) -> MemoryStats:
         with self._lock:
-            keys = self._cache.keys()
+            keys = self._cached_node_ids()
             pinned = sum(1 for k in self._nodes if self._cache.is_pinned(k))
             return MemoryStats(self._cache.used, self._cache.budget, len(keys), pinned)
 
     def cached_ids(self) -> tuple[str, ...]:
         with self._lock:
-            return tuple(self._cache.keys())
+            return tuple(self._cached_node_ids())
+
+    def _cached_node_ids(self) -> list[str]:
+        keys = self._cache.keys()
+        if _EVALUATED in keys:
+            keys.remove(_EVALUATED)
+        return keys
+
+    def drop_evaluated(self) -> None:
+        """Release the kept result of the last preview evaluation (see "Previews")."""
+        with self._lock:
+            self._evaluated = None
+            self._cache.discard(_EVALUATED)
 
     def is_cached(self, node_id: str) -> bool:
         with self._lock:
@@ -523,6 +555,7 @@ class Session:
             self._emit_evicted([node_id])
 
     def _emit_evicted(self, evicted: Sequence[str]) -> None:
+        evicted = [k for k in evicted if k != _EVALUATED]
         if evicted:
             self._emit(Event(EventKind.EVICTED, tuple(evicted)))
 
@@ -632,6 +665,8 @@ class Session:
                 self._abandon(node_id, inflight)
 
     def _compute(self, node: Node, token: _Token | None) -> Frame:
+        if (kept := self._take_evaluated(node)) is not None:
+            return kept
         inputs = [self._materialize(p, token) for p in node.parents]
         if token is not None:
             token.check()
@@ -674,6 +709,37 @@ class Session:
         except Exception as e:
             raise OpError(f"{op.id}: {type(e).__name__}: {e}") from e
 
+    def _take_evaluated(self, node: Node) -> Frame | None:
+        """The kept preview result if it was computed for exactly this node's inputs."""
+        with self._lock:
+            kept = self._evaluated
+            if kept is None or kept.record != node.record or kept.parents != node.parents:
+                return None
+            generations = tuple(self._nodes[p].generation for p in node.parents)
+            frame = self._cache.get(_EVALUATED, 0) if generations == kept.generations else None
+            self._evaluated = None
+            self._cache.discard(_EVALUATED)
+            return frame
+
+    def _keep_evaluated(
+        self, record: OpRecord, parents: Sequence[str], generations: Mapping[str, int], frame: Frame
+    ) -> None:
+        """Keep a preview's full result for its commit, if it fits without evicting."""
+        if not parents or len(generations) != len(set(parents)):
+            return  # readers (the file may change) / a parent was removed meanwhile
+        buffers = frames.buffers(frame)  # outside the lock
+        with self._lock:
+            self._evaluated = None
+            self._cache.discard(_EVALUATED)
+            if self._closed or not self._cache.fits(buffers):
+                return
+            current = tuple(n.generation if (n := self._nodes.get(p)) else -1 for p in parents)
+            expected = tuple(generations[p] for p in parents)
+            if current != expected:
+                return  # a parent changed while the op ran: the result is already stale
+            self._cache.put(_EVALUATED, 0, frame, buffers)
+            self._evaluated = _Evaluated(record, tuple(parents), expected)
+
     def request(self, node_id: str) -> Request:
         """Materialise on the executor; returns a cancellable handle."""
         with self._lock:
@@ -689,7 +755,7 @@ class Session:
         *,
         head: int | None = None,
     ) -> Frame:
-        """Compute a candidate op on committed parents (preview); nothing is stored."""
+        """Compute a candidate op on committed parents (preview); see "Previews"."""
         return self._evaluate(record, parents, head, None)
 
     def _evaluate(
@@ -700,12 +766,16 @@ class Session:
         token: _Token | None,
     ) -> Frame:
         ids = [p if isinstance(p, str) else p.id for p in parents]
+        generations = self.generations(ids)  # before the inputs: see `_keep_evaluated`
         inputs = [self._materialize(p, token) for p in ids]
         if token is not None:
             token.check()
         if head is not None and (part := self._apply_head(record, inputs, head)) is not None:
+            self.drop_evaluated()  # an older full result is not this evaluation's
             return part  # a head only: never kept or reused as a node's full frame
         result = self._apply(record, inputs)
+        if token is None or not token.cancelled:
+            self._keep_evaluated(record, ids, generations, result)
         if head is None:
             return result
         sliced = frames.window(result, 0, head)
