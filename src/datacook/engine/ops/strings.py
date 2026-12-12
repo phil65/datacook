@@ -5,6 +5,7 @@ Joining columns as text is "Combine columns" (`ops/columns.py`).
 """
 
 import ast
+import re
 from typing import TYPE_CHECKING, Any, Literal, Self
 
 from pydantic import Field, model_validator
@@ -262,7 +263,11 @@ class FilterText(base.Op):
 
 
 class _ExpandOp(base.Op):
-    """Text -> several new columns: `df.join(df["a"].str.<method>(...).add_prefix("a_"))`."""
+    """Text -> several new columns: `df.assign(**df["a"].str.<method>(...).add_prefix("a_"))`.
+
+    `assign` adds them by position; `join` would match row labels and multiply rows of a
+    non-unique index.
+    """
 
     category = categories.TEXT
     method: str
@@ -282,7 +287,7 @@ class _ExpandOp(base.Op):
         parts = getattr(frame[params.column].str, cls.method)(*args, **kwargs)
         if prefix := cls.prefix(params):
             parts = parts.add_prefix(prefix)
-        return frame.join(parts)
+        return frame.assign(**parts)
 
     @classmethod
     def to_code(cls, params: Any, inputs: Sequence[str], output: str) -> str:
@@ -292,7 +297,7 @@ class _ExpandOp(base.Op):
         parts = base.format_call(func, list(map(base.literal, args)), kwargs)
         if prefix := cls.prefix(params):
             parts += f".add_prefix({base.literal(prefix)})"
-        return f"{output} = {var}.join({parts})"
+        return f"{output} = {var}.assign(**{parts})"
 
     @classmethod
     def params_from(cls, column: str, args: list[Any], kwargs: dict[str, Any], prefix: str) -> Any:
@@ -304,22 +309,11 @@ class _ExpandOp(base.Op):
         if assign is None:
             return None
         output, value = assign
-        outer = series.unchain(value)
-        if outer is None:
+        target = base.assign_target(value, bound)
+        if target is None or target[1].arg is not None:
             return None
-        root, links = outer
-        if not (
-            isinstance(root, ast.Name)
-            and root.id in bound
-            and len(links) == 1
-            and links[0].kind == "call"
-            and links[0].name == "join"
-            and len(links[0].args) == 1
-            and not links[0].kwargs
-        ):
-            return None
-        var = root.id
-        inner = series.unchain(links[0].args[0])
+        var, kw = target
+        inner = series.unchain(kw.value)
         if inner is None:
             return None
         column = series.chain_column(*inner, var)
@@ -368,6 +362,17 @@ class Extract(_ExpandOp):
             title=N_("Prefix of the new columns"),
             description=N_("Default: the column name and '_'."),
         )
+
+        @model_validator(mode="after")
+        def _check_names(self) -> Self:
+            if self.prefix == "":
+                try:
+                    pattern = re.compile(self.pat)
+                except re.error:
+                    return self  # pandas reports it
+                if len(pattern.groupindex) < pattern.groups:
+                    raise ValueError("without a prefix all groups must be named groups")
+            return self
 
     @classmethod
     def call(cls, params: Params) -> tuple[list[Any], dict[str, Any]]:

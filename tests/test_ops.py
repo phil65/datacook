@@ -42,7 +42,7 @@ GOLDEN = {
     "convert_dtypes": 'df = df.convert_dtypes(dtype_backend="pyarrow")',
     "convert_dtypes_numpy": 'df = df.convert_dtypes(dtype_backend="numpy_nullable")',
     "downcast": 'df = df.assign(**df[["k", "i"]].apply(pd.to_numeric, downcast="integer"))',
-    "duplicate_columns": 'df = df.join(df[["x", "s"]].add_suffix("_copy"))',
+    "duplicate_columns": 'df = df.assign(**df[["x", "s"]].add_suffix("_copy"))',
     "combine_columns": (
         'df = df.assign(label=df["s"].astype("string").str.cat(\n'
         '    df[["k", "x"]].astype("string"),\n'
@@ -183,6 +183,8 @@ EMPTY_FAILS = {
     "crosstab_shares": "pandas: shares with totals of an empty table (IndexError)",
 }
 """Cases that fail on an empty frame (apply and the code alike)."""
+INDEX_NAMES_COLUMNS = {"transpose"}
+"""Cases whose result shows the row labels (transpose without a header column)."""
 TRANSFORM_OPS = {op.id for op in default_ops() if op.n_inputs > 0 and not op.requires}
 
 
@@ -228,16 +230,18 @@ def test_apply_equals_generated_code(case: str, op_frame, other) -> None:
     pd.testing.assert_frame_equal(inputs[0], op_frame)
 
 
-@pytest.mark.parametrize("variant", ["empty", "numpy", "all_missing"])
+@pytest.mark.parametrize("variant", ["empty", "numpy", "all_missing", "duplicate_index"])
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_edge_cases(case: str, variant: str, op_frame, other) -> None:
-    """Empty frames, numpy dtypes, all-missing columns: apply and the code agree."""
+    """Empty frames, numpy dtypes, all-missing columns, a non-unique index: apply == code."""
     op, kwargs = CASES[case]
     match variant:
         case "empty":
             data = op_frame.iloc[:0]
         case "numpy":
             data = op_frame.astype({"k": "int64", "x": "float64", "i": "int64", "s": object})
+        case "duplicate_index":  # e.g. after Sample(replace=True) or custom code
+            data = op_frame.set_axis([0, 0, 1, 1, 1])
         case _:
             data = op_frame.assign(x=pd.Series([None] * 5, dtype="float64[pyarrow]"))
     applied, executed = _run_both(op, op.Params(**kwargs), _inputs(op, data, other))
@@ -247,6 +251,16 @@ def test_edge_cases(case: str, variant: str, op_frame, other) -> None:
         assert applied == executed
     if variant == "empty" and case not in EMPTY_FAILS:
         assert isinstance(applied, pd.DataFrame), f"{case} fails on an empty frame"
+    if (
+        variant == "duplicate_index"
+        and case not in INDEX_NAMES_COLUMNS
+        and isinstance(applied, pd.DataFrame)
+    ):
+        # index labels carry no meaning: the same rows as with a unique index
+        unique = op.apply(op.Params(**kwargs), *_inputs(op, op_frame, other))
+        pd.testing.assert_frame_equal(
+            applied.reset_index(drop=True), unique.reset_index(drop=True), check_index_type=False
+        )
 
 
 @pytest.mark.parametrize("case", sorted(CASES))
