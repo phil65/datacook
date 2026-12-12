@@ -854,3 +854,33 @@ def test_estimators_handle_cow_arrow_and_pca_random_state() -> None:
     assert parser.parse(script, default_ops()).records[1] == estimators.PCA.record(
         **pca_params.model_dump()
     )
+
+
+SELF_CASES: dict[str, tuple[type[Op], dict]] = {
+    "fit_transform_replace": (estimators.FitTransform, {"columns": ["self", "b"], "suffix": ""}),
+    "fit_transform_suffix": (estimators.FitTransform, {"columns": ["sel", "b"], "suffix": "f"}),
+    "cluster": (estimators.Cluster, {"columns": ["a", "b"], "name": "self", "n_clusters": 2}),
+    "apply_model_scaler": (estimators.ApplyModel, {"columns": ["self", "b"], "suffix": ""}),
+    "apply_model_kmeans": (
+        estimators.ApplyModel,
+        {"columns": ["a", "b"], "estimator": "KMeans", "name": "self", "n_clusters": 2},
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(SELF_CASES))
+def test_column_named_self(case: str, numeric_frame: pd.DataFrame) -> None:
+    """`df.assign(**{"self": ...})` is a TypeError: apply, generated code and parser agree."""
+    op, kwargs = SELF_CASES[case]
+    params = op.Params(**kwargs)
+    frame = numeric_frame.copy(deep=False)
+    frame["self"], frame["sel"] = numeric_frame["c"], numeric_frame["a"] * 2
+    names = ["df", "df_train"][: op.n_inputs]
+    inputs = [frame, frame.iloc[::-1]][: op.n_inputs]
+    applied = op.apply(params, *inputs)
+    code = op.to_code(params, names, "df")
+    namespace: dict = dict(zip(names, inputs))
+    exec("\n".join([*op.imports_for(params), code]), namespace)
+    pd.testing.assert_frame_equal(namespace["df"], applied)
+    parsed = parser.parse(code, default_ops(), inputs=names)
+    assert parsed.records == [op.record(params)]
