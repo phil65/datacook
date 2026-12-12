@@ -1,14 +1,14 @@
 """Reader dialog: a reader op's `ParamsForm` plus a live preview of the first rows.
 
 The preview runs in the app's "reader-preview" job slot (`request_evaluate` of the reader
-record without parents, `head=preview_rows` and `nrows` capped when supported so large
-files preview immediately). Text readers (CSV, JSON) also offer a "Raw file" preview tab
-with 0-based line numbers (transparently decompressing gzip/bzip2/xz/zstd/zip). Files are
-auto-probed on open for CSV (encoding, separator, decimal, thousands, quotes, comments,
-preamble, header, trailing delimiter), JSON (layout, JSON lines, encoding, compression),
-Excel (sheet list, preamble, header, engine), Parquet/Feather (schema columns, row count),
-and SQLite (tables/views, default query). On OK, `record()` is the reader `OpRecord` (with
-the user's unmodified params) to add as a root.
+record without parents, `head=preview_rows`: the reader's `apply_head` reads only the start
+of the file, so large files preview immediately). Text readers (CSV, JSON) also offer a
+"Raw file" preview tab with 0-based line numbers (transparently decompressing
+gzip/bzip2/xz/zstd/zip). Files are auto-probed on open for CSV (encoding, separator,
+decimal, thousands, quotes, comments, preamble, header, trailing delimiter), JSON (layout,
+JSON lines, encoding, compression), Excel (sheet list, preamble, header, engine),
+Parquet/Feather (schema columns, row count), and SQLite (tables/views, default query). On
+OK, `record()` is the reader `OpRecord` (with the user's unmodified params) to add as a root.
 """
 
 import pathlib
@@ -420,23 +420,6 @@ class ReaderDialog(QtWidgets.QDialog):
                 self.raw_warning.hide()
 
     # --- preview -----------------------------------------------------------------------
-    def _can_cap_preview_nrows(self, params: Params) -> bool:
-        if "nrows" not in self.op.Params.model_fields:
-            return False
-        if self.op.id == "read_json":
-            return (
-                bool(getattr(params, "lines", False))
-                and getattr(params, "engine", None) != "pyarrow"
-            )
-        if self.op.id == "read_csv":
-            return (
-                getattr(params, "skipfooter", 0) == 0
-                and getattr(params, "engine", None) != "pyarrow"
-            )
-        if self.op.id == "read_excel":
-            return getattr(params, "skipfooter", 0) == 0
-        return True
-
     def _on_form_value(self, params: Params) -> None:
         path = getattr(params, "path", None)
         if (
@@ -462,12 +445,7 @@ class ReaderDialog(QtWidgets.QDialog):
         self.status.setText(str(_("Reading preview…")))
         self._ok_enabled(True)
         rows = self.app.state.settings.preview_rows
-        preview_params = params
-        if self._can_cap_preview_nrows(params):
-            user_nrows = getattr(params, "nrows", None)
-            limit = min(user_nrows, rows) if isinstance(user_nrows, int) else rows
-            preview_params = params.model_copy(update={"nrows": limit})
-        record = OpRecord(self.op.id, preview_params)
+        record = OpRecord(self.op.id, params)
         self.app.jobs.request_evaluate(SLOT, record, (), self._on_done, head=rows)
 
     def _on_done(self, req: RequestLike) -> None:
