@@ -238,6 +238,15 @@ def _assign_dataframe_code(
     *,
     drop_cols: list[str] | None = None,
 ) -> str:
+    if base.SELF in targets and drop_cols is None:
+        frame = (
+            f"pd.DataFrame(\n"
+            f"    {expr},\n"
+            f"    columns={base.literal(targets)},\n"
+            f"    index={var}.index,\n"
+            f")"
+        )
+        return base.assign_frame_block(var, output, targets, frame)
     target_expr = f"{var}.drop(columns={base.literal(drop_cols)})" if drop_cols is not None else var
     return (
         f"{output} = {target_expr}.assign(\n"
@@ -251,6 +260,8 @@ def _assign_dataframe_code(
 
 
 def _assign_column_code(var: str, output: str, name: str, expr: str) -> str:
+    if name == base.SELF:
+        return base.assign_block(var, output, {name: expr})
     kwarg = base.assign_kwarg(name, expr)
     line = f"{output} = {var}.assign({kwarg})"
     if len(line) <= base.LINE_LENGTH:
@@ -546,7 +557,7 @@ class FitTransform(base.Op):
         except ValueError as e:
             raise base.OpError(str(e)) from e
         result = pd.DataFrame(values, columns=cls._targets(params), index=frame.index)
-        return frame.assign(**result)
+        return base.assign_columns(frame, result)
 
     @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
@@ -621,7 +632,7 @@ class PCA(base.Op):
         values = estimator.fit_transform(_as_float_array(frame, params.columns))
         pcs = pd.DataFrame(values, columns=cls._pc_columns(params.n_components), index=frame.index)
         base_frame = frame.drop(columns=params.columns) if params.replace else frame
-        return base_frame.assign(**pcs)
+        return base.assign_columns(base_frame, pcs)
 
     @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
@@ -703,7 +714,7 @@ class Cluster(base.Op):
             )
         estimator = _make_estimator(params.algorithm, cls._estimator_kwargs(params))
         labels = estimator.fit_predict(_as_float_array(frame, params.columns))
-        return frame.assign(**{params.name: labels})
+        return base.assign_columns(frame, {params.name: labels})
 
     @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
@@ -807,18 +818,18 @@ class ApplyModel(base.Op):
             model = estimator.fit(_as_float_array(train, params.columns))
             if params.estimator == "KMeans":
                 labels = model.predict(_as_float_array(target, params.columns))
-                return target.assign(**{params.name: labels})
+                return base.assign_columns(target, {params.name: labels})
             values = model.transform(_as_float_array(target, params.columns))
         except ValueError as e:
             raise base.OpError(str(e)) from e
         if params.estimator == "PCA":
             pcs = pd.DataFrame(values, columns=_pc_columns(params.n_components), index=target.index)
             base_frame = target.drop(columns=params.columns) if params.replace else target
-            return base_frame.assign(**pcs)
+            return base.assign_columns(base_frame, pcs)
         result = pd.DataFrame(
             values, columns=_suffixed_columns(params.columns, params.suffix), index=target.index
         )
-        return target.assign(**result)
+        return base.assign_columns(target, result)
 
     @classmethod
     def to_code(
@@ -870,7 +881,11 @@ class ApplyModel(base.Op):
 
     @classmethod
     def from_block(cls, stmts: Sequence[ast.stmt], bound: Mapping[str, Any]) -> base.Match | None:  # noqa: PLR0911
-        if len(stmts) != _PAIR_LEN:
+        if len(stmts) == _PAIR_LEN:
+            apply_stmt: ast.stmt | None = stmts[1]
+        else:  # a column named "self": the apply step is a `base.assign_block()`
+            apply_stmt = base.unblock(stmts[1:], bound)
+        if apply_stmt is None:
             return None
         fit_assign = base.assignment(stmts[0])
         if fit_assign is None:
@@ -887,11 +902,11 @@ class ApplyModel(base.Op):
 
         if est_name == "KMeans":
             parsed_apply = cls._parse_kmeans_apply(
-                stmts[1], bound, model_var, train_cols, est_kwargs
+                apply_stmt, bound, model_var, train_cols, est_kwargs
             )
         else:
             parsed_apply = cls._parse_transform_apply(
-                stmts[1], bound, model_var, est_name, train_cols, est_kwargs
+                apply_stmt, bound, model_var, est_name, train_cols, est_kwargs
             )
         if parsed_apply is None:
             return None

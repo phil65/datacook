@@ -19,6 +19,7 @@ lazy import keyword
 lazy import math
 
 import pydantic
+lazy import pandas as pd
 
 from datacook.engine import categories
 from datacook.i18n import LazyText
@@ -107,8 +108,20 @@ class Op:
 
     @classmethod
     def from_block(cls, stmts: Sequence[ast.stmt], bound: Mapping[str, Any]) -> Match | None:
-        """Recognise a multi-statement block produced by `to_code` (default: none)."""
-        return None
+        """Recognise a multi-statement block produced by `to_code`.
+
+        Default: the `assign_block()` form of an `assign` (a column named "self"), read as
+        that `assign` by `from_code`, and only if the op generates exactly this block.
+        """
+        stmt = unblock(stmts, bound)
+        if stmt is None:
+            return None
+        found = cls.from_code(stmt, bound)
+        if found is None or not same_block(
+            stmts, cls.to_code(found.params, found.inputs, found.output)
+        ):
+            return None
+        return found
 
     # --- helpers ---------------------------------------------------------------------
     @classmethod
@@ -498,7 +511,167 @@ def assign_item(kw: ast.keyword) -> tuple[str, ast.expr] | None:
 
 
 def assign_kwarg(name: str, expr: str) -> str:
-    """`name=expr` for `DataFrame.assign`, or `**{"name": expr}` if not a plain identifier."""
-    if name.isidentifier() and not keyword.iskeyword(name) and name != "self":
+    """`name=expr` for `DataFrame.assign`, or `**{"name": expr}` if not a plain identifier.
+
+    Not for `SELF` (no form of `assign` takes it): use `assign_block()`.
+    """
+    if name.isidentifier() and not keyword.iskeyword(name):
         return f"{name}={expr}"
     return f"**{{{literal(name)}: {expr}}}"
+
+
+# --- assign: a column named "self", many new columns ------------------------------------
+
+SELF = "self"
+"""The column name `DataFrame.assign` cannot take: its own first parameter is `self`, so
+`df.assign(**{"self": ...})` raises TypeError (also via `**frame` with such a column)."""
+
+
+def assign_columns(frame: Frame, values: Mapping[Any, Any] | Frame) -> Frame:
+    """`frame.assign(**values)` (a mapping of series / arrays, or a frame), also for `SELF`.
+
+    The same steps as `assign` (a shallow copy, then one item assignment per column), but
+    new columns that are all series (or a frame) on the frame's index are added in one
+    `pd.concat`: `assign` inserts them one by one, quadratic in their number and leaving a
+    fragmented frame.
+    """
+    if _concat_new(frame, values):
+        parts = [values] if isinstance(values, pd.DataFrame) else _named(values)
+        return pd.concat([frame, *parts], axis=1)
+    out = frame.copy(deep=False)
+    for name, value in values.items():
+        out[name] = value
+    return out
+
+
+def _named(values: Mapping[Any, Any]) -> list[pd.Series]:
+    return [value.rename(name) for name, value in values.items()]
+
+
+def _concat_new(frame: Frame, values: Mapping[Any, Any] | Frame) -> bool:
+    """Whether `pd.concat` gives exactly `frame.assign(**values)`.
+
+    Only new columns, all on the frame's index (no alignment), and no column index name or
+    attrs (concat drops them).
+    """
+    columns = frame.columns
+    if not (
+        len(values) > 1
+        and not isinstance(columns, pd.MultiIndex)
+        and columns.name is None
+        and not frame.attrs
+        and frame.flags.allows_duplicate_labels
+        and not any(name in columns for name in values)
+    ):
+        return False
+    if isinstance(values, pd.DataFrame):
+        return values.columns.is_unique and _same_index(values.index, frame.index)
+    return all(
+        isinstance(value, pd.Series) and _same_index(value.index, frame.index)
+        for value in values.values()
+    )
+
+
+def _same_index(index: pd.Index, other: pd.Index) -> bool:
+    return index is other or (
+        type(index) is type(other)
+        and index.names == other.names
+        and index.dtype == other.dtype
+        and index.equals(other)
+    )
+
+
+def assign_block(var: str, output: str, values: Mapping[str, str]) -> str:
+    """`assign` code for `SELF`: `out = var.copy(deep=False)` + one item assignment.
+
+    `out["self"] = e` for one column; `out["self"], out["b"] = e, f` for several, so all
+    values are computed before any column is set, like `assign` does.
+    """
+    first = f"{output} = {var}.copy(deep=False)"
+    targets = [f"{output}[{literal(name)}]" for name in values]
+    exprs = list(values.values())
+    line = f"{', '.join(targets)} = {', '.join(exprs)}"
+    if len(line) <= LINE_LENGTH or (len(values) == 1 and "\n" in exprs[0]):
+        return f"{first}\n{line}"
+    sep = "\n" if len(values) == 1 else ",\n"
+    inner = "".join("    " + expr.replace("\n", "\n    ") + sep for expr in exprs)
+    return f"{first}\n{', '.join(targets)} = (\n{inner})"
+
+
+def assign_frame_block(var: str, output: str, columns: Sequence[str], expr: str) -> str:
+    """`assign` code of a frame `expr` with the columns `columns`, if one is `SELF`.
+
+    `out = var.copy(deep=False)` + `out[[...]] = expr` instead of `out = var.assign(**expr)`.
+    """
+    return f"{output} = {var}.copy(deep=False)\n{output}[{literal(list(columns))}] = {expr}"
+
+
+def unblock(  # noqa: PLR0911
+    stmts: Sequence[ast.stmt], bound: Mapping[str, Any] | None
+) -> ast.Assign | None:
+    """The `assign` statement an `assign_block()` / `assign_frame_block()` stands for.
+
+    `out = var.copy(deep=False)` + `out["a"] = e` (or `out["a"], out["b"] = e, f`) ->
+    `out = var.assign(**{"a": e, "b": f})`; + `out[[...]] = e` -> `out = var.assign(**e)`.
+    None if the block is not of that form (or `var` is not in `bound`, if given).
+    """
+    if len(stmts) != 2:  # noqa: PLR2004
+        return None
+    first, second = stmts
+    copy = assignment(first)
+    if copy is None:
+        return None
+    output, value = copy
+    if not (
+        isinstance(value, ast.Call)
+        and isinstance(value.func, ast.Attribute)
+        and value.func.attr == "copy"
+        and isinstance(frame := value.func.value, ast.Name)
+        and (bound is None or frame.id in bound)
+        and not value.args
+        and len(value.keywords) == 1
+        and value.keywords[0].arg == "deep"
+        and isinstance(deep := value.keywords[0].value, ast.Constant)
+        and deep.value is False
+        and isinstance(second, ast.Assign)
+        and len(second.targets) == 1
+    ):
+        return None
+    target, expr = second.targets[0], second.value
+    if isinstance(target, ast.Tuple):
+        if not (isinstance(expr, ast.Tuple) and len(expr.elts) == len(target.elts) > 1):
+            return None
+        targets, exprs = target.elts, expr.elts
+    else:
+        targets, exprs = [target], [expr]
+    keys: list[ast.expr] = []
+    for item in targets:
+        if not (
+            isinstance(item, ast.Subscript)
+            and isinstance(item.value, ast.Name)
+            and item.value.id == output
+        ):
+            return None
+        keys.append(item.slice)
+    if all(isinstance(k, ast.Constant) and isinstance(k.value, str) for k in keys):
+        kwarg = ast.keyword(None, ast.Dict(keys=list(keys), values=list(exprs)))
+    elif len(keys) == 1 and isinstance(keys[0], ast.List):
+        kwarg = ast.keyword(None, exprs[0])
+    else:
+        return None
+    call = ast.Call(
+        ast.Attribute(ast.Name(frame.id, ast.Load()), "assign", ast.Load()), [], [kwarg]
+    )
+    stmt = ast.Assign(targets=[ast.Name(output, ast.Store())], value=call)
+    return ast.fix_missing_locations(ast.copy_location(stmt, first))
+
+
+def same_block(stmts: Sequence[ast.stmt], code: str) -> bool:
+    """Whether `code` has the same sequence of statement syntax trees as `stmts`."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return False
+    return len(tree.body) == len(stmts) and all(
+        ast.dump(a) == ast.dump(b) for a, b in zip(tree.body, stmts)
+    )

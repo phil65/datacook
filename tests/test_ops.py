@@ -44,18 +44,33 @@ GOLDEN = {
     "downcast": 'df = df.assign(**df[["k", "i"]].apply(pd.to_numeric, downcast="integer"))',
     "duplicate_columns": 'df = df.join(df[["x", "s"]].add_suffix("_copy"))',
     "combine_columns": (
-        'df = df.assign(label=df["s"].astype("string").str.cat(\n'
-        '    df[["k", "x"]].astype("string"),\n'
-        '    sep=" ",\n'
-        '    na_rep="",\n'
-        "))"
+        "df = df.assign(\n"
+        "    label=pd.array(\n"
+        "        pc.binary_join_element_wise(\n"
+        '            pa.array(df["s"].astype("string")),\n'
+        '            pa.array(df["k"].astype("string")),\n'
+        '            pa.array(df["x"].astype("string")),\n'
+        '            pa.scalar(" ", pa.large_string()),\n'
+        '            null_handling="replace",\n'
+        '            null_replacement="",\n'
+        "        ),\n"
+        '        dtype="string",\n'
+        "    ),\n"
+        ")"
     ),
     "combine_columns_missing": (
-        'df = df.assign(**{"s k": df["s"].astype("string").str.cat(\n'
-        '    df[["k"]].astype("string"),\n'
-        '    sep="-",\n'
-        "    na_rep=None,\n"
-        ")})"
+        "df = df.assign(\n"
+        "    **{\n"
+        '        "s k": pd.array(\n'
+        "            pc.binary_join_element_wise(\n"
+        '                pa.array(df["s"].astype("string")),\n'
+        '                pa.array(df["k"].astype("string")),\n'
+        '                pa.scalar("-", pa.large_string()),\n'
+        "            ),\n"
+        '            dtype="string",\n'
+        "        ),\n"
+        "    }\n"
+        ")"
     ),
     "calculate_columns": 'df = df.eval("y = x * 2 + i\\nbig = y > 40")',
     "tail": "df = df.tail(2)",
@@ -78,7 +93,11 @@ GOLDEN = {
     "isna": "df = df.isna()",
     "filter_missing": "df = df[df.isna().any(axis=1)]",
     "filter_missing_columns": 'df = df[df[["x", "s"]].isna().all(axis=1)]',
-    "nan_to_missing": "df = df.mask(lambda d: d != d)",
+    "nan_to_missing": (
+        "df = df.copy(deep=False)\n"
+        'for name, column in df.select_dtypes(["inexact", "object"], exclude="str").items():\n'
+        "    df[name] = column.mask(column != column)"
+    ),
     "nan_to_missing_columns": 'df = df.assign(**df[["x"]].mask(lambda d: d != d))',
     "cat_add_categories": 'df = df.assign(c=df["c"].cat.add_categories(["z"]))',
     "cat_remove_categories": 'df = df.assign(c=df["c"].cat.remove_categories(["a"]))',
@@ -196,6 +215,13 @@ def op_frame(frame) -> pd.DataFrame:
     return frame.assign(c=frame["s"].astype("category"))
 
 
+def _namespace(op: type[Op], params, names: list[str], inputs: list[pd.DataFrame]) -> dict:
+    """The inputs under their names, after the op's import lines."""
+    namespace = dict(zip(names, inputs))
+    exec("\n".join(op.imports_for(params)), namespace)
+    return namespace
+
+
 def _run_both(op: type[Op], params, inputs: list[pd.DataFrame]) -> tuple[object, object]:
     """`(op.apply result, exec(to_code) result)`; an exception is returned as its type."""
     names = ["df", "df_right"][: op.n_inputs]
@@ -203,7 +229,7 @@ def _run_both(op: type[Op], params, inputs: list[pd.DataFrame]) -> tuple[object,
         applied: object = op.apply(params, *inputs)
     except Exception as e:  # noqa: BLE001
         applied = type(e)
-    namespace = {"pd": pd, **dict(zip(names, inputs))}
+    namespace = _namespace(op, params, names, inputs)
     try:
         exec(op.to_code(params, names, "df"), namespace)
         executed: object = namespace["df"]
@@ -220,7 +246,7 @@ def test_apply_equals_generated_code(case: str, op_frame, other) -> None:
     names = ["df", "df_right"][: op.n_inputs]
     text = op.to_code(params, names, "df")
     assert text == GOLDEN[case]
-    namespace = {"pd": pd, **dict(zip(names, inputs))}
+    namespace = _namespace(op, params, names, inputs)
     exec(text, namespace)
     expected = op.apply(params, *inputs)
     pd.testing.assert_frame_equal(namespace["df"], expected)

@@ -41,7 +41,12 @@ def column_code(var: str, column: str) -> str:
 
 
 def assign_code(var: str, output: str, values: Mapping[str, str]) -> str:
-    """`out = var.assign(a=..., b=...)`; `**{"a b": ...}` if a name is no identifier."""
+    """`out = var.assign(a=..., b=...)`; `**{"a b": ...}` if a name is no identifier.
+
+    With a column named "self" (which `assign` cannot take): `base.assign_block()`.
+    """
+    if base.SELF in values:
+        return base.assign_block(var, output, values)
     if all(name.isidentifier() and not keyword.iskeyword(name) for name in values):
         parts = [f"{name}={code}" for name, code in values.items()]
     else:
@@ -87,12 +92,16 @@ def assigned(
 
 
 def same_code(stmt: ast.stmt, code: str) -> bool:
-    """Whether `code` (one statement) has the same syntax tree as `stmt`."""
+    """Whether `code` (one statement) has the same syntax tree as `stmt`.
+
+    An `assign` written as `base.assign_block()` counts as that `assign` (`base.unblock()`).
+    """
     try:
         tree = ast.parse(code)
     except SyntaxError:
         return False
-    return len(tree.body) == 1 and ast.dump(tree.body[0]) == ast.dump(stmt)
+    body: ast.stmt | None = tree.body[0] if len(tree.body) == 1 else base.unblock(tree.body, None)
+    return body is not None and ast.dump(body) == ast.dump(stmt)
 
 
 def confirm(
@@ -352,7 +361,7 @@ class ColumnOp(base.Op):
                 values[name] = cls.series(params, frame, column)
             except AttributeError as e:  # e.g. `.cat` on a column that is not categorical
                 raise base.OpError(f"{column}: {e}") from e
-        return frame.assign(**values)
+        return base.assign_columns(frame, values)
 
     @classmethod
     def to_code(cls, params: Any, inputs: Sequence[str], output: str) -> str:
@@ -476,7 +485,7 @@ class SeriesOp(ColumnOp):
         missing = [c for c in columns if c not in frame.columns]
         if missing:
             raise base.OpError(f"unknown columns: {missing}")
-        return frame.assign(**cls.call(params, frame[columns]))
+        return base.assign_columns(frame, cls.call(params, frame[columns]))
 
     @classmethod
     def to_code(cls, params: Any, inputs: Sequence[str], output: str) -> str:
@@ -486,8 +495,13 @@ class SeriesOp(ColumnOp):
         columns = cls.selected(params)
         if columns is None:
             return f"{output} = {cls.call_code(params, var, len(output) + 3)}"
+        source = f"{var}[{base.literal(columns)}]"
+        if base.SELF in columns:
+            prefix = f"{output}[{base.literal(columns)}] = "
+            call = cls.call_code(params, source, len(prefix))
+            return base.assign_frame_block(var, output, columns, call)
         prefix = f"{output} = {var}.assign(**"
-        call = cls.call_code(params, f"{var}[{base.literal(columns)}]", len(prefix))
+        call = cls.call_code(params, source, len(prefix))
         return f"{prefix}{call})"
 
     @classmethod

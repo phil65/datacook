@@ -7,9 +7,11 @@ lazy import ast
 import pydantic
 from pydantic import Field
 lazy import pandas as pd
+lazy import pyarrow as pa
+lazy import pyarrow.compute as pc
 
 from datacook.engine import categories
-from datacook.engine.ops import base
+from datacook.engine.ops import base, series
 from datacook.i18n import N_, _
 
 
@@ -286,13 +288,15 @@ class Downcast(base.Op):
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
         frame = inputs[0]
         part = frame[params.columns].apply(pd.to_numeric, downcast=params.downcast)
-        return frame.assign(**part)
+        return base.assign_columns(frame, part)
 
     @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
         frame = inputs[0]
         part = f"{frame}[{base.literal(params.columns)}]"
         call = f"{part}.apply(pd.to_numeric, downcast={base.literal(params.downcast)})"
+        if base.SELF in params.columns:
+            return base.assign_frame_block(frame, output, params.columns, call)
         return f"{output} = {frame}.assign(**{call})"
 
     @classmethod
@@ -386,11 +390,17 @@ STRING_DTYPE = "string"
 
 
 class CombineColumns(base.Op):
+    """Arrow's `binary_join_element_wise` on the columns as text.
+
+    One pass over Arrow buffers: `Series.str.cat` boxed every value as a Python string.
+    """
+
     id = "combine_columns"
     title = _("Combine columns")
     description = _("Join the values of several columns as text into a new column.")
     category = categories.COLUMNS
     icon = "mdi.table-merge-cells"
+    imports = ("import pandas as pd", "import pyarrow as pa", "import pyarrow.compute as pc")
 
     class Params(base.Params):
         columns: list[str] = _columns_field(min_length=2)
@@ -399,30 +409,33 @@ class CombineColumns(base.Op):
         na_rep: str | None = Field("", title=N_("Missing values as (empty: result missing)"))
 
     @classmethod
-    def _cat_kwargs(cls, params: Params) -> dict[str, Any]:
-        return {"sep": params.sep, "na_rep": params.na_rep}
+    def _join_kwargs(cls, params: Params) -> dict[str, Any]:
+        """Missing values: replaced by `na_rep`, or (None) a missing result."""
+        if params.na_rep is None:
+            return {}
+        return {"null_handling": "replace", "null_replacement": params.na_rep}
 
     @classmethod
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
         frame = inputs[0]
-        first, *rest = params.columns
-        joined = (
-            frame[first]
-            .astype(STRING_DTYPE)
-            .str.cat(frame[rest].astype(STRING_DTYPE), **cls._cat_kwargs(params))
-        )
-        return frame.assign(**{params.name: joined})
+        arrays = [pa.array(frame[c].astype(STRING_DTYPE)) for c in params.columns]
+        sep = pa.scalar(params.sep, pa.large_string())  # pandas strings are large_string
+        join = pc.binary_join_element_wise  # ty: ignore[missing-attribute]
+        joined = join(*arrays, sep, **cls._join_kwargs(params))
+        return base.assign_columns(frame, {params.name: pd.array(joined, dtype=STRING_DTYPE)})
 
     @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
         frame = inputs[0]
-        first, *rest = params.columns
         dtype = base.literal(STRING_DTYPE)
-        func = f"{frame}[{base.literal(first)}].astype({dtype}).str.cat"
-        others = f"{frame}[{base.literal(rest)}].astype({dtype})"
-        prefix = f"{output} = {frame}.assign({base.assign_kwarg(params.name, '')}"
-        call = base.format_call(func, [others], cls._cat_kwargs(params), len(prefix) + 1)
-        return f"{output} = {frame}.assign({base.assign_kwarg(params.name, call)})"
+        args = [
+            *(f"pa.array({frame}[{base.literal(c)}].astype({dtype}))" for c in params.columns),
+            f"pa.scalar({base.literal(params.sep)}, pa.large_string())",
+            *(f"{k}={base.literal(v)}" for k, v in cls._join_kwargs(params).items()),
+        ]
+        inner = "".join(f"        {arg},\n" for arg in args)
+        expr = f"pd.array(\n    pc.binary_join_element_wise(\n{inner}    ),\n    dtype={dtype},\n)"
+        return series.assign_code(frame, output, {params.name: expr})
 
     @classmethod
     def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:  # noqa: PLR0911
@@ -438,41 +451,56 @@ class CombineColumns(base.Op):
         if found is None:
             return None
         name, call = found
-
-        def astype_of(node: ast.expr) -> Any:
-            if not (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Attribute)
-                and node.func.attr == "astype"
-                and len(node.args) == 1
-                and isinstance(node.args[0], ast.Constant)
-                and node.args[0].value == STRING_DTYPE
-                and isinstance(sub := node.func.value, ast.Subscript)
-                and isinstance(sub.value, ast.Name)
-                and sub.value.id == frame
-            ):
+        match call:
+            case ast.Call(
+                func=ast.Attribute(value=ast.Name(id="pd"), attr="array"),
+                args=[ast.Call(args=[*arrays, sep], keywords=keywords) as join],
+            ) if base.dotted_name(join.func) == "pc.binary_join_element_wise":
+                pass
+            case _:
                 return None
-            return base.literal_value(sub.slice)
-
-        if not (
-            isinstance(call, ast.Call)
-            and isinstance(call.func, ast.Attribute)
-            and call.func.attr == "cat"
-            and isinstance(acc := call.func.value, ast.Attribute)
-            and acc.attr == "str"
-            and len(call.args) == 1
-        ):
+        if any(k.arg is None for k in keywords):  # `**kwargs`: user code
             return None
+        columns = [c for node in arrays if (c := _string_array_column(node, frame)) is not None]
+        match sep:
+            case ast.Call(args=[ast.Constant(value=str() as sep_value), _]):
+                pass
+            case _:
+                return None
         try:
-            first = astype_of(acc.value)
-            rest = astype_of(call.args[0])
-            kwargs = {k.arg: base.literal_value(k.value) for k in call.keywords if k.arg}
+            kwargs = {k.arg: base.literal_value(k.value) for k in keywords if k.arg}
         except ValueError:
             return None
-        if not isinstance(first, str) or not isinstance(rest, list):
+        if len(columns) != len(arrays) or set(kwargs) - {"null_replacement", "null_handling"}:
             return None
-        params = cls.Params(columns=[first, *rest], name=name, **kwargs)
-        return base.Match(params, (frame,), output)
+        na_rep = kwargs.get("null_replacement")
+        if not (na_rep is None or isinstance(na_rep, str)):
+            return None
+        params = cls.Params(columns=columns, name=name, sep=sep_value, na_rep=na_rep)
+        return series.confirm(cls, params, [frame], output, stmt)
+
+
+def _string_array_column(node: ast.expr, frame: str) -> str | None:
+    """`"a"` for `pa.array(frame["a"].astype("string"))`."""
+    match node:
+        case ast.Call(
+            func=ast.Attribute(value=ast.Name(id="pa"), attr="array"),
+            args=[
+                ast.Call(
+                    func=ast.Attribute(
+                        value=ast.Subscript(
+                            value=ast.Name(id=var), slice=ast.Constant(value=str() as column)
+                        ),
+                        attr="astype",
+                    ),
+                    args=[ast.Constant(value=dtype)],
+                    keywords=[],
+                )
+            ],
+            keywords=[],
+        ) if var == frame and dtype == STRING_DTYPE:
+            return column
+    return None
 
 
 class CalculateColumns(base.CallOp):
