@@ -361,7 +361,7 @@ def test_ops_metadata() -> None:
     for op in default_ops():
         assert op.id
         assert str(op.title)
-        assert op.icon.startswith("mdi.")
+        assert op.icon.split(".", 1)[0] in {"mdi", "mdi6"}  # table-pivot is only in mdi6
         assert issubclass(op.Params, base.Params)
         op.Params.model_json_schema()  # usable as a form / tool schema
 
@@ -600,3 +600,55 @@ def test_literal_value_leaves_the_syntax_tree_alone() -> None:
     before = ast.dump(node)
     assert base.literal_value(node) == [float("-inf"), 0.0, float("inf")]
     assert ast.dump(node) == before
+
+
+# --- starting an op from one column (the app's "Transform '<column>'" menu) --------------
+
+
+@pytest.mark.parametrize(
+    ("dtype", "kind"),
+    [
+        ("int64", "number"),
+        ("double[pyarrow]", "number"),
+        ("Int64", "number"),
+        ("bool[pyarrow]", "bool"),
+        ("str", "text"),
+        ("string[pyarrow]", "text"),
+        ("large_string[pyarrow]", "text"),
+        ("timestamp[us, tz=UTC][pyarrow]", "datetime"),
+        ("datetime64[us]", "datetime"),
+        ("timedelta64[us]", "timedelta"),
+        ("category", "category"),
+        ("dictionary<values=string, indices=int32, ordered=0>[pyarrow]", "category"),
+        ("object", "other"),
+    ],
+)
+def test_kind_of_dtype(dtype: str, kind: str) -> None:
+    from datacook.engine import frames
+
+    assert frames.kind_of_dtype(dtype) == kind
+
+
+def test_column_target() -> None:
+    ops = default_ops()
+    sort = base.column_target(ops.get("sort_rows"))
+    assert sort == base.ColumnTarget("by", many=True, kinds=None)
+    assert sort.value("a") == ["a"]
+    case = base.column_target(ops.get("str_case"))  # from the `str` accessor
+    assert case is not None
+    assert case.kinds == {"text"}
+    assert case.accepts("text")
+    assert not case.accepts("number")
+    assert case.accepts("other")  # unknown dtypes are not filtered out
+    gaps = base.column_target(ops.get("detect_gaps"))  # a time column
+    assert gaps == base.ColumnTarget("time_column", many=False, kinds=frozenset({"datetime"}))
+    assert gaps.value("t") == "t"
+    rolling = base.column_target(ops.get("rolling"))  # the required one of two
+    assert rolling is not None
+    assert (rolling.field, rolling.kinds) == ("columns", {"number"})
+    assert base.column_target(ops.get("pivot")) is None  # several required columns
+    assert base.column_target(ops.get("unpivot")) is None  # two optional ones
+    assert base.column_target(ops.get("merge")) is None  # two inputs
+    assert base.column_target(ops.get("rename_columns")) is None  # a value per column
+    assert base.column_target(ops.get("corr")) is None  # `column_menu = False`
+    assert base.column_target(ops.get("read_csv")) is None

@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
 class ToDatetime(series.SeriesOp):
     id = "to_datetime"
+    column_kinds = ("text", "number")
     title = _("Convert to date / time")
     description = _("Parse text or numbers (epoch values) into date / time values.")
     category = categories.DATETIME
@@ -51,6 +52,7 @@ class FloatYearToDatetime(series.ColumnOp):
     """
 
     id = "float_year_to_datetime"
+    column_kinds = ("number",)
     title = _("Decimal year to date / time")
     description = _("Convert decimal years (2020.5) into date / time values.")
     category = categories.DATETIME
@@ -99,6 +101,7 @@ NAMED_PARTS = ("month_name", "day_name")
 
 class DatetimeParts(base.Op):
     id = "dt_parts"
+    column_kinds = ("datetime",)
     title = _("Extract date / time parts")
     description = _(
         "New columns with the year, month, weekday, hour, ... of a date / time column "

@@ -273,6 +273,7 @@ class ConvertDtypes(base.CallOp):
 
 class Downcast(base.Op):
     id = "downcast"
+    column_kinds = ("number",)
     title = _("Downcast numbers")
     description = _("Store numeric columns in the smallest data type that holds their values.")
     category = categories.CONVERSION
@@ -398,6 +399,7 @@ class CombineColumns(base.Op):
     """
 
     id = "combine_columns"
+    column_menu = False
     title = _("Combine columns")
     description = _("Join the values of several columns as text into a new column.")
     category = categories.COLUMNS

@@ -152,7 +152,6 @@ QComboBox QLineEdit {
 
 /* --- Params dock ------------------------------------------------------------------ */
 QLabel#params-description,
-QLabel#params-placeholder,
 QLabel#params-status,
 QLabel#reader-status,
 QLabel#column-profile-hint {
@@ -173,6 +172,35 @@ QToolButton#params-advanced-toggle {
 }
 QToolButton#params-advanced-toggle:hover {
     background: palette(alternate-base);
+}
+QToolButton#params-back {
+    color: palette(highlight);
+    padding: 2px 4px;
+    border: none;
+    border-radius: 4px;
+}
+QToolButton#params-back:hover {
+    background: palette(alternate-base);
+    text-decoration: underline;
+}
+
+/* --- Operations browser ----------------------------------------------------------- */
+QLineEdit#ops-search {
+    padding: 5px 6px;
+    border: 1px solid palette(mid);
+    border-radius: 4px;
+    background: palette(base);
+}
+QLineEdit#ops-search:focus {
+    border-color: palette(highlight);
+}
+QTreeWidget#ops-tree {
+    border: none;
+    background: palette(base);
+}
+QLabel#ops-empty {
+    color: palette(placeholder-text);
+    padding: 16px;
 }
 
 /* --- Reader dialog ---------------------------------------------------------------- */

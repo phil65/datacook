@@ -50,7 +50,13 @@ ALL_SCENARIOS = (
     "sort",
     "palette",
     "reader",
+    "ops-browse",
+    "ops-search",
+    "ops-edit",
+    "ops-column-menu",
 )
+RECENT_DEMO = ("fill_missing", "sort_rows", "filter_rows", "groupby_aggregate")
+"""Recently used ops shown in the `ops-*` scenarios."""
 
 
 def _apply_dark_palette(qapp: QtWidgets.QApplication) -> None:
@@ -356,6 +362,73 @@ def _run_scenario(
                     if edits := ops.palette.findChildren(QtWidgets.QLineEdit):
                         edits[0].setText(palette_query if palette_query is not None else "sort")
                 pump(qapp, 80)
+
+            elif scenario in ("ops-browse", "ops-search", "ops-edit"):
+                from datacook.app.docks.params import ParamsPanel
+
+                window.app.state.update_settings(recent_ops=RECENT_DEMO)
+                if (nid := _find_node(window, "With stores")) is not None:
+                    window.app.state.current = nid
+                    wait_settled(qapp, window)
+                _raise_dock(window, "params")
+                panel = window.widgets["params"]
+                assert isinstance(panel, ParamsPanel)
+                panel.browser.group_item("text").setExpanded(True)
+                if scenario == "ops-search":
+                    panel.browser.focus_search()
+                    panel.browser.search.setText("missing")
+                elif scenario == "ops-edit":
+                    item = panel.browser.op_item("fill_missing")
+                    assert item is not None
+                    panel.browser.tree.activate_item(item)
+                    wait_settled(qapp, window, expect_preview=True)
+                    if panel.flash is not None:
+                        panel.flash.stop()
+                pump(qapp, 80)
+
+            elif scenario == "ops-column-menu":
+                from prettyqt.qt import QtGui
+
+                from datacook.app.docks.dataview import DataView
+
+                if (nid := _find_node(window, "With stores")) is not None:
+                    window.app.state.current = nid
+                    wait_settled(qapp, window)
+                _raise_dock(window, "params")
+                view = window.widgets["dataview"]
+                assert isinstance(view, DataView)
+                header = view.page.viewer.table_columns
+                position = view.page.column_position("city") or 0
+                x = header.columnViewportPosition(position) + 20
+                at = header.viewport().mapToGlobal(QtCore.QPoint(x, header.height() // 2))
+                menu = view.header_menu("city", "node")
+                menu.popup(at)
+                pump(qapp, 60)
+                sub_action = next(a for a in menu.actions() if a.menu() is not None)
+                menu.setActiveAction(sub_action)
+                sub = sub_action.menu()
+                assert sub is not None
+                sub.popup(menu.mapToGlobal(menu.actionGeometry(sub_action).topRight()))
+                pump(qapp, 60)
+                text_action = next(
+                    a for a in sub.actions() if a.menu() is not None and "Text" in a.text()
+                )
+                sub.setActiveAction(text_action)
+                inner = text_action.menu()
+                assert inner is not None
+                inner.popup(sub.mapToGlobal(sub.actionGeometry(text_action).topRight()))
+                pump(qapp, 80)
+                shot = window.grab()
+                painter = QtGui.QPainter(shot)
+                for popup in (menu, sub, inner):
+                    painter.drawPixmap(window.mapFromGlobal(popup.pos()), popup.grab())
+                painter.end()
+                path = out_dir / f"{scenario}_window.png"
+                shot.save(str(path))
+                print(f"saved {path}")
+                for popup in (inner, sub, menu):
+                    popup.close()
+                return captures, all_warnings
 
             elif scenario == "reader":
                 op = window.app.session.registry.get("read_csv")

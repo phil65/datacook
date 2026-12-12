@@ -131,6 +131,7 @@ def match_ints_to_floats_block(
 
 class Abs(series.SeriesOp):
     id = "abs"
+    column_kinds = ("number",)
     title = _("Absolute values")
     description = _("Replace numbers by their absolute value.")
     category = categories.GENERAL
@@ -146,6 +147,7 @@ class Abs(series.SeriesOp):
 
 class Clip(series.SeriesOp):
     id = "clip"
+    column_kinds = ("number",)
     title = _("Clip values")
     description = _(
         "Limit numbers to a range: values below the lower bound become the lower bound,"

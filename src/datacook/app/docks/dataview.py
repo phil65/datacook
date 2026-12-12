@@ -15,8 +15,10 @@ Header click = display-only sort (design §12.1): the viewer only emits `sort_re
 (`sortable=False`), the request becomes `app.state.sort`, and the row permutation (8 bytes
 per row, no frame copy) is computed on the view pool (`app.jobs.submit_view`) and applied
 on the GUI thread. Selecting another node resets it (AppState). The header context menu
-offers "Add as sort step" (a real `sort_rows` node via `app.commands`). Scrolling
-prefetches the next chunks on the view pool.
+offers "Add as sort step" (a real `sort_rows` node via `app.commands`) and, on the current
+step's table, "Transform '<column>'" (`OpActions.column_menu`: the ops that take this
+column, by its dtype, started with the column filled in). Scrolling prefetches the next
+chunks on the view pool.
 """
 
 from typing import TYPE_CHECKING, Any, cast
@@ -256,6 +258,10 @@ class DataView(QtWidgets.QWidget):
         step.setObjectName("add-sort-step")
         step.setEnabled(key == "node" and state.current is not None)
         step.triggered.connect(lambda: self.add_sort_step(column, descending))
+        actions = getattr(self.window(), "op_actions", None)
+        if key == "node" and actions is not None:
+            menu.addSeparator()
+            menu.addMenu(actions.column_menu(column, menu))
         return menu
 
     # --- display / overlay -------------------------------------------------------------

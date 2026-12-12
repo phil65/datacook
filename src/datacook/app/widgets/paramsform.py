@@ -12,7 +12,8 @@ Adds DataCook-specific capabilities on top of `prettyqt.custom_widgets.PydanticF
 - `"widget": "csv_header"` / `"excel_header"`: combo box ("First row" / "No header" /
   "Row number") with an inline row-index spin box when "Row number" is chosen.
 - `"widget": "nullable_json"`: line edit returning `None` when empty, else JSON-decoded
-  value (or plain string fallback).
+  value (or plain string fallback); also for required values where empty must not count
+  as `""` (fill missing values: `""` is typed as JSON).
 - `"widget": "file_columns"`: comma-separated text input that upgrades to a checkable
   column list once a binary file's schema has been probed (empty selection -> `None`).
 - `"nullable_empty": True`: string-list editor returning `None` when empty (no checkbox).
@@ -299,7 +300,11 @@ class NullableJsonEditor(QtWidgets.QLineEdit):
         self.textChanged.connect(lambda _t: self.value_changed.emit(self.get_value()))
 
     def get_value(self) -> Any:
-        text = self.text().strip()
+        return self._read(self.text())
+
+    @staticmethod
+    def _read(text: str) -> Any:
+        text = text.strip()
         if not text:
             return None
         try:
@@ -307,14 +312,17 @@ class NullableJsonEditor(QtWidgets.QLineEdit):
         except ValueError:
             return text
 
+    def _reads_back(self, value: str) -> bool:
+        return self._read(value) == value and type(self._read(value)) is str
+
     def set_value(self, value: Any) -> None:
         self.blockSignals(True)
         try:
             if value is None:
                 self.setText("")
-            elif isinstance(value, str):
+            elif isinstance(value, str) and self._reads_back(value):
                 self.setText(value)
-            else:
+            else:  # also text that would read back as something else ("", " a", "1")
                 self.setText(json.dumps(value))
         finally:
             self.blockSignals(False)
@@ -561,6 +569,32 @@ class ParamsForm(PydanticForm):
 
     def get_value(self) -> Any:
         return super().get_value()
+
+    @typing.override
+    def _set_errors(self, errors: Sequence[Any]) -> None:
+        """One message per plain field, shown at the field.
+
+        A union-typed field reports one error per member (`value.union[…].int`, `bins.int`):
+        they go to the field's own label, joined. An empty field (None) that needs a value
+        just says "Enter a value". Errors inside nested models (`ModelEditor`) stay as
+        they are.
+        """
+        raw = self.get_raw_value()
+        merged: list[Any] = []
+        fields: dict[str, Any] = {}
+        for err in errors:
+            loc = tuple(err["loc"])
+            name = loc[0] if loc else None
+            editor = self._editors.get(name) if isinstance(name, str) else None
+            if not isinstance(name, str) or editor is None or hasattr(editor, "form"):
+                merged.append(err)
+            elif name not in fields:
+                msg = self._tr(N_("Enter a value")) if raw.get(name) is None else err["msg"]
+                fields[name] = {**err, "loc": (name,), "msg": msg}
+                merged.append(fields[name])
+            elif raw.get(name) is not None and err["msg"] not in fields[name]["msg"]:
+                fields[name]["msg"] += f"\n{err['msg']}"
+        super()._set_errors(merged)
 
     def _advanced_modified_count(self) -> int:
         if not self._advanced_fields:

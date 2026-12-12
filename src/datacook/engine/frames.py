@@ -11,6 +11,7 @@ its backend (`Op.backend`); `ensure_backend()` is the conversion point when a se
 from dataclasses import dataclass
 import functools
 import os
+import re
 from typing import TYPE_CHECKING, Any, Literal
 lazy import concurrent.futures
 
@@ -26,6 +27,26 @@ if TYPE_CHECKING:
 type Frame = pd.DataFrame
 type Backend = Literal["pandas"]
 type ColumnKind = Literal["text", "datetime"]
+type DtypeKind = Literal["number", "bool", "text", "datetime", "timedelta", "category", "other"]
+"""What a column holds, from its dtype name (`kind_of_dtype`); ops declare the kinds their
+column params take (`Op.column_kinds`)."""
+
+_DTYPE_KINDS: tuple[tuple[DtypeKind, re.Pattern[str]], ...] = (
+    ("bool", re.compile(r"^bool(ean)?\b")),
+    (
+        "number",
+        re.compile(r"^(u?int\d*|float\d*|double|halffloat|decimal\d*|Int\d+|UInt\d+|Float\d+)\b"),
+    ),
+    ("datetime", re.compile(r"^(timestamp|date\d*|datetime64)")),
+    ("timedelta", re.compile(r"^(duration|timedelta64)")),
+    ("text", re.compile(r"^(large_string|string_view|string|str)\b")),
+    ("category", re.compile(r"^(category|dictionary<)")),
+)
+
+
+def kind_of_dtype(dtype: str) -> DtypeKind:
+    """The kind of a dtype name from a `FrameSummary` (`"double[pyarrow]"`, `"str"`, …)."""
+    return next((kind for kind, pattern in _DTYPE_KINDS if pattern.match(dtype)), "other")
 
 
 @dataclass(frozen=True, slots=True)

@@ -49,7 +49,11 @@ class FillMissing(base.CallOp):
     positional = ("value",)
 
     class Params(base.Params):
-        value: Scalar | dict[str, Scalar] = Field(title=N_("Value"))
+        value: Scalar | dict[str, Scalar] = Field(
+            title=N_("Value"),
+            # empty is no value (not ""): the form asks for one
+            json_schema_extra={"widget": "nullable_json"},
+        )
 
     @classmethod
     def float_columns(cls, params: Params) -> values.FloatColumns:
@@ -115,6 +119,7 @@ class FillWithStatistic(base.Op):
     """
 
     id = "fill_statistic"
+    column_kinds = ("number",)
     title = _("Fill with mean / median / mode")
     description = _(
         "Fill missing values of each column with a statistic of that column"
@@ -216,6 +221,7 @@ class FillWithStatistic(base.Op):
 
 class Interpolate(series.SeriesOp):
     id = "interpolate"
+    column_kinds = ("number",)
     title = _("Interpolate missing values")
     description = _(
         "Fill missing numbers linearly between the neighbouring valid values"
@@ -399,6 +405,7 @@ class NanToMissing(base.Op):
     """
 
     id = "nan_to_missing"
+    column_kinds = ("number",)
     title = _("NaN to missing")
     description = _(
         "Turn NaN ('not a number') values of float columns into missing values, so missing"

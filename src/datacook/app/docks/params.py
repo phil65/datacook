@@ -1,6 +1,17 @@
-"""Params dock: a `PydanticForm` for the op of the open preview, live preview, Apply / Cancel.
+"""Operations dock: browse the ops, or the params form of the open preview.
 
-Follows `AppState.preview` (design §3 "Edit params with live preview, then commit"):
+Two states (the owner's design, 2026-12-12):
+
+- **browse** (no preview open): `widgets/opbrowser.py`, a search field over a tree of the
+  ops grouped by category, "Recently used" on top (`AppSettings.recent_ops`). One click or
+  Enter starts an op through `window.op_actions.start` (the same path as the Steps menu
+  and the palette); ops that cannot start now look disabled, with the reason
+  (`actions.blocker`) in the tooltip. Selecting the dock's tab focuses the search field.
+- **edit** (a preview is open): the params form below. "← Operations" goes back: it
+  discards the preview, after asking (`confirm_back`) if the form was changed since it
+  opened; Apply and Discard also return to browsing.
+
+The form follows `AppState.preview` (design §3 "Edit params with live preview, then commit"):
 
 - a new `PreviewSpec` (other op, mode, target or inputs) rebuilds the form from the op's
   `Params` (edit mode: loaded with the step's params; add mode: defaults, and if they are
@@ -11,7 +22,8 @@ Follows `AppState.preview` (design §3 "Edit params with live preview, then comm
 - column fields (`"widget": "column" | "columns" | "column_map"`, `"input": n`) offer the
   columns of input `n` from `session.summary()` and refresh when that input is computed;
 - required time-column fields (`"role": "time"`) of a new step start with the input's time
-  column (`engine.timecol.time_column()`).
+  column (`engine.timecol.time_column()`); `PreviewSpec.prefill` (e.g. the column a
+  column menu started the op from) is set after that.
 
 Apply = `app.preview.commit()`, Discard = `app.preview.cancel()`.
 
@@ -35,17 +47,22 @@ from prettyqt.widgets.dockwidget import find_dock, first_tab_focus_widget
 
 from datacook import i18n
 from datacook.app import style
+from datacook.app.actions import blocker, ops_by_category
 from datacook.app.docks.nodetree import node_label
 from datacook.app.uimodules import DockSpec
 from datacook.app.widgets.columnchooser import form_factories
+from datacook.app.widgets.opbrowser import OpBrowser
 from datacook.app.widgets.paramsform import ParamsForm
 from datacook.engine import timecol
 from datacook.i18n import _
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from prettyqt.qt.QtCore import QAbstractAnimation
 
+    from datacook.app.actions import OpActions
     from datacook.app.controllers import AppController
     from datacook.app.mainwindow import MainWindow
     from datacook.app.state import PreviewSpec
@@ -53,7 +70,7 @@ if TYPE_CHECKING:
 
 
 def _spec_key(spec: PreviewSpec) -> tuple[object, ...]:
-    return (spec.mode, spec.op_id, spec.target, spec.inputs)
+    return (spec.mode, spec.op_id, spec.target, spec.inputs, spec.prefill)
 
 
 FLASH_MS = 450
@@ -74,7 +91,7 @@ def edit_key(event: QtGui.QKeyEvent) -> str | None:
 
 
 class ParamsPanel(QtWidgets.QWidget):
-    """The params dock widget (one form at a time; rebuilt per preview)."""
+    """The operations dock widget: the ops browser, or one form at a time (per preview)."""
 
     def __init__(self, app: AppController, parent: QtWidgets.QWidget | None = None):
         super().__init__(parent)
@@ -87,10 +104,31 @@ class ParamsPanel(QtWidgets.QWidget):
         """The params last sent to the preview controller (or loaded from it)."""
         self.flash: QAbstractAnimation | None = None
         """The last attention flash (tests, screenshots)."""
+        self._initial: dict[str, object] | None = None
+        """The form's raw value when it opened (or was loaded from outside): "changed"."""
+        self.confirm_back: Callable[[], bool] = self._confirm_back
+        """Asked before "← Operations" discards a changed form (tests replace it)."""
 
-        layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(12, 10, 12, 10)
+        self.browser = OpBrowser(ops_by_category(app.session.registry))
+        self.browser.op_activated.connect(self.start_op)
+        self.edit_page = QtWidgets.QWidget()
+        self.edit_page.setObjectName("params-edit")
+        self.stack = QtWidgets.QStackedWidget()
+        self.stack.addWidget(self.browser)
+        self.stack.addWidget(self.edit_page)
+        outer = QtWidgets.QVBoxLayout(self)
+        outer.setContentsMargins(12, 10, 12, 10)
+        outer.addWidget(self.stack)
+
+        layout = QtWidgets.QVBoxLayout(self.edit_page)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
+        self.back_button = QtWidgets.QToolButton()
+        self.back_button.setObjectName("params-back")
+        self.back_button.setAutoRaise(True)
+        self.back_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self.back_button.setToolButtonStyle(QtCore.Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.back_button.clicked.connect(self.back)
         self.header = InfoBar(kind="info", icon=True)
         self.header.setObjectName("params-header")
         self.description_label = QtWidgets.QLabel()
@@ -99,11 +137,6 @@ class ParamsPanel(QtWidgets.QWidget):
         self._top_divider = QtWidgets.QFrame()
         self._top_divider.setObjectName("params-divider")
         self._top_divider.setFrameShape(QtWidgets.QFrame.Shape.HLine)
-        self.placeholder = QtWidgets.QLabel()
-        self.placeholder.setObjectName("params-placeholder")
-        self.placeholder.setWordWrap(True)
-        self.placeholder.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        self.placeholder.setContentsMargins(16, 16, 16, 16)
         self.scroll_area = QtWidgets.QScrollArea()
         self.scroll_area.setWidgetResizable(True)
         self.scroll_area.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
@@ -127,10 +160,10 @@ class ParamsPanel(QtWidgets.QWidget):
         buttons.addStretch(1)
         buttons.addWidget(self.cancel_button)
         buttons.addWidget(self.apply_button)
+        layout.addWidget(self.back_button, 0, QtCore.Qt.AlignmentFlag.AlignLeft)
         layout.addWidget(self.header)
         layout.addWidget(self.description_label)
         layout.addWidget(self._top_divider)
-        layout.addWidget(self.placeholder, 1)
         layout.addWidget(self.scroll_area, 1)
         layout.addWidget(self._bottom_divider)
         layout.addWidget(self.status_label)
@@ -144,6 +177,11 @@ class ParamsPanel(QtWidgets.QWidget):
         app.bridge.nodes_materialized.connect(self._on_materialized)
         app.bridge.structure_reset.connect(self._refresh_columns)
         app.preview.started.connect(self._on_started)
+        app.state.settings_changed.connect(self._update_recent)
+        app.state.current_changed.connect(self._update_blockers)
+        app.bridge.nodes_added.connect(self._update_blockers)
+        app.bridge.nodes_removed.connect(self._update_blockers)
+        app.bridge.structure_reset.connect(self._update_blockers)
         reader = self.read_params
         app.preview.params_reader = reader
 
@@ -152,6 +190,8 @@ class ParamsPanel(QtWidgets.QWidget):
                 app.preview.params_reader = None
 
         self.destroyed.connect(forget_reader)
+        self._update_recent()
+        self._update_blockers()
         self.retranslate()
         self._on_preview_changed(app.state.preview)
 
@@ -169,6 +209,50 @@ class ParamsPanel(QtWidgets.QWidget):
     def cancel(self) -> None:
         self.app.preview.cancel()
 
+    def is_browsing(self) -> bool:
+        return self.stack.currentWidget() is self.browser
+
+    def op_actions(self) -> OpActions | None:
+        """The window's `OpActions` (None outside a main window with the actions module)."""
+        return getattr(self.window(), "op_actions", None)
+
+    def start_op(self, op_id: str) -> bool:
+        """Start a new step of `op_id` like the Steps menu does; False if it cannot start."""
+        if (actions := self.op_actions()) is not None:
+            return actions.start(op_id)
+        op = self.app.session.registry.get(op_id)  # no actions module (tests): 0 / 1 input
+        if (reason := blocker(self.app, op)) is not None or op.n_inputs > 1:
+            self.app.notify(reason or str(_("Use the Steps menu for this operation.")), "warning")
+            return False
+        current = self.app.state.current
+        self.app.preview.start_add(op_id, [current] if op.n_inputs and current else [])
+        return True
+
+    def form_changed(self) -> bool:
+        """Whether the form differs from what it showed when it opened."""
+        return self.form is not None and self.form.get_raw_value() != self._initial
+
+    def back(self) -> bool:
+        """Back to browsing ("← Operations"): discard, asking first if the form changed."""
+        if self.app.state.preview is None:
+            return True
+        if self.form_changed() and not self.confirm_back():
+            return False
+        self.cancel()
+        self.browser.focus_search()
+        return True
+
+    def _confirm_back(self) -> bool:
+        box = QtWidgets.QMessageBox(self)
+        box.setIcon(QtWidgets.QMessageBox.Icon.Question)
+        box.setWindowTitle(str(_("Discard changes?")))
+        box.setText(str(_("Discard the options you set and go back to the operations?")))
+        discard = box.addButton(str(_("Discard")), QtWidgets.QMessageBox.ButtonRole.DestructiveRole)
+        keep = box.addButton(str(_("Keep editing")), QtWidgets.QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(keep)
+        box.exec()
+        return box.clickedButton() is discard
+
     def read_params(self) -> Params | None:
         """The form's current input (None: no form or invalid input)."""
         return self.form.get_value() if self.form is not None else None
@@ -177,17 +261,20 @@ class ParamsPanel(QtWidgets.QWidget):
         """What a started preview focuses: Apply, the first invalid field or the first field.
 
         A new step with nothing to set or with valid defaults: Apply is the next step.
+        Browsing: the search field.
         """
         spec = self.app.state.preview
         form, op = self.form, self.op
-        if spec is None or form is None or op is None:
+        if spec is None:
+            return self.browser.search
+        if form is None or op is None:
             return None
         errors = form.get_errors()
         if spec.mode == "add" and (not op.Params.model_fields or not errors):
             return self.apply_button
-        for name in errors:
-            try:
-                editor = form.get_editor(name)
+        for key in errors:
+            try:  # nested keys name the field first ("value.union[…].int", "bins.int")
+                editor = form.get_editor(key.split(".", 1)[0])
             except KeyError:
                 continue
             if editor is not None and editor.isEnabled() and editor.isVisibleTo(form):
@@ -232,9 +319,10 @@ class ParamsPanel(QtWidgets.QWidget):
         self.apply_button.setToolTip(str(_("Apply the step (Enter)")))
         self.cancel_button.setText(str(_("Discard")))
         self.cancel_button.setToolTip(str(_("Discard the changes (Esc)")))
-        self.placeholder.setText(
-            str(_("Choose an operation from the Steps menu or the palette (Ctrl+Shift+P)."))
-        )
+        self.back_button.setText(f"← {_('Operations')}")
+        self.back_button.setToolTip(str(_("Back to the operations (discards this step)")))
+        self.browser.retranslate()
+        self._update_blockers()
         if self.form is not None:
             self.form.retranslate()
         self._update_header()
@@ -257,12 +345,16 @@ class ParamsPanel(QtWidgets.QWidget):
             self._emitted = spec.params
             self.form.set_raw_value(spec.params)
             self.form.get_value()  # refresh error labels
+            self._initial = self.form.get_raw_value()
         self._update_buttons()
 
     def _clear(self) -> None:
+        focused = QtWidgets.QApplication.focusWidget()
+        had_focus = focused is not None and self.edit_page.isAncestorOf(focused)
         self._key = None
         self.op = None
         self._emitted = None
+        self._initial = None
         self._column_editors = []
         if self.form is not None:
             self.form.deleteLater()
@@ -276,7 +368,10 @@ class ParamsPanel(QtWidgets.QWidget):
         self._bottom_divider.hide()
         self.status_label.hide()
         self._footer.hide()
-        self.placeholder.show()
+        self.stack.setCurrentWidget(self.browser)
+        self.setFocusProxy(self.browser)
+        if had_focus:  # Apply / Discard / Esc in the form: carry on in the browser
+            self.browser.focus_search()
         self._update_header()
         self._update_status()
         self._update_buttons()
@@ -308,8 +403,11 @@ class ParamsPanel(QtWidgets.QWidget):
         self._column_editors = editors
         if params is not None:
             form.set_raw_value(params)
-        elif spec.mode == "add" and spec.inputs:
-            self._prefill_time_column(form, op, spec.inputs[0])
+        elif spec.mode == "add":
+            if spec.inputs:
+                self._prefill_time_column(form, op, spec.inputs[0])
+            if spec.prefill:
+                form.set_raw_value(dict(spec.prefill))
         self.form = form
         container = QtWidgets.QWidget()
         box = QtWidgets.QVBoxLayout(container)
@@ -317,7 +415,8 @@ class ParamsPanel(QtWidgets.QWidget):
         box.addWidget(form)
         box.addStretch(1)
         self.scroll_area.setWidget(container)
-        self.placeholder.hide()
+        self.setFocusProxy(None)  # ty: ignore[invalid-argument-type]
+        self.stack.setCurrentWidget(self.edit_page)
         self.header.show()
         self.description_label.setVisible(bool(str(op.description)))
         self._top_divider.show()
@@ -327,6 +426,7 @@ class ParamsPanel(QtWidgets.QWidget):
         self._footer.show()
         form.value_changed.connect(self._send)
         form.errors_changed.connect(self._on_errors)
+        self._initial = form.get_raw_value()
         self._update_header()
         self._update_status()
         if params is not None:
@@ -345,6 +445,21 @@ class ParamsPanel(QtWidgets.QWidget):
         fields = [f for f in timecol.time_fields(op.Params) if required[f].is_required()]
         if fields and (column := timecol.time_column(self.app.session, input_id)) is not None:
             form.set_raw_value(dict.fromkeys(fields, column))
+
+    # --- browse state ------------------------------------------------------------------
+    def _update_recent(self, *_args: object) -> None:
+        self.browser.set_recent(self.app.state.settings.recent_ops)
+
+    def _update_blockers(self, *_args: object) -> None:
+        app = self.app
+        blockers = {op.id: r for op in app.session.registry if (r := blocker(app, op)) is not None}
+        self.browser.set_blockers(blockers)
+
+    def _on_dock_visible(self, visible: bool) -> None:
+        """The dock's tab was selected (or the dock opened): browsing, type to search."""
+        window = self.window()
+        if visible and self.is_browsing() and window.isVisible() and window.isActiveWindow():
+            self.browser.focus_search()
 
     # --- form -> controller -------------------------------------------------------------
     def _send(self, params: Params | None) -> None:
@@ -434,4 +549,10 @@ def create(app: AppController, window: MainWindow) -> QtWidgets.QWidget:
     return ParamsPanel(app, window)
 
 
-DOCKS = (DockSpec("params", _("Parameters"), "right", create),)
+def install(_app: AppController, window: MainWindow) -> None:
+    panel, dock = window.widgets.get("params"), window.docks.get("params")
+    if isinstance(panel, ParamsPanel) and dock is not None:
+        dock.visibilityChanged.connect(panel._on_dock_visible)
+
+
+DOCKS = (DockSpec("params", _("Operations"), "right", create),)

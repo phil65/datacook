@@ -6,6 +6,13 @@ current node. Readers (`n_inputs == 0`) start a root; merge-like ops (`n_inputs 
 for the second input, ops taking two or more (`variadic`, concat) for the other inputs.
 The Steps menu groups the actions by category; the palette (`CommandPalette`,
 Ctrl+Shift+P) lists all of them. Both follow language changes.
+
+Every way of starting an op goes through `OpActions.start` (`window.op_actions`): the
+Steps menu, the palette, the operations panel's tree (`docks/params.py`) and a column's
+"Transform" menu in the data view (`column_menu`: the ops `engine.ops.base.column_target`
+can start from one column of its kind, with the column filled in). `blocker()` says why
+an op cannot start now (the panel shows it); added steps are remembered in
+`AppSettings.recent_ops` (newest first, `RECENT_LIMIT`).
 """
 
 import logging
@@ -14,15 +21,17 @@ from typing import TYPE_CHECKING
 from prettyqt import custom_widgets, iconprovider
 from prettyqt.qt import QtCore, QtGui, QtWidgets
 
-from datacook.engine import categories
+from datacook.engine import categories, frames
+from datacook.engine.ops.base import column_target
 from datacook.i18n import _
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable, Mapping
 
     from datacook.app.controllers import AppController
     from datacook.app.mainwindow import MainWindow
+    from datacook.app.state import PreviewSpec
     from datacook.engine import Node, Op
 
 
@@ -47,7 +56,31 @@ CATEGORY_ORDER = (
     categories.ML,
     categories.CODE,
 )
-"""Order of the category submenus of the Steps menu."""
+"""Order of the category submenus of the Steps menu (and the operations panel's groups)."""
+RECENT_LIMIT = 8
+"""Op ids kept in `AppSettings.recent_ops`."""
+
+
+def ops_by_category(ops: Iterable[type[Op]]) -> list[type[Op]]:
+    """`ops` grouped in `CATEGORY_ORDER` (registry order inside a category, others last)."""
+    order = {c.id: i for i, c in enumerate(CATEGORY_ORDER)}
+    return sorted(ops, key=lambda op: order.get(op.category.id, len(order)))
+
+
+def blocker(app: AppController, op: type[Op]) -> str | None:
+    """Why `op` cannot start now (translated), or None. The checks of `OpActions.start`."""
+    if not op.available():
+        return str(_("{title} needs the extra {extra!r}")).format(title=op.title, extra=op.extra)
+    if op.n_inputs == 0:
+        return None
+    current = app.state.current
+    if current is None or current not in app.session:
+        return str(_("Select a step first: the new step is added after it."))
+    if op.n_inputs == 2 and not any(n.id != current for n in app.session.nodes()):  # noqa: PLR2004
+        return str(_("{title} needs a second table.")).format(title=op.title)
+    if op.n_inputs > 2:  # noqa: PLR2004
+        return str(_("Ops with more than two inputs are not supported yet."))
+    return None
 
 
 def node_label(app: AppController, node: Node) -> str:
@@ -104,6 +137,7 @@ class OpActions(QtCore.QObject):
         app.state.language_changed.connect(self.retranslate)
         app.state.current_changed.connect(self._update_enabled)
         app.state.preview_changed.connect(self._update_enabled)
+        app.preview.applied.connect(self._on_applied)
         self.retranslate()
 
     def parent_widget(self) -> QtWidgets.QWidget | None:
@@ -126,9 +160,7 @@ class OpActions(QtCore.QObject):
 
     def ops_by_category(self) -> list[type[Op]]:
         """Registry ops, grouped in the order of `engine.categories` (others last)."""
-        order = {c.id: i for i, c in enumerate(CATEGORY_ORDER)}
-        ops = list(self.app.session.registry)
-        return sorted(ops, key=lambda op: order.get(op.category.id, len(order)))
+        return ops_by_category(self.app.session.registry)
 
     def fill_menu(self, menu: QtWidgets.QMenu) -> None:
         """Steps menu: Palette, Edit step, Cancel, then one submenu per category."""
@@ -180,31 +212,24 @@ class OpActions(QtCore.QObject):
     def show_palette(self) -> None:
         self.palette.show()
 
-    def start(self, op_id: str) -> bool:  # noqa: PLR0911
-        """Open a params preview for a new `op_id` step; False if it cannot start."""
+    def start(self, op_id: str, prefill: Mapping[str, object] | None = None) -> bool:
+        """Open a params preview for a new `op_id` step; False if it cannot start.
+
+        `prefill`: form values to start with (e.g. the column of a column menu).
+        """
         app = self.app
         op = app.session.registry.get(op_id)
-        if not op.available():
-            app.notify(
-                str(_("{title} needs the extra {extra!r}")).format(title=op.title, extra=op.extra),
-                "warning",
-            )
+        if (reason := blocker(app, op)) is not None:
+            app.notify(reason, "warning")
             return False
         if op.n_inputs == 0:
-            app.preview.start_add(op_id, ())
+            app.preview.start_add(op_id, (), prefill=prefill)
             return True
         current = app.state.current
-        if current is None or current not in app.session:
-            app.notify(_("Select a step first: the new step is added after it."), "warning")
-            return False
+        assert current is not None  # blocker() checked it
         inputs = [current]
         if op.n_inputs == 2:  # noqa: PLR2004
             candidates = [n for n in app.session.nodes() if n.id != current]
-            if not candidates:
-                app.notify(
-                    str(_("{title} needs a second table.")).format(title=op.title), "warning"
-                )
-                return False
             if op.variadic:
                 others = self.choose_inputs(op_id, candidates)
                 if not others:
@@ -215,11 +240,61 @@ class OpActions(QtCore.QObject):
                 if other is None:
                     return False
                 inputs.append(other)
-        elif op.n_inputs > 2:  # noqa: PLR2004
-            app.notify(_("Ops with more than two inputs are not supported yet."), "warning")
-            return False
-        app.preview.start_add(op_id, inputs)
+        app.preview.start_add(op_id, inputs, prefill=prefill)
         return True
+
+    def column_menu(self, column: str, parent: QtWidgets.QWidget | None = None) -> QtWidgets.QMenu:
+        """The "Transform '<column>'" menu of the current step's column.
+
+        The ops that can start from this column (`column_target`, by its dtype), one
+        submenu per category, each starting with the column filled in.
+        """
+        menu = QtWidgets.QMenu(str(_("Transform '{column}'")).format(column=column), parent)
+        menu.setObjectName("menu-transform-column")
+        color = menu.palette().color(QtGui.QPalette.ColorRole.Text).name()  # dark themes
+        menu.setIcon(_icon("mdi.function-variant", color))
+        app = self.app
+        current = app.state.current
+        summary = app.session.summary(current) if current is not None else None
+        dtype = (
+            next((c.dtype for c in summary.columns if c.name == column), None) if summary else None
+        )
+        kind = frames.kind_of_dtype(dtype) if dtype is not None else "other"
+        subs: dict[str, QtWidgets.QMenu] = {}
+        for op in self.ops_by_category():
+            target = column_target(op)
+            if target is None or not target.accepts(kind):
+                continue
+            category = op.category
+            if (sub := subs.get(category.id)) is None:
+                sub = menu.addMenu(_icon(category.icon, color), str(category.title))
+                sub.setObjectName(f"menu-transform-{category.id}")
+                subs[category.id] = sub
+            action = sub.addAction(_icon(op.icon, color), str(op.title))
+            action.setObjectName(f"transform-{op.id}")
+            action.setData(op.id)
+            action.setToolTip(str(op.description))
+            action.setStatusTip(str(op.description))
+            action.setEnabled(op.available())
+            prefill = {target.field: target.value(column)}
+            action.triggered.connect(
+                lambda _checked=False, op_id=op.id, values=prefill: self.start(op_id, values)
+            )
+        menu.setToolTipsVisible(True)
+        menu.setEnabled(bool(subs) and current in app.session)
+        return menu
+
+    # --- recently used -----------------------------------------------------------------
+    def _on_applied(self, spec: PreviewSpec, _node_id: str) -> None:
+        if spec.mode == "add":
+            self.record_recent(spec.op_id)
+
+    def record_recent(self, op_id: str) -> None:
+        """Put `op_id` first in `AppSettings.recent_ops` (saved with the settings)."""
+        recent = self.app.state.settings.recent_ops
+        new = (op_id, *(i for i in recent if i != op_id))[:RECENT_LIMIT]
+        if new != recent:
+            self.app.state.update_settings(recent_ops=new)
 
     def edit_current(self) -> bool:
         current = self.app.state.current
@@ -270,6 +345,15 @@ class OpActions(QtCore.QObject):
         return [n.id for i, n in enumerate(candidates) if items.item(i).checkState() == checked]
 
 
+def _icon(name: str, color: str | None = None) -> QtGui.QIcon:
+    try:
+        return iconprovider.get_icon(name, color=color)
+    except Exception:  # noqa: BLE001 - an unknown icon name must not break a menu
+        logger.debug("no icon %r", name)
+        return QtGui.QIcon()
+
+
 def install(app: AppController, window: MainWindow) -> None:
     actions = OpActions(app, window)
     actions.fill_menu(window.menu("steps"))
+    window.op_actions = actions

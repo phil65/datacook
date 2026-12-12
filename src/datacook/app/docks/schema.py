@@ -11,7 +11,7 @@
 - Categorical columns additionally list their categories (`CategoryModel`).
 - Labels go through `datacook.i18n.translate` (cutepandas `translate=`), retranslated on
   `AppState.language_changed`.
-- While the dock is a tab behind Parameters (or closed) no statistics are computed; they
+- While the dock is a tab behind Operations (or closed) no statistics are computed; they
   are requested when it is shown. Qt keeps the widgets of a tab that is not current
   `isVisible()`, so `install()` follows the dock's `visibilityChanged`.
 """

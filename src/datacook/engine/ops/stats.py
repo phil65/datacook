@@ -156,6 +156,7 @@ class Describe(SubsetCallOp):
 
 class Variance(SubsetCallOp):
     id = "var"
+    column_kinds = ("number",)
     title = _("Variances")
     description = _("The variance of each numeric column.")
     method = "var"
@@ -177,6 +178,7 @@ class Variance(SubsetCallOp):
 
 class Covariance(SubsetCallOp):
     id = "cov"
+    column_menu = False
     title = _("Covariances")
     description = _("Covariance matrix of the numeric columns (pairwise, missing values skipped).")
     method = "cov"
@@ -197,6 +199,7 @@ class Covariance(SubsetCallOp):
 
 class Correlation(SubsetCallOp):
     id = "corr"
+    column_menu = False
     title = _("Correlations")
     description = _("Correlation matrix of the numeric columns (Pearson, Spearman or Kendall).")
     icon = "mdi.chart-scatter-plot"
@@ -372,6 +375,7 @@ class Bin(series.SeriesOp):
     """`pd.cut`: equal-width bins (a number) or bins between edges (a list)."""
 
     id = "cut"
+    column_kinds = ("number",)
     title = _("Bin values")
     description = _(
         "Put numbers into intervals: a number of equal-width bins, or bins between given"

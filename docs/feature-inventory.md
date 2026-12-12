@@ -57,7 +57,9 @@ ported, its open part is in the list below. The old op catalogue (95 method clas
   data view (delete rows, delete cells -> NaN, set row as header, keep rows with this value,
   show a JSON cell as a tree) and on the column list (column ops on the selection); clicking
   a column in the Columns dock scrolls the data view to it. The new docks are read-only;
-  ops come from the Steps menu / palette.
+  ops come from the Steps menu / palette, the Operations dock's tree and the column
+  header's "Transform '<column>'" menu (2026-12-12; the column list's context menu is
+  still open).
 - **O6 History restructuring.** Delete one middle step keeping its children: ported
   2026-11-25 ("Delete step (keep following steps)"). Still open: merge / collapse consecutive
   steps into one block.
@@ -148,7 +150,7 @@ ported, its open part is in the list below. The old op catalogue (95 method clas
 | Remove dataset (Del) | `actions/datasetactions.py` | ported: Delete step (Del, subtree, undoable) |
 | Properties (Alt+Return): name, comment, info, history, code | `gui/dialogs/propertiesdialog.py` | ported: rename / "Comment…" in the tree, Columns dock, Code dock |
 | Apply recipe to dataset | `actions/datasetactions.py` | ported: Recipes dock "Apply to current step" / "Apply to steps…" (columns checked first, one undo step; `app/docks/recipes.py`, `engine/recipes.py`) |
-| Context menus grouped by category (submenus) | `gui/menus.py`, `gui/baseitemview.py` | ported: Steps menu by category + command palette (Ctrl+Shift+P) `app/actions.py` |
+| Context menus grouped by category (submenus) | `gui/menus.py`, `gui/baseitemview.py` | ported: Steps menu by category + command palette (Ctrl+Shift+P) `app/actions.py`, the Operations dock's category tree (`widgets/opbrowser.py`), the column header's "Transform '<column>'" submenu (`OpActions.column_menu`) |
 
 ## 3. Datasets page: toolbar dialogs
 
@@ -356,6 +358,6 @@ apply == generated code == parsed code per op (`tests/test_ops.py`).
 | `processvalues` (process value analysis), signal types dialog | `processvalues/`, `gui/dialogs/signaltypesdialog.py` | dropped (§0) |
 | Background worker pool | `core/threads.py` | ported: `app/jobs.py` `JobRunner` + engine executor |
 | Global signal bus | `core/signals.py` | ported: `SessionBridge` + `AppState` (`app/bridge.py`, `app/state.py`) |
-| Parameter dialogs generated from method signatures | `gui/paramstogui.py`, prettyqt `custom_widgets.dataset` | ported: prettyqt `PydanticForm` in the Parameters dock with live preview (`docks/params.py`) |
+| Parameter dialogs generated from method signatures | `gui/paramstogui.py`, prettyqt `custom_widgets.dataset` | ported: prettyqt `PydanticForm` in the Operations dock (edit state) with live preview (`docks/params.py`) |
 | Old table viewers | `gui/viewer.py`, `gui/viewer2.py` | ported: cutepandas `DataFrameViewer` (§5 "delete") |
 | Dtype icons, colour generator | `util/icons.py`, `util/colorgenerator.py` | ported: cutepandas (`utils/icons.py`, `delegates/valuecolordelegate.py`) |

@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from datacook.engine.categories import Category
-    from datacook.engine.frames import Backend, Frame
+    from datacook.engine.frames import Backend, DtypeKind, Frame
 
 
 class Params(pydantic.BaseModel):
@@ -68,6 +68,12 @@ class Op:
     """Importable modules needed at runtime (optional dependencies)."""
     extra: ClassVar[str | None] = None
     """The package extra that installs `requires`."""
+    column_kinds: ClassVar[tuple[DtypeKind, ...] | None] = None
+    """Kinds of columns (`frames.kind_of_dtype`) its column param takes; None: any (or
+    derived: `SeriesOp.accessor`, a time column). See `column_target()`."""
+    column_menu: ClassVar[bool] = True
+    """Offer the op for one column (the app's column menu); False if one column makes no
+    sense (correlations, combining columns)."""
 
     # --- execution -------------------------------------------------------------------
     @classmethod
@@ -178,6 +184,60 @@ class OpRecord:
 # --- column references -------------------------------------------------------------------
 
 COLUMN_WIDGETS = frozenset({"column", "columns", "column_map"})
+ACCESSOR_KINDS: Mapping[str, tuple[DtypeKind, ...]] = MappingProxyType({
+    "str": ("text",),
+    "dt": ("datetime",),
+    "cat": ("category",),
+})
+"""Column kinds of a `SeriesOp` accessor (when the op sets no `column_kinds`)."""
+
+
+@dataclass(frozen=True, slots=True)
+class ColumnTarget:
+    """The param one column of the input goes into, to start an op from that column."""
+
+    field: str
+    many: bool
+    """A list param (`"columns"` widget) or one name (`"column"`)."""
+    kinds: frozenset[str] | None
+    """Column kinds the op takes (None: any)."""
+
+    def accepts(self, kind: str) -> bool:
+        """Can a column of this kind (`frames.kind_of_dtype`) go in? Unknown kinds can."""
+        return self.kinds is None or kind == "other" or kind in self.kinds
+
+    def value(self, column: str) -> str | list[str]:
+        return [column] if self.many else column
+
+
+def column_target(op: type[Op]) -> ColumnTarget | None:
+    """Where one column goes when starting `op` from it; None if that is ambiguous.
+
+    Ops on one input with exactly one required column param (`"column"` / `"columns"`
+    widget on input 0), or without required ones exactly one optional column param.
+    `column_map` params do not count (they need a value per column).
+    """
+    if op.n_inputs != 1 or op.variadic or not op.column_menu:
+        return None
+    fields: list[tuple[str, bool, bool, object]] = []
+    for name, info in op.Params.model_fields.items():
+        extra = info.json_schema_extra if isinstance(info.json_schema_extra, dict) else {}
+        widget = extra.get("widget")
+        if widget in ("column", "columns") and extra.get("input", 0) == 0:
+            if "inputs" in extra:
+                return None
+            fields.append((name, widget == "columns", info.is_required(), extra.get("role")))
+    required = [f for f in fields if f[2]]
+    chosen = required or fields
+    if len(chosen) != 1:
+        return None
+    name, many, _required, role = chosen[0]
+    kinds = op.column_kinds
+    if kinds is None and role == "time":
+        kinds = ("datetime",)
+    if kinds is None:
+        kinds = ACCESSOR_KINDS.get(getattr(op, "accessor", None) or "")
+    return ColumnTarget(name, many, frozenset(kinds) if kinds else None)
 
 
 def column_refs(params: pydantic.BaseModel) -> dict[int, list[str]]:
