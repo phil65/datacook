@@ -1,7 +1,9 @@
 """Data view: slot states, display-only sort (permutation), "Add as sort step", display switch."""
 
-from typing import TYPE_CHECKING
+import threading
+from typing import TYPE_CHECKING, Any
 
+from cutepandas.pandasmodels import DataFrameModel
 import pandas as pd
 from prettyqt.qt import QtCore
 import pytest
@@ -174,3 +176,56 @@ def test_prefetch_runs_on_view_pool(
     model.cache.clear()
     view.page.prefetch()
     qtbot.waitUntil(lambda: len(model.cache) > 0, timeout=2000)
+
+
+def test_failing_sort_is_reported_once_and_cleared(
+    qtbot, monkeypatch: pytest.MonkeyPatch, view: DataView, app: AppController, fake: FakeSession
+) -> None:
+    _root, _a = _sorted_view(qtbot, view, app, fake)
+    errors: list[str] = []
+    app.message_posted.connect(lambda m: errors.append(m.text) if m.level == "error" else None)
+
+    def fail(*_args: object) -> None:
+        msg = "unorderable"
+        raise TypeError(msg)
+
+    monkeypatch.setattr(DataFrameModel, "compute_sort_permutation", fail)
+    app.state.sort = SortSpec("x")
+    qtbot.waitUntil(lambda: not view.is_sorting(), timeout=2000)
+    app.nodes.slot.set_message("hello")
+    app.nodes.slot.set_message("again")
+    qtbot.wait(50)
+    drain(app)
+    assert not view.is_sorting()
+    assert len(errors) == 1
+    assert "Sorting failed" in errors[0]
+    assert app.state.sort is None
+    assert view.page.model.row_order is None
+
+
+def test_sort_superseded_by_new_frame_is_redone(
+    qtbot, monkeypatch: pytest.MonkeyPatch, view: DataView, app: AppController, fake: FakeSession
+) -> None:
+    _root, a = _sorted_view(qtbot, view, app, fake)
+    gate = threading.Event()
+    original = DataFrameModel.compute_sort_permutation
+
+    def slow(self: DataFrameModel, *args: Any) -> Any:
+        result = original(self, *args)  # reads the generation of the old frame
+        gate.wait(5)
+        return result
+
+    monkeypatch.setattr(DataFrameModel, "compute_sort_permutation", slow)
+    app.state.sort = SortSpec("x")
+    assert view.is_sorting()
+    fake.drop(a)
+    drain(app)
+    app.nodes.recompute()
+    fake.complete(fake.pending(a)[0], pd.DataFrame({"x": [2, 1]}))
+    drain(app)
+    assert app.nodes.slot.state == SlotState.READY
+    gate.set()
+    qtbot.waitUntil(lambda: view.page.model.row_order is not None, timeout=2000)
+    assert list(view.page.model.row_order) == [1, 0]
+    assert app.state.sort == SortSpec("x")
+    assert "Sorted by x" in view.banner.text()
