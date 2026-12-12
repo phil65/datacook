@@ -230,3 +230,45 @@ def test_plot_indices_out_of_range(qtbot, app, fake, dock) -> None:
     drain(app)
     dock.select_saved(-1)
     assert dock.saved_index is None
+
+
+def test_preview_does_not_edit_or_save_onto_committed_node(qtbot, app, fake, dock) -> None:
+    node = _node(app, fake)
+    saved = HistogramPlot.record(column="v", bins=12)
+    app.commands.add_plot(node, saved)
+    app.state.current = node
+    drain(app)
+    assert dock.saved_index == 0
+    assert dock.saved_combo.isEnabled()
+    assert dock.remove_button.isEnabled()
+
+    # switch to a preview with different columns: saved controls disable and edits do not commit
+    app.preview.slot.show(None, pd.DataFrame({"z": np.arange(5.0)}))
+    app.state.display = "preview"
+    drain(app)
+    assert not dock.saved_combo.isEnabled()
+    assert not dock.save_button.isEnabled()
+    assert not dock.remove_button.isEnabled()
+    assert dock.record == HistogramPlot.record(column="z", bins=12)  # preview defaults, not error
+    dock.set_params(bins=7)
+    dock.save()
+    dock.remove_saved()
+    assert app.session.get(node).plots == (saved,)
+
+    # returning to the node restores the saved plot and re-enables the controls
+    app.state.display = "node"
+    drain(app)
+    assert dock.saved_index == 0
+    assert dock.record == saved
+    assert dock.saved_combo.isEnabled()
+    assert dock.remove_button.isEnabled()
+    assert not dock.save_button.isEnabled()
+
+    # unsaved plot during preview cannot be saved onto the committed node either
+    dock.select_saved(None)
+    assert dock.save_button.isEnabled()
+    app.state.display = "preview"
+    drain(app)
+    assert not dock.save_button.isEnabled()
+    dock.save()
+    assert app.session.get(node).plots == (saved,)

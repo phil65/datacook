@@ -221,6 +221,7 @@ class PlotDock(QtWidgets.QWidget):
         if display != self._display:
             self._display = display
             self._on_frame_changed()
+            self._sync_saved()
 
     def _on_node_holder_changed(self, _origin: object = None) -> None:
         if self._display == "node":
@@ -236,7 +237,11 @@ class PlotDock(QtWidgets.QWidget):
         self.source = PlotSource(frame) if frame is not None else None
         for editor in self._column_editors:
             editor.set_columns(self.columns())  # ty: ignore[missing-attribute]
-        if self.source is not None and self.saved_index is None and not self._record_fits_frame():
+        if (
+            self.source is not None
+            and (self.saved_index is None or self._display != "node")
+            and not self._record_fits_frame()
+        ):
             self._load_defaults()  # a saved plot is kept: a missing column is an error
         self.refresh(fit=True)
 
@@ -324,7 +329,7 @@ class PlotDock(QtWidgets.QWidget):
     def _on_column_changed(self, column: object) -> None:
         if not self.follow.isChecked() or self.form is None or column is None:
             return
-        if self.saved_index is not None:
+        if self.saved_index is not None and self._display == "node":
             return  # clicking through columns must not edit a saved plot
         field = self.kind.primary
         kinds = dict(self.column_dtypes())
@@ -360,7 +365,7 @@ class PlotDock(QtWidgets.QWidget):
         index = self.saved_index
         if index is not None and index >= len(plots):
             self.saved_index = None  # deleted (undo of a save): the plot stays as unsaved
-        elif index is not None and plots[index] != self.record:
+        elif self._display == "node" and index is not None and plots[index] != self.record:
             self._load_record(plots[index])
         self._fill_saved()
 
@@ -404,11 +409,12 @@ class PlotDock(QtWidgets.QWidget):
             combo.setCurrentIndex(combo.findData(index))
         finally:
             combo.blockSignals(False)
-        combo.setEnabled(self._node is not None)
+        on_node = self._node is not None and self._display == "node"
+        combo.setEnabled(on_node)
         self.save_button.setEnabled(
-            self._node is not None and self.saved_index is None and self.record is not None
+            on_node and self.saved_index is None and self.record is not None
         )
-        self.remove_button.setEnabled(self.saved_index is not None)
+        self.remove_button.setEnabled(on_node and self.saved_index is not None)
 
     def _on_saved_chosen(self, index: int) -> None:
         data = self.saved_combo.itemData(index)
@@ -431,7 +437,12 @@ class PlotDock(QtWidgets.QWidget):
 
     def _commit(self) -> None:
         """A shown saved plot follows the form (one undo step per run of edits)."""
-        if self.saved_index is None or self._node is None or self.record is None:
+        if (
+            self._display != "node"
+            or self.saved_index is None
+            or self._node is None
+            or self.record is None
+        ):
             self._fill_saved()
             return
         plots = self.node_plots()
@@ -441,14 +452,19 @@ class PlotDock(QtWidgets.QWidget):
 
     def save(self) -> None:
         """Save the shown (unsaved) plot with the current node."""
-        if self._node is None or self.record is None or self.saved_index is not None:
+        if (
+            self._display != "node"
+            or self._node is None
+            or self.record is None
+            or self.saved_index is not None
+        ):
             return
         self.saved_index = self.app.commands.add_plot(self._node, self.record)
         self._fill_saved()
 
     def remove_saved(self) -> None:
         """Delete the shown saved plot; it stays in the dock as the unsaved plot."""
-        if self._node is None or self.saved_index is None:
+        if self._display != "node" or self._node is None or self.saved_index is None:
             return
         index, self.saved_index = self.saved_index, None
         self.app.commands.remove_plot(self._node, index)

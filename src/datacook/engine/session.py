@@ -219,6 +219,7 @@ class Session:
         if executor is not None and own:
             executor.shutdown(wait=True, cancel_futures=True)
         with self._lock:
+            self._evaluated = None
             self._cache.clear()
 
     def __enter__(self) -> Self:
@@ -721,7 +722,9 @@ class Session:
             kept = self._evaluated
             if kept is None or kept.record != node.record or kept.parents != node.parents:
                 return None
-            generations = tuple(self._nodes[p].generation for p in node.parents)
+            generations = tuple(
+                n.generation if (n := self._nodes.get(p)) else -1 for p in node.parents
+            )
             frame = self._cache.get(_EVALUATED, 0) if generations == kept.generations else None
             self._evaluated = None
             self._cache.discard(_EVALUATED)
