@@ -101,14 +101,14 @@ GOLDEN = {
     ),
     "concat": "df = pd.concat([df, df_right], ignore_index=True)",
     "concat_columns": 'df = pd.concat([df, df_right], axis="columns", join="inner")',
-    "unpivot": 'df = df.melt(id_vars=["k"], value_vars=["x", "i"])',
+    "unpivot": 'df = df.melt(id_vars=["k"], value_vars=["x", "i"], var_name="variable")',
     "unpivot_all": 'df = df.melt(var_name="column")',
     "pivot": (
         "df = df.pivot_table(\n"
         '    index=["s"],\n'
         '    columns="k",\n'
         '    values="x",\n'
-        ").reset_index().rename(columns=str)"
+        ").reset_index().rename(columns=str).rename_axis(columns=None)"
     ),
     "pivot_totals": (
         "df = df.pivot_table(\n"
@@ -119,20 +119,29 @@ GOLDEN = {
         "    fill_value=0.0,\n"
         "    margins=True,\n"
         '    margins_name="Total",\n'
-        ").reset_index().rename(columns=str)"
+        ").reset_index().rename(columns=str).rename_axis(columns=None)"
     ),
-    "crosstab": 'df = pd.crosstab([df["s"]], df["k"]).reset_index().rename(columns=str)',
+    "crosstab": (
+        "df = pd.crosstab(\n"
+        '    [df["s"]],\n'
+        '    df["k"],\n'
+        ").reset_index().rename(columns=str).rename_axis(columns=None)"
+    ),
     "crosstab_shares": (
         "df = pd.crosstab(\n"
         '    [df["s"], df["c"]],\n'
         '    df["k"],\n'
         '    normalize="index",\n'
         "    margins=True,\n"
-        ").reset_index().rename(columns=str)"
+        ").reset_index().rename(columns=str).rename_axis(columns=None)"
     ),
-    "transpose": 'df = df.transpose().reset_index(names="column").rename(columns=str)',
+    "transpose": (
+        'df = df.transpose().reset_index(names="column")'
+        ".rename(columns=str).rename_axis(columns=None)"
+    ),
     "transpose_header": (
-        'df = df.set_index("s").transpose().reset_index(names="field").rename(columns=str)'
+        'df = df.set_index("s").transpose().reset_index(names="field")'
+        ".rename(columns=str).rename_axis(columns=None)"
     ),
     "describe": 'df = df.describe().reset_index(names="statistic")',
     "describe_all": 'df = df[["x", "s"]].describe(include="all").reset_index(names="statistic")',

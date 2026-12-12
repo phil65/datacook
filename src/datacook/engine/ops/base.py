@@ -165,7 +165,9 @@ def column_refs(params: pydantic.BaseModel) -> dict[int, list[str]]:
 
     Read from the fields' UI hints (`json_schema_extra={"widget": "column" | "columns" |
     "column_map", "input": n}`), also in nested models (e.g. `Aggregation.column`).
-    `column_map` refers to its keys. Order of first appearance, no duplicates.
+    `"inputs": [0, 1]` lists the names under each of these inputs (columns every input must
+    have, e.g. merge keys; the chooser offers those of `input`). `column_map` refers to its
+    keys. Order of first appearance, no duplicates.
     """
     refs: dict[int, dict[str, None]] = {}
     _collect_refs(params, 0, refs)
@@ -181,14 +183,19 @@ def _collect_refs(model: pydantic.BaseModel, index: int, refs: dict[int, dict[st
         if not isinstance(field_index, int):
             field_index = index
         if widget in COLUMN_WIDGETS:
-            names = refs.setdefault(field_index, {})
             match value:
                 case str():
-                    names[value] = None
+                    found = [value]
                 case dict():
-                    names.update(dict.fromkeys(str(k) for k in value))
+                    found = [str(k) for k in value]
                 case list() | tuple():
-                    names.update(dict.fromkeys(str(v) for v in value))
+                    found = [str(v) for v in value]
+                case _:
+                    found = []
+            inputs = extra.get("inputs")
+            indexes = [i for i in inputs if isinstance(i, int)] if isinstance(inputs, list) else []
+            for i in indexes or [field_index]:
+                refs.setdefault(i, {}).update(dict.fromkeys(found))
             continue
         items = value if isinstance(value, (list, tuple)) else [value]
         for item in items:

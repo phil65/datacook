@@ -8,7 +8,16 @@ import pydantic
 import pytest
 
 from datacook.engine import Session, default_ops, parser, recipes
-from datacook.engine.ops import combine, reshape, rows, sources, stats, timeseries
+from datacook.engine.ops import (
+    OpError,
+    combine,
+    reshape,
+    rows,
+    sources,
+    stats,
+    timeseries,
+    values,
+)
 
 
 def _parse_one(code: str, inputs: tuple[str, ...] = ("df",)):
@@ -91,6 +100,27 @@ def test_unpivot_then_pivot_roundtrip(sales) -> None:
     assert long["amount"].sum() == sales["amount"].sum()
 
 
+def test_reshape_results_have_no_columns_name(sales) -> None:
+    """A columns name would become Unpivot's var_name in pandas (and its code)."""
+    results = [
+        reshape.Pivot.apply(
+            reshape.Pivot.Params(index=["region"], columns="year", values="amount"), sales
+        ),
+        reshape.Crosstab.apply(reshape.Crosstab.Params(index=["region"], columns="year"), sales),
+        reshape.Transpose.apply(reshape.Transpose.Params(header="region"), sales),
+    ]
+    assert [r.columns.name for r in results] == [None, None, None]
+    long = reshape.Unpivot.apply(reshape.Unpivot.Params(id_vars=["region"]), results[0])
+    assert long.columns.tolist() == ["region", "variable", "value"]
+
+
+def test_unpivot_default_var_name_ignores_columns_name() -> None:
+    frame = pd.DataFrame({"k": [1], "x": [2]}).rename_axis(columns="k")
+    params = reshape.Unpivot.Params(id_vars=["k"])
+    assert reshape.Unpivot.apply(params, frame).columns.tolist() == ["k", "variable", "value"]
+    assert 'var_name="variable"' in reshape.Unpivot.to_code(params, ["df"], "df")
+
+
 def test_pivot_totals(sales) -> None:
     params = reshape.Pivot.Params(
         index=["region"],
@@ -159,6 +189,46 @@ def test_value_counts_and_mode(frame) -> None:
     mode = stats.Mode.apply(stats.Mode.Params(columns=["k", "s"]), frame)
     assert mode["s"].tolist()[0] == "b"
     assert mode["k"].tolist() == [1, 2]
+
+
+@pytest.mark.parametrize(
+    ("op", "field"),
+    [
+        (stats.Describe, "columns"),
+        (stats.Variance, "columns"),
+        (stats.Covariance, "columns"),
+        (stats.Correlation, "columns"),
+        (stats.Mode, "columns"),
+        (stats.ValueCounts, "subset"),
+    ],
+)
+def test_empty_column_subset_means_all(op, field, frame) -> None:
+    """The field says "Columns (empty: all)": an empty list is all columns, like None."""
+    params = op.Params(**{field: []})
+    assert params == op.Params()
+    assert "[]" not in op.to_code(params, ["df"], "df")
+    op.apply(params, frame)
+
+
+def test_replace_values_needs_columns_or_none() -> None:
+    with pytest.raises(pydantic.ValidationError, match="at least 1"):
+        values.ReplaceValues.Params(to_replace=[1], value=2, columns=[])
+
+
+@pytest.mark.parametrize(
+    ("op", "kwargs", "name"),
+    [
+        (stats.Describe, {}, "statistic"),
+        (stats.Covariance, {}, "column"),
+        (stats.Correlation, {}, "column"),
+        (stats.ValueCounts, {"subset": ["count"]}, "count"),
+        (stats.ValueCounts, {"subset": ["proportion"], "normalize": True}, "proportion"),
+    ],
+)
+def test_summary_label_column_clash_is_a_clear_error(op, kwargs, name) -> None:
+    frame = pd.DataFrame({name: [1.0, 2.0, 2.0], "y": [3.0, 1.0, 2.0]})
+    with pytest.raises(OpError, match=f"'{name}'"):
+        op.apply(op.Params(**kwargs), frame)
 
 
 def test_rank_and_bins(frame) -> None:

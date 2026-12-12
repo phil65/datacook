@@ -82,7 +82,7 @@ class ReplaceValues(base.Op):
         to_replace: list[Scalar] = Field(title=N_("Values"), min_length=1)
         value: Scalar | None = Field(None, title=N_("New value (empty: missing)"))
         columns: list[str] | None = Field(
-            None, title=N_("Columns"), json_schema_extra={"widget": "columns"}
+            None, title=N_("Columns"), min_length=1, json_schema_extra={"widget": "columns"}
         )
 
         _check_nan = pydantic.field_validator("to_replace")(_no_nan)
