@@ -488,3 +488,18 @@ def test_required_column_is_invalid_when_empty(
     assert chooser.get_value() is None
     chooser.set_value("a")
     assert chooser.get_value() == "a"
+
+
+def test_selecting_the_tab_focuses_the_search(qtbot, app: AppController) -> None:
+    modules = ("datacook.app.docks.params", "datacook.app.docks.schema", "datacook.app.actions")
+    win = MainWindow(app, modules=modules)
+    qtbot.addWidget(win)
+    win.show()
+    win.activateWindow()
+    qtbot.waitUntil(win.isActiveWindow)
+    panel = _panel(win)
+    win.docks["schema"].raise_()
+    qtbot.waitUntil(lambda: panel.visibleRegion().isEmpty())
+    win.docks["params"].raise_()
+    qtbot.waitUntil(lambda: win.focusWidget() is panel.browser.search)
+    win.close()
