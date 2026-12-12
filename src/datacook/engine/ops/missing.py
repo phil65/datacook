@@ -237,9 +237,15 @@ class DropMissingColumns(base.CallOp):
     icon = "mdi.table-column-remove"
     method = "dropna"
     fixed = MappingProxyType({"axis": "columns"})
+    always = ("how",)  # pandas' default is "any"
 
     class Params(base.Params):
         how: Literal["any", "all"] = Field("all", title=N_("Drop if"))
+
+    @classmethod
+    def params_from_call(cls, args: list[Any], kwargs: dict[str, Any]) -> base.Params | None:
+        """A call without `how` drops columns with any missing value, as pandas does."""
+        return super().params_from_call(args, {"how": "any", **kwargs})
 
 
 class IsMissing(base.CallOp):
