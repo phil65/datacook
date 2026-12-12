@@ -310,7 +310,7 @@ def test_custom_code_with_other_variables(frame) -> None:
         "    if True:\n"
         "        df = df.head(2)\n"
         "    return df\n"
-        "df_b = custom_step(df_a)"
+        "df_b = custom_step(df_a.copy(deep=False))"
     )
     namespace = {"df_a": frame}
     exec(text, namespace)
@@ -320,6 +320,24 @@ def test_custom_code_with_other_variables(frame) -> None:
     assert parsed.records == [OpRecord("custom_code", params)]
     assert parsed.steps[0].parents == (-1,)
     assert parsed.variables == {"df_b": 0}
+
+
+def test_custom_code_function_form_parsing() -> None:
+    # hand-written: other indentation, a comment indented less than the code
+    text = (
+        "def custom_step(df):\n"
+        "  # note\n"
+        "  if True:\n"
+        '    df["z"] = """a\n'
+        'b"""\n'
+        "# outdented comment\n"
+        "  return df\n"
+        "df_b = custom_step(df_a)"
+    )
+    parsed = parser.parse(text, default_ops(), inputs=["df_a"])
+    assert parsed.records == [
+        code.CustomCode.record(code='# note\nif True:\n  df["z"] = """a\nb"""\n# outdented comment')
+    ]
 
 
 def test_literals_roundtrip() -> None:

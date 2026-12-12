@@ -183,6 +183,43 @@ def test_non_literal_arguments_are_custom_code(session: Session) -> None:
     assert parsed.steps[0].record.op_id == "custom_code"
 
 
+CUSTOM_CASES = {
+    # in-place edits on a branch must not reach the parent frame or its other children (#5)
+    "in_place": 'df["a"] = 999\ndf["extra"] = 1',
+    # a blank line must not split the step (#11)
+    "blank_line": 'k = 10\n\ndf = df.assign(b=df["a"] * k)',
+    "decorator": '@np.vectorize\ndef twice(x):\n    return x * 2\n\ndf["b"] = twice(df["a"])',
+    "decorator_first": '@np.vectorize\ndef twice(x):\n    return x * 2\ndf["b"] = twice(df["a"])',
+    "comments": '# leading comment\ndf["b"] = 1\n# trailing comment',
+    "comment_only": "# only a comment",
+    # indenting a triple-quoted string for the function form would change its value (#55)
+    "triple_quoted": 'df["s"] = """x\ny\n  z"""\ndf["t"] = f"""{len(df)}\n{df["a"].sum()}\n"""',
+}
+
+
+@pytest.mark.parametrize("branch", [False, True], ids=["linear", "branch"])
+@pytest.mark.parametrize("name", [None, "my step"], ids=["unnamed", "named"])
+@pytest.mark.parametrize("custom", list(CUSTOM_CASES.values()), ids=list(CUSTOM_CASES))
+def test_custom_code_roundtrip(session: Session, custom: str, name: str | None, branch: bool):
+    src = session.add(sources.InlineData.record(data={"a": [1, 2, 3]}))
+    session.add(code.CustomCode.record(code=custom), [src], name=name)
+    if branch:
+        session.add(rows.Head.record(n=2), [src])
+    script = session.render_code()
+    namespace: dict = {}
+    exec(script.text, namespace)
+    last = {var: node_id for node_id, var in script.variables.items()}  # not rebound later
+    for node_id, var in script.variables.items():
+        if last[var] == node_id:
+            pd.testing.assert_frame_equal(namespace[var], session.materialize(node_id))
+    with Session() as other:
+        created = other.import_script(script.text)
+        assert [(n.record, n.name) for n in created] == [
+            (n.record, n.name) for n in session.nodes()
+        ]
+        assert other.code() == script.text
+
+
 def test_label_line_breaks(session: Session) -> None:
     src = session.add(sources.InlineData.record(data={"a": [1]}), name="sales\r\n2026")
     head = session.add(rows.Head.record(n=1), [src], name="a\rb\u2028c")
