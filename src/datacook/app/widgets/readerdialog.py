@@ -7,10 +7,16 @@ of the file, so large files preview immediately). Text readers (CSV, JSON) also 
 gzip/bzip2/xz/zstd/zip). Files are auto-probed on open for CSV (encoding, separator,
 decimal, thousands, quotes, comments, preamble, header, trailing delimiter), JSON (layout,
 JSON lines, encoding, compression), Excel (sheet list, preamble, header, engine),
-Parquet/Feather (schema columns, row count), and SQLite (tables/views, default query). On
-OK, `record()` is the reader `OpRecord` (with the user's unmodified params) to add as a root.
+Parquet/Feather (schema columns, row count), and SQLite (tables/views, default query).
+
+Probing runs in the "reader-probe" job slot (view pool), never on the GUI thread; text files
+are read once for detection and the raw preview. While a probe runs, the table preview waits
+and Import is disabled; its result fills only the fields the user has not changed since it
+started, then the preview runs. On OK, `record()` is the reader `OpRecord` (with the user's
+unmodified params) to add as a root.
 """
 
+from dataclasses import dataclass
 import pathlib
 from typing import TYPE_CHECKING, Any
 
@@ -26,12 +32,15 @@ from datacook.i18n import N_, _
 
 
 if TYPE_CHECKING:
+    import concurrent.futures
+
     from datacook.app.controllers import AppController
     from datacook.app.protocols import RequestLike
     from datacook.engine import Op, Params
 
 
 SLOT = "reader-preview"
+PROBE_SLOT = "reader-probe"
 TEXT_READERS = frozenset({"read_csv", "read_json"})
 DETECT_READERS = frozenset({"read_csv", "read_json", "read_excel"})
 PROBE_READERS = frozenset({
@@ -56,14 +65,46 @@ def _format_size(nbytes: int) -> str:
     return f"{size:.1f} {units[-1]}"
 
 
-def _read_raw_preview(path: str, encoding: str | None) -> tuple[str, bool, int | None]:
-    """Return `(numbered_lines, had_decode_error, file_size_bytes)` for `path`."""
-    file_path = pathlib.Path(path)
-    try:
-        size = file_path.stat().st_size
-        raw, _comp = probe.read_binary_sample(file_path, RAW_PREVIEW_BYTES)
-    except OSError as exc:
-        return str(_("Cannot read file: {error}")).format(error=exc), False, None
+@dataclass(frozen=True, slots=True)
+class FileProbe:
+    """What probing a file found (computed on a worker thread)."""
+
+    path: str
+    detection: Any = None
+    """The `probe.detect_*` result of the reader's format."""
+    sample: bytes | None = None
+    """Decompressed start of a text file (raw preview)."""
+    error: str | None = None
+    """Why the sample could not be read."""
+
+
+def probe_file(op_id: str, path: str, sheet_name: str | int = 0) -> FileProbe:  # noqa: PLR0911
+    """Detect reader params of `path` (worker thread); text files are read once."""
+    if op_id in TEXT_READERS:
+        nbytes = probe.SAMPLE_BYTES if op_id == "read_csv" else probe.JSON_SAMPLE_BYTES
+        try:
+            raw, compression = probe.read_binary_sample(path, max(nbytes, RAW_PREVIEW_BYTES))
+        except OSError as exc:
+            detect = probe.detect_csv if op_id == "read_csv" else probe.detect_json
+            return FileProbe(path, detect(path), error=str(exc))
+        if op_id == "read_csv":
+            detection: Any = probe.detect_csv(path, sample=(raw, compression))
+        else:
+            detection = probe.detect_json(path, sample=(raw, compression))
+        return FileProbe(path, detection, sample=raw[:RAW_PREVIEW_BYTES])
+    if op_id == "read_excel":
+        return FileProbe(path, probe.detect_excel(path, sheet_name=sheet_name))
+    if op_id == "read_parquet":
+        return FileProbe(path, probe.detect_parquet(path))
+    if op_id == "read_feather":
+        return FileProbe(path, probe.detect_feather(path))
+    if op_id == "read_sqlite":
+        return FileProbe(path, probe.detect_sqlite(path))
+    return FileProbe(path)
+
+
+def _decode_raw_preview(raw: bytes, encoding: str | None) -> tuple[str, bool]:
+    """Return `(numbered_lines, had_decode_error)` for the start of a text file."""
     enc = encoding or "utf-8"
     had_error = False
     try:
@@ -84,7 +125,7 @@ def _read_raw_preview(path: str, encoding: str | None) -> tuple[str, bool, int |
     lines = text.splitlines()[:RAW_PREVIEW_LINES]
     width = max(2, len(str(max(0, len(lines) - 1))))
     numbered = "\n".join(f"{i:>{width}} | {line}" for i, line in enumerate(lines))
-    return numbered, had_error, size
+    return numbered, had_error
 
 
 def _detect_tooltip(op_id: str) -> str:
@@ -114,6 +155,10 @@ class ReaderDialog(QtWidgets.QDialog):
         self._detected_path: str | None = None
         self._last_auto_sqlite_query: str | None = None
         self._raw_key: tuple[str, str | None] | None = None
+        self._sample: FileProbe | None = None
+        self._probing = False
+        self._probe_base: dict[str, Any] = {}
+        self._probe_path_changed = False
         self._file_size: int | None = None
         self._probed_total_rows: int | None = None
         self.setObjectName("reader-dialog")
@@ -150,7 +195,7 @@ class ReaderDialog(QtWidgets.QDialog):
             btn = QtWidgets.QPushButton(str(_("Auto-detect")))
             btn.setObjectName("reader-detect-button")
             btn.setToolTip(_detect_tooltip(op.id))
-            btn.clicked.connect(lambda _checked=False: self.auto_detect(trigger_preview=True))
+            btn.clicked.connect(lambda _checked=False: self.auto_detect())
             header_row.addWidget(btn)
             self.detect_button = btn
         left_layout.addLayout(header_row)
@@ -247,15 +292,13 @@ class ReaderDialog(QtWidgets.QDialog):
         layout.addWidget(self.status)
         layout.addWidget(self.buttons)
 
-        # --- initial path + auto-detect + preview --------------------------------------
+        # --- initial path + auto-detect + preview (after the probe) ---------------------
+        self._params: Params | None = None
         if path is not None and "path" in op.Params.model_fields:
             self.form.set_raw_value({"path": path})
             if self._can_probe:
-                self.auto_detect(trigger_preview=False)
+                self.auto_detect()
             self._update_file_size(path)
-            self._refresh_raw_preview(path, self._current_encoding())
-
-        self._params: Params | None = None
         self.form.value_changed.connect(self._on_form_value)
         self.form.errors_changed.connect(self._on_errors)
         self.finished.connect(self.stop)
@@ -292,54 +335,105 @@ class ReaderDialog(QtWidgets.QDialog):
         if (params := self.form.get_value()) is not None:
             self._preview(params)
 
-    def auto_detect(self, *, trigger_preview: bool = True) -> bool:
-        """Probe the selected file and populate detected reader parameters / dynamic choices."""
+    def auto_detect(self) -> bool:
+        """Probe the selected file on a worker; its result fills detected params, then previews.
+
+        False (nothing started) when the path is not a file.
+        """
         if not self._can_probe:
             return False
         raw = self.form.get_raw_value()
         path = raw.get("path")
         if not isinstance(path, str) or not path or not pathlib.Path(path).is_file():
+            self._cancel_probe()
             return False
-        path_changed = path != self._detected_path
+        self._probe_path_changed = path != self._detected_path
         self._detected_path = path
         self._probed_total_rows = None
-        self._update_file_size(path)
+        self._probe_base = dict(raw)
+        sheet: Any = 0 if self._probe_path_changed else raw.get("sheet_name", 0)
+        if not isinstance(sheet, (str, int)):
+            sheet = 0
+        self._probing = True
+        self._ok_enabled(False)
+        self.status.setProperty("error", False)
+        style.repolish(self.status)
+        self.status.setText(str(_("Detecting file format…")))
+        self.app.jobs.submit_view(
+            PROBE_SLOT, probe_file, self.op.id, path, sheet, on_done=self._on_probed
+        )
+        return True
 
-        updates: dict[str, Any] = {}
-        if self.op.id == "read_csv":
-            detected = probe.detect_csv(path)
-            updates = {
-                "sep": detected.sep,
-                "decimal": detected.decimal,
-                "thousands": detected.thousands,
-                "encoding": detected.encoding,
-                "header": detected.header,
-                "comment": detected.comment,
-                "skiprows": detected.skiprows,
-                "quotechar": detected.quotechar,
-                "escapechar": detected.escapechar,
-                "doublequote": detected.doublequote,
-                "skipinitialspace": detected.skipinitialspace,
-                "index_col": detected.index_col,
-                "compression": detected.compression,
-            }
-            self.form.set_raw_value(updates)
-            self._refresh_raw_preview(path, detected.encoding)
-        elif self.op.id == "read_json":
-            detected = probe.detect_json(path)
-            updates = {
-                "orient": detected.orient,
-                "lines": detected.lines,
-                "encoding": detected.encoding,
-                "compression": detected.compression,
-            }
-            self.form.set_raw_value(updates)
-            self._refresh_raw_preview(path, detected.encoding)
-        elif self.op.id == "read_excel":
-            current_sheet: str | int = 0 if path_changed else raw.get("sheet_name", 0)
-            if not isinstance(current_sheet, (str, int)):
-                current_sheet = 0
-            detected = probe.detect_excel(path, sheet_name=current_sheet)
+    def _cancel_probe(self) -> None:
+        if self._probing:
+            self.app.jobs.cancel(PROBE_SLOT)
+            self._probing = False
+            self._ok_enabled(not self.form.get_errors())
+
+    def _on_probed(self, future: concurrent.futures.Future[FileProbe]) -> None:
+        """GUI thread: apply the live probe's result (superseded ones never get here)."""
+        self._probing = False
+        raw = self.form.get_raw_value()
+        try:
+            result = future.result()
+        except Exception as e:  # noqa: BLE001 - a probe failure must not block the reader
+            result = FileProbe(str(raw.get("path")), error=str(e))
+        if result.path != raw.get("path"):
+            self._ok_enabled(not self.form.get_errors())
+            return  # the path changed meanwhile (its own probe, if any, is live)
+        if self.op.id == "read_excel" and raw.get("sheet_name", 0) != self._probe_base.get(
+            "sheet_name", 0
+        ):
+            self.auto_detect()  # the user chose another sheet: probe that one
+            return
+        self._apply_probe(result, raw)
+        self._sample = result
+        self._raw_key = None
+        self._refresh_raw_preview(result.path, self._current_encoding())
+        self._ok_enabled(not self.form.get_errors())
+        self._params = None
+        if (params := self.form.get_value()) is not None:
+            self._preview(params)
+
+    def _set_detected(self, updates: dict[str, Any], raw: dict[str, Any]) -> None:
+        """Set detected values, except where the user changed a field while probing."""
+        base = self._probe_base
+        kept = {k: v for k, v in updates.items() if raw.get(k) == base.get(k)}
+        if kept:
+            self.form.set_raw_value(kept)
+
+    def _apply_probe(self, result: FileProbe, raw: dict[str, Any]) -> None:
+        detected = result.detection
+        if isinstance(detected, probe.CsvDetection):
+            self._set_detected(
+                {
+                    "sep": detected.sep,
+                    "decimal": detected.decimal,
+                    "thousands": detected.thousands,
+                    "encoding": detected.encoding,
+                    "header": detected.header,
+                    "comment": detected.comment,
+                    "skiprows": detected.skiprows,
+                    "quotechar": detected.quotechar,
+                    "escapechar": detected.escapechar,
+                    "doublequote": detected.doublequote,
+                    "skipinitialspace": detected.skipinitialspace,
+                    "index_col": detected.index_col,
+                    "compression": detected.compression,
+                },
+                raw,
+            )
+        elif isinstance(detected, probe.JsonDetection):
+            self._set_detected(
+                {
+                    "orient": detected.orient,
+                    "lines": detected.lines,
+                    "encoding": detected.encoding,
+                    "compression": detected.compression,
+                },
+                raw,
+            )
+        elif isinstance(detected, probe.ExcelDetection):
             sheet_editor = self.form.get_editor("sheet_name")
             if isinstance(sheet_editor, PresetChoiceEditor):
                 if detected.sheet_names:
@@ -350,25 +444,21 @@ class ReaderDialog(QtWidgets.QDialog):
                 else:
                     presets = [[0, N_("First sheet (0)")]]
                 sheet_editor.set_presets(presets, tr=i18n.translate)
-            updates = {
-                "sheet_name": detected.sheet_name,
-                "header": detected.header,
-                "skiprows": detected.skiprows,
-                "engine": detected.engine,
-            }
-            self.form.set_raw_value(updates)
-        elif self.op.id in {"read_parquet", "read_feather"}:
-            detected = (
-                probe.detect_parquet(path)
-                if self.op.id == "read_parquet"
-                else probe.detect_feather(path)
+            self._set_detected(
+                {
+                    "sheet_name": detected.sheet_name,
+                    "header": detected.header,
+                    "skiprows": detected.skiprows,
+                    "engine": detected.engine,
+                },
+                raw,
             )
+        elif isinstance(detected, probe.TabularFileDetection):
             self._probed_total_rows = detected.num_rows
             col_editor = self.form.get_editor("columns")
             if isinstance(col_editor, FileColumnsEditor):
                 col_editor.set_columns(detected.columns)
-        elif self.op.id == "read_sqlite":
-            detected = probe.detect_sqlite(path)
+        elif isinstance(detected, probe.SqliteDetection):
             if self.table_selector is not None and self._table_row is not None:
                 self.table_selector.blockSignals(True)
                 try:
@@ -380,32 +470,30 @@ class ReaderDialog(QtWidgets.QDialog):
             current_query = str(raw.get("query") or "").strip()
             if detected.query and (
                 not current_query
-                or (path_changed and current_query == self._last_auto_sqlite_query)
+                or (self._probe_path_changed and current_query == self._last_auto_sqlite_query)
             ):
                 self._last_auto_sqlite_query = detected.query
                 self.form.set_raw_value({"query": detected.query})
 
-        if trigger_preview:
-            self._params = None
-            if (params := self.form.get_value()) is not None:
-                self._preview(params)
-        return True
-
     def _refresh_raw_preview(self, path: str, encoding: str | None) -> None:
+        """Show the probed sample of `path` (decoded again when the encoding changes)."""
         if self.raw_preview is None:
             return
         key = (path, encoding)
         if key == self._raw_key:
             return
         self._raw_key = key
-        if not path:
-            self._file_size = None
-            self.raw_preview.clear()
+        sample = self._sample if self._sample is not None and self._sample.path == path else None
+        if sample is None or (sample.sample is None and sample.error is None):
+            self.raw_preview.clear()  # no file or its probe is still running
             if self.raw_warning is not None:
                 self.raw_warning.hide()
             return
-        text, had_error, size = _read_raw_preview(path, encoding)
-        self._file_size = size
+        had_error = False
+        if sample.sample is None:
+            text = str(_("Cannot read file: {error}")).format(error=sample.error)
+        else:
+            text, had_error = _decode_raw_preview(sample.sample, encoding)
         self.raw_preview.setPlainText(text)
         if self.raw_warning is not None:
             if had_error:
@@ -426,15 +514,14 @@ class ReaderDialog(QtWidgets.QDialog):
             self._can_probe
             and isinstance(path, str)
             and path != self._detected_path
-            and pathlib.Path(path).is_file()
+            and self.auto_detect()
         ):
-            self.auto_detect(trigger_preview=True)
-            return
+            return  # the preview follows the probe
         self._preview(params)
 
     def _preview(self, params: Params) -> None:
-        if params == self._params:
-            return
+        if self._probing or params == self._params:
+            return  # a running probe previews the form's params when it is done
         self._params = params
         path = getattr(params, "path", None)
         if isinstance(path, str):
@@ -483,13 +570,14 @@ class ReaderDialog(QtWidgets.QDialog):
     def _ok_enabled(self, enabled: bool) -> None:
         button = self.buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Ok)
         if button is not None:
-            button.setEnabled(enabled)
+            button.setEnabled(enabled and not self._probing)
 
     def stop(self, _result: int = 0) -> None:
-        """Cancel a running preview and drop the shown head."""
+        """Cancel a running probe and preview and drop the shown head."""
+        self._cancel_probe()
         self.app.jobs.cancel(SLOT)
         self.viewer.holder.set_df(None)
 
     def accept(self) -> None:
-        if self.params() is not None:
+        if not self._probing and self.params() is not None:
             super().accept()
