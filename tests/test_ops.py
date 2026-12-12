@@ -8,7 +8,7 @@ import pydantic
 import pytest
 
 from datacook.engine import default_ops, parser
-from datacook.engine.ops import OpError, OpRecord, base, code, combine, rows, timeseries
+from datacook.engine.ops import OpError, OpRecord, base, code, combine, missing, rows, timeseries
 from tests import op_cases_text_time
 from tests.op_cases import CASES
 
@@ -75,6 +75,7 @@ GOLDEN = {
     "fill_statistic_mode": 'df = df.fillna(df[["s"]].mode().head(1).squeeze(axis=0))',
     "interpolate": 'df = df.assign(**df[["x"]].interpolate(limit_direction="both"))',
     "drop_missing_columns": 'df = df.dropna(axis="columns", how="any")',
+    "drop_missing_columns_defaults": 'df = df.dropna(axis="columns", how="all")',
     "isna": "df = df.isna()",
     "filter_missing": "df = df[df.isna().any(axis=1)]",
     "filter_missing_columns": 'df = df[df[["x", "s"]].isna().all(axis=1)]',
@@ -169,6 +170,7 @@ GOLDEN = {
     "rank": 'df = df.assign(x_rank=df["x"].rank(), i_rank=df["i"].rank())',
     "rank_replace": 'df = df.assign(k=df["k"].rank(method="dense", ascending=False, pct=True))',
     "cut": 'df = df.assign(x_bin=pd.cut(df["x"], 3))',
+    "cut_open_ended": ('df = df.assign(x_bin=pd.cut(df["x"], [float("-inf"), 3.0, float("inf")]))'),
     "cut_edges": (
         "df = df.assign(\n"
         '    i_bin=pd.cut(df["i"], [0.0, 25.0, 60.0], right=False, labels=["low", "high"]),\n'
@@ -462,3 +464,30 @@ def test_groupby_code_compiles_when_result_name_contains_rename() -> None:
     expected = combine.GroupByAggregate.apply(params, data)
     pd.testing.assert_frame_equal(namespace["df"], expected)
     assert name in expected.columns
+
+
+def test_drop_missing_columns_default_drops_only_empty_columns() -> None:
+    """The default `how="all"` is passed: pandas' own default is "any" (#3)."""
+    df = pd.DataFrame({"a": [1, None, 3], "b": [None, None, None], "c": [1, 2, 3]})
+    params = missing.DropMissingColumns.Params()
+    assert list(missing.DropMissingColumns.apply(params, df).columns) == ["a", "c"]
+    text = missing.DropMissingColumns.to_code(params, ["df"], "df")
+    namespace = {"df": df}
+    exec(text, namespace)
+    assert list(namespace["df"].columns) == ["a", "c"]
+
+
+def test_drop_missing_columns_without_how_parses_as_pandas_default() -> None:
+    """`dropna(axis="columns")` drops columns with any missing value, as pandas does (#3)."""
+    parsed = parser.parse('df = df.dropna(axis="columns")', default_ops(), inputs=["df"])
+    assert parsed.records == [missing.DropMissingColumns.record(how="any")]
+
+
+def test_literal_value_leaves_the_syntax_tree_alone() -> None:
+    """`float("inf")` is evaluated without replacing the call in the parsed statement (#9)."""
+    import ast
+
+    node = ast.parse('[float("-inf"), 0.0, float("inf")]', mode="eval").body
+    before = ast.dump(node)
+    assert base.literal_value(node) == [float("-inf"), 0.0, float("inf")]
+    assert ast.dump(node) == before

@@ -179,3 +179,41 @@ def test_parse_errors_have_line_numbers(session: Session) -> None:
 def test_non_literal_arguments_are_custom_code(session: Session) -> None:
     parsed = parser.parse("df = df.head(n)\n", session.registry, ["df"])
     assert parsed.steps[0].record.op_id == "custom_code"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'df = df.sort_values("a")',
+        'df = df.sort_values(["a"])',
+        'df = df.drop("a", axis=1)',
+        'df = df.drop(["a"], axis="columns")',
+    ],
+)
+def test_calls_an_op_cannot_express_are_custom_code(session: Session, text: str) -> None:
+    """Valid pandas calls with the method of an op but arguments it lacks: custom code (#10)."""
+    parsed = parser.parse(text, session.registry, ["df"])
+    assert parsed.records == [code.CustomCode.record(code=text)]
+
+
+@pytest.mark.parametrize(
+    ("text", "record"),
+    [
+        ('df = df.sort_values(by="a")', rows.SortRows.record(by=["a"])),
+        ('df = df.drop(columns="a")', columns.DropColumns.record(columns=["a"])),
+        ('df = df.dropna(subset="a")', missing.DropMissing.record(subset=["a"])),
+    ],
+)
+def test_single_column_name_for_a_column_list(session: Session, text: str, record) -> None:
+    """One column name where an op takes a list: pandas does the same with both (#10)."""
+    parsed = parser.parse(text, session.registry, ["df"])
+    assert parsed.records == [record]
+    op = session.registry.get(record.op_id)
+    again = parser.parse(op.to_code(record.params, ["df"], "df"), session.registry, ["df"])
+    assert again.records == [record]
+
+
+def test_invalid_value_of_a_recognised_call_is_an_error(session: Session) -> None:
+    """The op's call with a value its params reject is still reported, not custom code."""
+    with pytest.raises(parser.ParseError, match="line 1: sort_rows"):
+        parser.parse('df = df.sort_values(by=["a"], kind="bogus")', session.registry, ["df"])

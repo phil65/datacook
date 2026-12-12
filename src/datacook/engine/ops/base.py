@@ -13,6 +13,7 @@ import ast
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar
+lazy import copy
 lazy import importlib
 lazy import importlib.util
 lazy import keyword
@@ -293,10 +294,11 @@ class _FloatSpecials(ast.NodeTransformer):
 def literal_value(node: ast.expr) -> Any:
     """Evaluate a literal expression (plus `float("nan")` / `float("inf")`).
 
-    Raises ValueError for anything else.
+    Raises ValueError for anything else. `node` is not changed (the transformer works on a
+    copy: the parser's statement is compared with regenerated code afterwards).
     """
     try:
-        return ast.literal_eval(_FloatSpecials().visit(node))
+        return ast.literal_eval(_FloatSpecials().visit(copy.deepcopy(node)))
     except (TypeError, SyntaxError, MemoryError, RecursionError) as e:
         raise ValueError(str(e)) from e
 
@@ -371,15 +373,26 @@ class CallOp(Op):
 
     @classmethod
     def params_from_call(cls, args: list[Any], kwargs: dict[str, Any]) -> Params | None:
-        """The params of a call; None if not this op."""
+        """The params of a call; None if not this op (arguments its params cannot express).
+
+        Raises (pydantic `ValidationError`) for this op's call with an invalid value.
+        """
         if len(args) > len(cls.positional):
-            msg = f"too many positional arguments for {cls.id}"
-            raise ValueError(msg)
+            return None  # e.g. `sort_values("a")`: user code, not the op's keyword form
         for key, value in cls.fixed.items():
             if key not in kwargs or kwargs.pop(key) != value:
                 return None
-        if not set(kwargs) <= set(cls.Params.model_fields):
+        fields = cls.Params.model_fields
+        if not set(kwargs) <= set(fields):
             return None  # e.g. `dropna(axis="columns")` is not "drop rows with missing values"
+        for key, value in kwargs.items():  # one column name for a list: pandas takes both
+            extra = fields[key].json_schema_extra
+            if (
+                isinstance(value, str)
+                and isinstance(extra, dict)
+                and extra.get("widget") == "columns"
+            ):
+                kwargs[key] = [value]
         return cls.Params(**dict(zip(cls.positional, args)), **kwargs)
 
     @classmethod

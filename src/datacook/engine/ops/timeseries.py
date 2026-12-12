@@ -245,6 +245,8 @@ class Resample(base.Op):
             aggregations.append(
                 Aggregation(column=column, func=func, name=None if name == default else name)
             )
+        if not set(fields) <= set(cls.Params.model_fields):
+            return None  # e.g. `closed=...`: user code
         params = cls.Params(aggregations=aggregations, **fields)
         return series.confirm(cls, params, [root.id], assign[0], stmt)
 
