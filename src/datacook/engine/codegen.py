@@ -48,7 +48,8 @@ def _slug(name: str) -> str:
 
 
 def label(node: Node, op: type[Op]) -> str:
-    return (node.name or str(op.title)).replace("\n", " ")
+    """The block's `# label` text, on one line (any kind of line break in a name: a space)."""
+    return " ".join((node.name or str(op.title)).splitlines())
 
 
 @dataclass(frozen=True, slots=True)

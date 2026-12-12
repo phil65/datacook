@@ -3,22 +3,23 @@
 Statements produced by `codegen` are recognised by the ops' `from_code`. The script is read
 in blocks separated by blank lines (codegen writes one step per block). A block whose
 statements are all recognised becomes one step per statement; any other block becomes one
-`CustomCode` step working on the variable `df`. Plain aliases (`a = b`,
-`a = b.copy(deep=False)`) only rebind names. Custom code on a branch variable is generated
-as `def custom_step(df): ...` + call and parsed back. Leading imports are skipped, and so
+`CustomCode` step working on the variable `df` (with the comment lines in and right after
+the block; the first comment line of a block is the step's label). Plain aliases (`a = b`,
+`a = b.copy(deep=False)`) only rebind names. Custom code on a branch variable (or with blank
+lines, or only comments) is generated as `def custom_step(df): ...` +
+`out = custom_step(var.copy(deep=False))` and parsed back. Leading imports are skipped, and so
 are the plot blocks of an exported script (`# Plot: ...` blocks and the final `plt.show()`;
 the plots themselves are not read back).
 """
 
 import ast
 from dataclasses import dataclass, field
-import textwrap
 from typing import TYPE_CHECKING
 
 import pydantic
 
 from datacook.engine.ops import Match, OpRecord, base
-from datacook.engine.ops.code import FUNCTION, VAR, CustomCode
+from datacook.engine.ops.code import FUNCTION, VAR, CustomCode, dedent_body
 
 
 if TYPE_CHECKING:
@@ -57,14 +58,14 @@ class ParsedScript:
         return [s.record for s in self.steps]
 
 
-def _alias(stmt: ast.stmt, bound: dict[str, int]) -> tuple[str, str] | None:
-    if not (
-        isinstance(stmt, ast.Assign)
-        and len(stmt.targets) == 1
-        and isinstance(stmt.targets[0], ast.Name)
-    ):
-        return None
-    value = stmt.value
+def _start(stmt: ast.stmt) -> int:
+    """First line of `stmt`, including its decorators."""
+    decorators = getattr(stmt, "decorator_list", ())
+    return min([stmt.lineno, *(d.lineno for d in decorators)])
+
+
+def _uncopy(value: ast.expr) -> ast.expr:
+    """`x` for `x.copy(deep=...)`, else `value`."""
     if (
         isinstance(value, ast.Call)
         and isinstance(value.func, ast.Attribute)
@@ -72,7 +73,18 @@ def _alias(stmt: ast.stmt, bound: dict[str, int]) -> tuple[str, str] | None:
         and not value.args
         and all(kw.arg == "deep" for kw in value.keywords)
     ):
-        value = value.func.value
+        return value.func.value
+    return value
+
+
+def _alias(stmt: ast.stmt, bound: dict[str, int]) -> tuple[str, str] | None:
+    if not (
+        isinstance(stmt, ast.Assign)
+        and len(stmt.targets) == 1
+        and isinstance(stmt.targets[0], ast.Name)
+    ):
+        return None
+    value = _uncopy(stmt.value)
     if isinstance(value, ast.Name) and value.id in bound:
         return stmt.targets[0].id, value.id
     return None
@@ -107,17 +119,30 @@ def parse(
             return None
         return label
 
+    def is_comment(lineno: int) -> bool:
+        return lines[lineno - 1].lstrip().startswith("#")
+
     def custom(block: list[ast.stmt]) -> None:
         output = VAR
         first, last = block[0], block[-1]
         if VAR not in bound:
             msg = f"statement not understood, and there is no {VAR!r} to run it on as custom code"
             raise ParseError(msg, first.lineno)
-        end = last.end_lineno or last.lineno
-        code = "\n".join(lines[first.lineno - 1 : end])
+        # the code: the block with the comment lines right above it (but the first one after
+        # a blank line, the label) and right after it (up to a blank line)
+        start, end = _start(first), last.end_lineno or last.lineno
+        while start > 1 and is_comment(start - 1):
+            start -= 1
+        label = None
+        if start < _start(first) and (start == 1 or not lines[start - 2].strip()):
+            label = lines[start - 1].lstrip()[1:].strip() or None
+            start += 1
+        while end < len(lines) and is_comment(end + 1):
+            end += 1
+        code = "\n".join(lines[start - 1 : end])
         record = OpRecord(CustomCode.id, CustomCode.Params(code=code))
-        name = step_name(comment_above(first.lineno), CustomCode)
-        result.steps.append(Step(record, (bound[VAR],), output, name, first.lineno, end))
+        name = step_name(label, CustomCode)
+        result.steps.append(Step(record, (bound[VAR],), output, name, start, end))
         bound[output] = len(result.steps) - 1
 
     def recognise(stmt: ast.stmt, scope: dict[str, int]) -> tuple[type[Op], Match] | None:
@@ -161,7 +186,11 @@ def parse(
         return None
 
     def custom_function(block: list[ast.stmt]) -> bool:
-        """`def custom_step(df): ... return df` + `out = custom_step(var)` (codegen form)."""
+        """`def custom_step(df): ... return df` + `out = custom_step(var.copy(deep=False))`.
+
+        The codegen form (`CustomCode.to_code`); the body is every line between the `def`
+        line and the final `return df`, comments included.
+        """
         if len(block) != 2:  # noqa: PLR2004
             return False
         func, call = block
@@ -169,8 +198,8 @@ def parse(
         if not (
             isinstance(func, ast.FunctionDef)
             and func.name == FUNCTION
-            and [a.arg for a in func.args.args] == [VAR]
-            and len(func.body) > 1
+            and not func.decorator_list
+            and lines[func.lineno - 1].strip() == f"def {FUNCTION}({VAR}):"
             and isinstance(ret := func.body[-1], ast.Return)
             and isinstance(ret.value, ast.Name)
             and ret.value.id == VAR
@@ -179,13 +208,14 @@ def parse(
             and isinstance(value.func, ast.Name)
             and value.func.id == FUNCTION
             and len(value.args) == 1
-            and isinstance(arg := value.args[0], ast.Name)
+            and not value.keywords
+            and isinstance(arg := _uncopy(value.args[0]), ast.Name)
             and arg.id in bound
         ):
             return False
-        first, last = func.body[0], func.body[-2]
-        end = last.end_lineno or last.lineno
-        code = textwrap.dedent("\n".join(lines[first.lineno - 1 : end]))
+        code = dedent_body("\n".join(lines[func.lineno : ret.lineno - 1])).strip("\n")
+        if not code.strip():
+            return False
         record = OpRecord(CustomCode.id, CustomCode.Params(code=code))
         name = step_name(comment_above(func.lineno), CustomCode)
         lineno, end_lineno = func.lineno, call.end_lineno or call.lineno
@@ -261,7 +291,8 @@ def parse(
     for stmt in body:
         if block:
             prev_end = block[-1].end_lineno or block[-1].lineno
-            first_line = stmt.lineno - 1 if comment_above(stmt.lineno) else stmt.lineno
+            start = _start(stmt)
+            first_line = start - 1 if comment_above(start) else start
             gap = lines[prev_end : first_line - 1]
             if any(not line.strip() for line in gap):
                 process(block)
