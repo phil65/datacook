@@ -53,6 +53,11 @@ feature without a row saying where it went or which owner decision dropped it. O
     `frame_call = True` for frame methods on the selection
     (`df.assign(**df[cols].clip(...))`, `columns=None` = `df.ffill()`). Code recognition
     via `unchain()` + `confirm()`, which regenerates the code and compares syntax trees.
+    Ops adding / replacing columns apply with `base.assign_columns()` (`assign` semantics,
+    new columns in one `pd.concat`). A column named `self` cannot go through
+    `DataFrame.assign` (its own first parameter): the code is then
+    `out = df.copy(deep=False)` + `out["self"] = ...` (`base.assign_block()`), which
+    `Op.from_block` reads back as the `assign` (`base.unblock()`).
   - `timecol.py`: the time column (no DatetimeIndex: time is a column named by params with
     the hint `TIME_COLUMN`, `{"widget": "column", "role": "time"}`); `time_column(session,
     node_id)` = nearest step on the path with a time param, else the first date / time
@@ -169,8 +174,8 @@ Docs: `documentation.yml` -> GitHub Pages.
   code (see `tests/test_ops.py`).
 - Generated code: one block per step (`# <name or title>` + code, blank line between). The
   parser reads blocks; a block with any unknown statement becomes one `CustomCode` step.
-  Each op's code is one statement (`out = <expr of the inputs>`) that no other op
-  recognises: the parser tries ops in registry order and the first match wins (a `CallOp`
+  Each op's code is one statement (`out = <expr of the inputs>`; a few are a block, read by
+  `Op.from_block`) that no other op recognises: the parser tries ops in registry order and the first match wins (a `CallOp`
   with keywords its Params lack, or without its `fixed` keywords, does not match).
 - No defensive copies: pandas 3 copy-on-write. Ops never mutate inputs (`CustomCode` gets a
   shallow copy). Ops that use randomness take a seed (`Sample.random_state`, default 0) so a

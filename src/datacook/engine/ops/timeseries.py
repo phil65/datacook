@@ -349,7 +349,8 @@ class SecondsSinceStart(base.Op):
         frame = inputs[0]
         _check_column(frame, params.time_column)
         time = frame[params.time_column]
-        return frame.assign(**{params.name: (time - time.min()).dt.total_seconds()})
+        seconds = (time - time.min()).dt.total_seconds()
+        return base.assign_columns(frame, {params.name: seconds})
 
     @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
@@ -399,7 +400,7 @@ class DetectGaps(base.Op):
         _check_column(frame, params.time_column)
         gap = pd.Timedelta(params.max_gap) if isinstance(params.max_gap, str) else params.max_gap
         jumps = frame[params.time_column].diff().gt(gap).fillna(False).astype("int64")
-        return frame.assign(**{params.name: jumps.cumsum() + 1})
+        return base.assign_columns(frame, {params.name: jumps.cumsum() + 1})
 
     @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
@@ -671,7 +672,7 @@ class ToleranceBands(base.Op):
             values[f"{column}_upper"] = window.max().clip(
                 lower=frame[column] + frame[column].abs() * params.pct
             )
-        return frame.assign(**values)
+        return base.assign_columns(frame, values)
 
     @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:

@@ -4,13 +4,27 @@
 the results themselves.
 """
 
+import warnings
+
 import pandas as pd
 import pyarrow as pa
 import pydantic
 import pytest
 
 from datacook.engine import default_ops, parser
-from datacook.engine.ops import OpError, categorical, columns, missing, rows, values
+from datacook.engine.ops import (
+    OpError,
+    base,
+    categorical,
+    columns,
+    dates,
+    missing,
+    rows,
+    stats,
+    strings,
+    timeseries,
+    values,
+)
 
 
 @pytest.fixture
@@ -242,3 +256,211 @@ def test_category_op_has_no_suffix() -> None:
 def test_category_op_on_other_column(cat_frame) -> None:
     with pytest.raises(OpError, match=r"n: Can only use \.cat accessor"):
         categorical.AsOrdered.apply(categorical.AsOrdered.Params(column="n"), cat_frame)
+
+
+# --- a column named "self" (DataFrame.assign's own first parameter) ---------------------
+
+
+def _self_frame() -> pd.DataFrame:
+    """Numeric / date columns, `self` a float column holding NaN (a value) and a null."""
+    return pd.DataFrame({
+        "self": pd.array(pa.array([2020.5, None, 1999.25, float("nan"), 2024.0])),
+        "self_x": pd.array([1.0, -2.0, 3.0, None, 5.0], dtype="float64[pyarrow]"),
+        "sel": pd.array([5.0, 3.0, 4.0, 1.0, 2.0], dtype="float64[pyarrow]"),
+        "n": pd.array([1, 2, 3, 4, 5], dtype="int64[pyarrow]"),
+        "t": pd.to_datetime([
+            "2024-01-01 00:00:00",
+            "2024-01-01 00:00:01",
+            "2024-01-01 00:00:05",
+            "2024-01-01 00:00:06",
+            "2024-01-01 00:00:20",
+        ]),
+    })
+
+
+def _self_text_frame() -> pd.DataFrame:
+    return pd.DataFrame({
+        "self": pd.array(["a", "b", None, "d", "e"], dtype="string"),
+        "s": pd.array(["v", None, "x", "y", "z"], dtype="string"),
+    })
+
+
+SELF_CASES = {
+    "clip": (values.Clip, {"columns": ["self", "self_x"], "lower": 2000.0}, _self_frame),
+    "abs": (values.Abs, {"columns": ["self"]}, _self_frame),
+    # all results computed before any is set: "sel" -> "self" replaces the input "self"
+    "rank_suffix": (stats.Rank, {"columns": ["sel", "self"], "suffix": "f"}, _self_frame),
+    "case_text": (strings.ChangeCase, {"columns": ["self", "s"]}, _self_text_frame),
+    "downcast": (columns.Downcast, {"columns": ["self_x", "self"]}, _self_frame),
+    "combine": (
+        columns.CombineColumns,
+        {"columns": ["s", "self"], "name": "self", "sep": "-"},
+        _self_text_frame,
+    ),
+    "nan_to_missing": (missing.NanToMissing, {}, _self_frame),
+    "nan_to_missing_columns": (missing.NanToMissing, {"columns": ["self"]}, _self_frame),
+    "seconds_since_start": (
+        timeseries.SecondsSinceStart,
+        {"time_column": "t", "name": "self"},
+        _self_frame,
+    ),
+    "detect_gaps": (
+        timeseries.DetectGaps,
+        {"time_column": "t", "max_gap": "2s", "name": "self"},
+        _self_frame,
+    ),
+    "float_year": (dates.FloatYearToDatetime, {"columns": ["self"]}, _self_frame),
+}
+
+
+@pytest.mark.parametrize("case", sorted(SELF_CASES))
+def test_column_named_self(case: str) -> None:
+    """`df.assign(**{"self": ...})` is a TypeError: apply, generated code and parser agree."""
+    op, kwargs, make = SELF_CASES[case]
+    params = op.Params(**kwargs)
+    frame = make()
+    applied = op.apply(params, frame)
+    assert "self" in applied.columns
+    code = op.to_code(params, ["df"], "df")
+    namespace: dict = {"df": frame}
+    exec("\n".join([*op.imports_for(params), code]), namespace)
+    pd.testing.assert_frame_equal(namespace["df"], applied)
+    pd.testing.assert_frame_equal(frame, make())  # the input is untouched
+    assert _parse_one(code) == op.record(params)
+
+
+def test_column_named_self_results() -> None:
+    frame = _self_frame()
+    params = stats.Rank.Params(columns=["sel", "self"], suffix="f")
+    result = stats.Rank.apply(params, frame)
+    assert result["self"].tolist() == [5.0, 3.0, 4.0, 1.0, 2.0]
+    assert result["selff"].tolist() == frame["self"].rank().tolist()
+    params = columns.CombineColumns.Params(columns=["s", "self"], name="self", sep="-")
+    combined = columns.CombineColumns.apply(params, _self_text_frame())
+    assert combined["self"].tolist() == ["v-a", "-b", "x-", "y-d", "z-e"]
+
+
+# --- many new columns, assign semantics -----------------------------------------------------
+
+
+def _assign_frames() -> dict[str, pd.DataFrame]:
+    base = pd.DataFrame({"a": [1, 2, 3], "b": ["x", "y", "z"]}).convert_dtypes(
+        dtype_backend="pyarrow"
+    )
+    attrs = base.copy(deep=False)
+    attrs.attrs["source"] = "file.csv"
+    return {
+        "arrow": base,
+        "numpy": pd.DataFrame({"a": [1.0, 2.0, 3.0], "b": [4.0, 5.0, 6.0]}),
+        "named_columns": base.rename_axis(columns="variable"),
+        "attrs": attrs,
+        "int_columns": pd.DataFrame([[1, 2], [3, 4], [5, 6]]),
+        "duplicate_index": base.set_axis([7, 7, 3]),
+        "index_name": base.rename_axis("row"),
+        "no_columns": pd.DataFrame(index=[1, 2, 3]),
+    }
+
+
+@pytest.mark.parametrize("kind", ["new", "replace", "mixed", "frame", "array", "self"])
+@pytest.mark.parametrize("name", sorted(_assign_frames()))
+def test_assign_columns_is_assign(name: str, kind: str) -> None:
+    """`base.assign_columns` = `frame.assign(**values)` (index, column index, attrs, dtypes)."""
+    frame = _assign_frames()[name]
+    n = pd.Series([1.5, 2.5, 3.5], index=frame.index)
+    match kind:
+        case "new":
+            values = {"n1": n, "n2": n.astype("string"), "n3": n * 2}
+        case "replace":
+            values = dict.fromkeys(frame.columns[:1], n) or {"n1": n}
+        case "mixed":
+            values = {"n1": n, **dict.fromkeys(frame.columns[:1], n)}
+        case "frame":
+            values = pd.DataFrame({"n1": n, "n2": n * 2}, index=frame.index)
+        case "array":
+            values = {"n1": n.to_numpy(), "n2": n.array}
+        case _:
+            values = {"self": n, "n1": n}
+    result = base.assign_columns(frame, values)
+    expected = frame.copy(deep=False)
+    for column, value in values.items():
+        expected[column] = value
+    if kind != "self" and all(isinstance(c, str) for c in values):
+        pd.testing.assert_frame_equal(frame.assign(**values), expected)
+    pd.testing.assert_frame_equal(result, expected, check_index_type=True, check_column_type=True)
+    assert result.attrs == expected.attrs
+    assert type(result.index) is type(expected.index)
+
+
+def test_many_new_columns_do_not_fragment() -> None:
+    """New columns go in with one `concat`, not one `insert` each (#54)."""
+    frame = pd.DataFrame({f"c{i}": [1.0, 2.0, 3.0] for i in range(60)}).convert_dtypes(
+        dtype_backend="pyarrow"
+    )
+    params = timeseries.ToleranceBands.Params(columns=list(frame.columns))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", pd.errors.PerformanceWarning)
+        result = timeseries.ToleranceBands.apply(params, frame)
+    assert result.shape == (3, 180)
+
+
+# --- CombineColumns (Arrow join), NanToMissing (columns that can hold NaN), years ------------
+
+
+def _text_frame() -> pd.DataFrame:
+    return pd.DataFrame({
+        "s": pd.array(["a", None, "c", "d"], dtype="string"),
+        "str": pd.Series(["p", None, "r", "s"], dtype="str"),
+        "o": pd.Series(["u", None, 3, float("nan")], dtype=object),
+        "i": pd.array([1, 2, None, 4], dtype="int64[pyarrow]"),
+        "f": [1.5, float("nan"), 3.0, None],
+        "t": pd.to_datetime(["2024-01-01", None, "2024-01-03", "2024-01-04"]),
+    })
+
+
+@pytest.mark.parametrize("na_rep", ["", "?", None])
+@pytest.mark.parametrize("sep", [" ", "", " | "])
+def test_combine_columns_is_str_cat(sep: str, na_rep: str | None) -> None:
+    """The Arrow join gives what `Series.str.cat` gave (values, missing values, dtype)."""
+    frame = _text_frame()
+    cols = list(frame.columns)
+    params = columns.CombineColumns.Params(columns=cols, name="all", sep=sep, na_rep=na_rep)
+    result = columns.CombineColumns.apply(params, frame)
+    first, *rest = cols
+    expected = (
+        frame[first].astype("string").str.cat(frame[rest].astype("string"), sep=sep, na_rep=na_rep)
+    )
+    pd.testing.assert_series_equal(result["all"], expected, check_names=False)
+
+
+def test_combine_columns_code_with_more_arguments_is_custom_code() -> None:
+    """`**kwargs` (or other options) in the join: not this op (#55: they were dropped)."""
+    join = (
+        "df = df.assign(c=pd.array(pc.binary_join_element_wise(\n"
+        '    pa.array(df["s"].astype("string")), pa.array(df["k"].astype("string")),\n'
+        '    pa.scalar(" ", pa.large_string()), {}\n'
+        '), dtype="string"))'
+    )
+    old = (
+        'df = df.assign(c=df["s"].astype("string").str.cat(\n'
+        '    df[["k"]].astype("string"), sep=" ", na_rep="", **opts\n'
+        "))"
+    )
+    for code in (old, join.format("**opts"), join.format('null_handling="skip"')):
+        assert _parse_one(code).op_id == "custom_code"
+
+
+def test_nan_to_missing_all_columns_is_mask_of_all() -> None:
+    """Only the columns that can hold NaN are masked: the same result as masking all (#54)."""
+    frame = _text_frame()
+    frame["c"] = [1 + 1j, complex("nan"), 3j, 4.0]
+    frame["arrow"] = pd.array(pa.array([1.0, float("nan"), None, 4.0]))
+    result = missing.NanToMissing.apply(missing.NanToMissing.Params(), frame)
+    pd.testing.assert_frame_equal(result, frame.mask(lambda d: d != d))  # noqa: PLR0124
+
+
+def test_float_year_before_1000() -> None:
+    """The year's start is arithmetic: no 4-digit text year needed (#54)."""
+    frame = pd.DataFrame({"y": pd.array([500.0, 1999.0, None, 12.0], dtype="float64[pyarrow]")})
+    result = dates.FloatYearToDatetime.apply(dates.FloatYearToDatetime.Params(columns=["y"]), frame)
+    assert result["y"].tolist()[:2] == [pd.Timestamp("0500-01-01"), pd.Timestamp("1999-01-01")]
+    assert result["y"].isna().tolist() == [False, False, True, False]

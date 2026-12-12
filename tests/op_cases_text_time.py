@@ -199,9 +199,8 @@ GOLDEN = {
     ),
     "float_year_to_datetime": (
         "df = df.assign(\n"
-        '    year_date=pd.to_datetime((df["year"].astype("float64") // 1).astyp'
-        'e("Int64").astype("string"), format="%Y") + pd.to_timedelta(df["year"]'
-        '.astype("float64") % 1 * 365.25, unit="D"),\n'
+        '    year_date=pd.to_datetime(df["year"].astype("float64") // 1 - 1970, unit="Y")'
+        ' + pd.to_timedelta(df["year"].astype("float64") % 1 * 365.25, unit="D"),\n'
         ")"
     ),
     "dt_parts": (

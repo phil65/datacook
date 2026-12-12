@@ -322,10 +322,19 @@ def _is_nan(frame: Frame) -> Frame:
     return frame != frame  # noqa: PLR0124
 
 
+NAN_DTYPES = ["inexact", "object"]
+"""`select_dtypes` of the columns that can hold NaN as a value (float, complex, object; not
+`str`, where NaN is the missing value and `object` would include it). In the others
+`d != d` is never True."""
+NAN_FOR_LOOP = """for name, column in {out}.select_dtypes({dtypes}, exclude="str").items():
+    {out}[name] = column.mask(column != column)"""
+
+
 class NanToMissing(base.Op):
     """`df.mask(lambda d: d != d)`: NaN is the only value not equal to itself.
 
-    Nulls compare as null (not True), so they stay; non-float columns are unchanged.
+    Nulls compare as null (not True), so they stay. Without columns: the columns that can
+    hold NaN (`NAN_DTYPES`), one by one (`d != d` on text columns is the expensive part).
     """
 
     id = "nan_to_missing"
@@ -344,16 +353,23 @@ class NanToMissing(base.Op):
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
         frame = inputs[0]
         if params.columns is None:
-            return frame.mask(_is_nan)
-        return frame.assign(**frame[params.columns].mask(_is_nan))
+            values = {
+                name: column.mask(column != column)  # noqa: PLR0124
+                for name, column in frame.select_dtypes(NAN_DTYPES, exclude="str").items()
+            }
+            return base.assign_columns(frame, values)
+        return base.assign_columns(frame, frame[params.columns].mask(_is_nan))
 
     @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
         frame = inputs[0]
-        if params.columns is None:
-            return f"{output} = {frame}.mask(lambda d: d != d)"
-        part = f"{frame}[{base.literal(params.columns)}]"
-        return f"{output} = {frame}.assign(**{part}.mask(lambda d: d != d))"
+        if params.columns is None:  # a loop: any column may be named "self"
+            loop = NAN_FOR_LOOP.format(out=output, dtypes=base.literal(NAN_DTYPES))
+            return f"{output} = {frame}.copy(deep=False)\n{loop}"
+        part = f"{frame}[{base.literal(params.columns)}].mask(lambda d: d != d)"
+        if base.SELF in params.columns:
+            return base.assign_frame_block(frame, output, params.columns, part)
+        return f"{output} = {frame}.assign(**{part})"
 
     @classmethod
     def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
@@ -363,7 +379,7 @@ class NanToMissing(base.Op):
         output, value = assign
         text = ast.unparse(value)
         for frame in bound:
-            if text == f"{frame}.mask(lambda d: d != d)":
+            if text == f"{frame}.mask(lambda d: d != d)":  # the same result
                 return base.Match(cls.Params(), (frame,), output)
             prefix, suffix = f"{frame}.assign(**{frame}[", "].mask(lambda d: d != d))"
             if text.startswith(prefix) and text.endswith(suffix):
@@ -375,3 +391,18 @@ class NanToMissing(base.Op):
                     return None
                 return base.Match(cls.Params(columns=columns), (frame,), output)
         return None
+
+    @classmethod
+    def from_block(cls, stmts: Sequence[ast.stmt], bound: Mapping[str, Any]) -> base.Match | None:
+        found = super().from_block(stmts, bound)
+        if found is not None:
+            return found
+        copy = base.assignment(stmts[0]) if len(stmts) == 2 else None  # noqa: PLR2004
+        match copy:
+            case (output, ast.Call(func=ast.Attribute(value=ast.Name(id=frame)))) if frame in bound:
+                pass
+            case _:
+                return None
+        if not base.same_block(stmts, cls.to_code(cls.Params(), [frame], output)):
+            return None
+        return base.Match(cls.Params(), (frame,), output)
