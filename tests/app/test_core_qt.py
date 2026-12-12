@@ -15,7 +15,9 @@ from datacook.app.mainwindow import MainWindow
 from datacook.app.settings import AppSettings
 from datacook.app.slots import SlotState
 from datacook.app.uimodules import DockSpec, load_modules
+from datacook.engine.events import Event, EventKind
 from datacook.engine.ops import rows, sources
+from datacook.engine.restructure import StepError
 from tests.app.conftest import check_invariant, drain
 
 
@@ -77,6 +79,37 @@ def test_failed_command_is_not_on_stack(app: AppController) -> None:
         app.commands.add_node(rows.Head.record(), ["missing"])
     assert not app.commands.can_undo()
     assert app.commands.undo_stack.count() == 0
+
+
+def test_refused_command_keeps_redo_history(app: AppController, fake: FakeSession) -> None:
+    root = app.commands.add_node(sources.InlineData.record(data={"a": [1]}))
+    app.commands.add_node(rows.Head.record(n=5), [root])
+    app.commands.undo()
+    assert app.commands.can_redo()
+    with pytest.raises(StepError):
+        app.commands.remove_step(root)  # a source: refused
+    assert app.commands.can_redo()
+    assert app.commands.undo_stack.count() == 2
+    app.commands.redo()
+    assert len(fake) == 2
+
+
+def test_command_runs_once_when_pushed(app: AppController, fake: FakeSession) -> None:
+    root = app.commands.add_node(sources.InlineData.record(data={"a": [1]}))
+    events: list[Event] = []
+    fake.subscribe(events.append)
+    app.commands.rename(root, "x")
+    app.commands.rename(root, "xy")  # merged into the previous step
+    assert [e.kind for e in events] == [EventKind.CHANGED, EventKind.CHANGED]
+    assert app.commands.undo_stack.count() == 2
+    app.commands.undo()
+    node = fake.get(root)
+    assert node is not None
+    assert node.name is None
+    app.commands.redo()
+    node = fake.get(root)
+    assert node is not None
+    assert node.name == "xy"
 
 
 def test_rename_merges_consecutive_edits(app: AppController, fake: FakeSession) -> None:

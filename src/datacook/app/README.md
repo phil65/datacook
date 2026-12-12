@@ -120,8 +120,8 @@ depending on `app.state.display`.
 one plot merge), `remove_plot(id, index)` (saved plots: `Node.plots`),
 `with macro(text):` (one undo step), `undo()`, `redo()`, `clear()`, `is_clean()` / `set_clean()`
 (saved state), `undo_stack` (`createUndoAction` / `createRedoAction`; the main window already
-has Undo / Redo in the Edit menu). A failing command raises and is not put on the stack.
-After `add_node`, select the new node with `app.state.current = id` if wanted.
+has Undo / Redo in the Edit menu). A failing command raises and is not put on the stack (the
+redo history stays). After `add_node`, select the new node with `app.state.current = id` if wanted.
 
 ## `app.preview: PreviewController` (`controllers/preview.py`)
 

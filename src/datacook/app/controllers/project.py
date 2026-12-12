@@ -1,9 +1,11 @@
 """ProjectController: project files, opening data files, exports (File menu).
 
 - **Project**: New / Open / Save / Save As of the engine's JSON project format
-  (`engine.project`). Opening = `app.new_project()` + adding the file's nodes directly to the
-  session (not undoable: the undo history starts empty); the clean state of the undo stack is
-  the saved state (`dirty`). Recent files live in `AppSettings.recent_files`.
+  (`engine.project`). Opening = loading the file into a scratch `Session` first (a file that
+  fails leaves the open project and its path as they were), then `app.new_project()` + adding
+  the file's nodes directly to the session (not undoable: the undo history starts empty);
+  the clean state of the undo stack is the saved state (`dirty`). Recent files live in
+  `AppSettings.recent_files`.
 - **Open data**: file chooser with the reader formats of the format registry -> the reader
   op's Params form with a preview of the first rows (`ReaderDialog`, "reader-preview" job
   slot) -> an undoable `add_node` of the reader record (a new root), which becomes current.
@@ -34,6 +36,7 @@ lazy from datacook.app.widgets.sampledialog import SampleDatasetDialog
 lazy from datacook.engine import project
 lazy from datacook.engine.formats import COMPRESSION_EXTENSIONS, FormatRegistry
 lazy from datacook.engine.ops.sources import ReadVegaDataset
+lazy from datacook.engine.session import Session
 
 
 if TYPE_CHECKING:
@@ -44,7 +47,6 @@ if TYPE_CHECKING:
     from datacook.app.mainwindow import MainWindow
     from datacook.engine import Params
     from datacook.engine.formats import Writer
-    from datacook.engine.session import Session
 
 
 PROJECT_SUFFIX = ".datacook"
@@ -145,12 +147,23 @@ class ProjectController(QtCore.QObject):
                 str(_("Cannot open {path}: {error}")).format(path=path, error=e), "error"
             )
             return False
+        errors = (project.ProjectError, KeyError, TypeError, ValueError)
+        try:
+            # check the whole file first: a failure must not touch the open project
+            with Session(registry=self.app.session.registry) as scratch:
+                project.from_dict(scratch, data)
+        except errors as e:
+            self.app.notify(
+                str(_("Cannot open {path}: {error}")).format(path=path, error=e), "error"
+            )
+            return False
         self.app.new_project()
         try:
             # project files carry their node ids; opening is not an undoable step
             project.from_dict(cast("Session", self.app.session), data)
-        except (project.ProjectError, KeyError, TypeError, ValueError) as e:
+        except errors as e:
             self.app.new_project()
+            self._set_path(None)  # Save must not overwrite the old file with an empty project
             self.app.notify(
                 str(_("Cannot open {path}: {error}")).format(path=path, error=e), "error"
             )
