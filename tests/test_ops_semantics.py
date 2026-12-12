@@ -10,7 +10,7 @@ import pydantic
 import pytest
 
 from datacook.engine import default_ops, parser
-from datacook.engine.ops import OpError, categorical, columns, missing, rows, values
+from datacook.engine.ops import OpError, categorical, columns, missing, reshape, rows, values
 
 
 @pytest.fixture
@@ -68,6 +68,116 @@ def test_fill_statistic(nan_frame) -> None:
         "c",
         "a",
     ]
+
+
+def _apply_code_parse(op, params, frame: pd.DataFrame) -> pd.DataFrame:
+    """`op.apply`, checked against exec(to_code) and parse(to_code)."""
+    result = op.apply(params, frame)
+    code = op.to_code(params, ["df"], "out")
+    namespace = {"pd": pd, "df": frame}
+    exec(code, namespace)
+    pd.testing.assert_frame_equal(namespace["out"], result)
+    assert parser.parse(code, default_ops(), inputs=["df"]).records == [op.record(params)]
+    return result
+
+
+INT_TO_FLOAT = {"int64[pyarrow]": "double[pyarrow]", "Int64": "Float64"}
+
+
+@pytest.mark.parametrize("dtype", sorted(INT_TO_FLOAT))
+@pytest.mark.parametrize(
+    ("op", "kwargs", "expected"),
+    [
+        (missing.FillWithStatistic, {"columns": ["i", "f"]}, [1.0, 2.0, 1.5]),
+        (missing.FillWithStatistic, {"columns": ["i"], "statistic": "median"}, [1.0, 2.0, 1.5]),
+        (missing.FillMissing, {"value": 1.5}, [1.0, 2.0, 1.5]),
+        (missing.FillMissing, {"value": {"i": 1.5, "s": "?"}}, [1.0, 2.0, 1.5]),
+        (values.Clip, {"columns": ["i", "f"], "lower": -1.5, "upper": 1.5}, [1.0, 1.5, None]),
+        (values.ReplaceValues, {"to_replace": [1], "value": 1.5}, [1.5, 2.0, None]),
+        (values.ReplaceValues, {"to_replace": [2], "value": 0.5, "columns": ["i"]}, [1, 0.5, None]),
+    ],
+)
+def test_fractions_turn_integer_columns_into_floats(op, kwargs, expected, dtype: str) -> None:
+    """Not truncated (`int64[pyarrow]`) or refused (`Int64`): floats of the same backend."""
+    frame = pd.DataFrame({
+        "i": pd.array([1, 2, None], dtype=dtype),
+        "f": pd.array([0.5, None, 2.0], dtype="float64[pyarrow]"),
+        "s": pd.array(["a", None, "c"], dtype="string[pyarrow]"),
+    })
+    result = _apply_code_parse(op, op.Params(**kwargs), frame)
+    assert str(result["i"].dtype) == INT_TO_FLOAT[dtype]
+    assert result["i"].tolist() == pd.array(expected, dtype=INT_TO_FLOAT[dtype]).tolist()
+    assert result["f"].dtype == frame["f"].dtype
+
+
+@pytest.mark.parametrize(
+    ("op", "kwargs"),
+    [
+        (missing.FillMissing, {"value": 2.0}),
+        (missing.FillWithStatistic, {"columns": ["i"], "statistic": "max"}),
+        (values.Clip, {"columns": ["i"], "lower": 0.0, "upper": 1.0}),
+        (values.ReplaceValues, {"to_replace": [1], "value": 2.0}),
+        (values.ReplaceValues, {"to_replace": ["a"], "value": 0.5}),  # no number to replace
+    ],
+)
+def test_whole_numbers_keep_integer_columns(op, kwargs) -> None:
+    frame = pd.DataFrame({"i": pd.array([1, 2, None], dtype="int64[pyarrow]")})
+    params = op.Params(**kwargs)
+    assert "select_dtypes" not in op.to_code(params, ["df"], "out")
+    assert str(_apply_code_parse(op, params, frame)["i"].dtype) == "int64[pyarrow]"
+
+
+def test_plain_fillna_with_a_fraction_stays_code() -> None:
+    """`df.fillna(1.5)` truncates on arrow integers: not the op (which converts first)."""
+    assert _parse_one("df = df.fillna(1.5)").op_id == "custom_code"
+    assert _parse_one('df = df.assign(**df[["a"]].clip(lower=0.5))').op_id == "custom_code"
+    assert _parse_one("df = df.fillna(2.0)").op_id == "fill_missing"
+
+
+def test_pivot_fill_value_fraction() -> None:
+    frame = pd.DataFrame({
+        "k": ["a", "a", "b"],
+        "c": ["x", "y", "x"],
+        "v": pd.array([1, 2, 3], dtype="int64[pyarrow]"),
+    })
+    kwargs = {"index": ["k"], "columns": "c", "values": "v", "aggfunc": "sum"}
+    result = _apply_code_parse(reshape.Pivot, reshape.Pivot.Params(**kwargs, fill_value=1.5), frame)
+    assert result["y"].tolist() == [2.0, 1.5]
+    assert str(result["y"].dtype) == "double[pyarrow]"
+    with pytest.raises(pydantic.ValidationError, match="whole numbers"):
+        reshape.Pivot.Params(**{**kwargs, "aggfunc": "count"}, fill_value=1.5)
+
+
+def test_fill_statistic_mode_per_column(monkeypatch) -> None:
+    """The first (smallest) mode per column, without `DataFrame.mode` (rows x columns)."""
+    frame = pd.DataFrame({
+        "id": pd.array([4, 3, 2, 1, None], dtype="int64[pyarrow]"),  # all tied
+        "s": pd.array(["b", "a", "b", "a", None], dtype="string[pyarrow]"),  # tie: "a"
+        "none": pd.array([None] * 5, dtype="float64[pyarrow]"),  # no mode: stays missing
+        "f": [None, 2.0, 2.0, 1.0, 1.0],  # numpy: NaN is missing
+    })
+    params = missing.FillWithStatistic.Params(columns=list(frame.columns), statistic="mode")
+    expected = frame.fillna(frame.mode().head(1).squeeze(axis=0))  # the former code
+    pd.testing.assert_frame_equal(
+        _apply_code_parse(missing.FillWithStatistic, params, frame), expected
+    )
+    monkeypatch.setattr(pd.DataFrame, "mode", None)
+    result = _apply_code_parse(missing.FillWithStatistic, params, frame)
+    assert result.iloc[4, [0, 1, 3]].tolist() == [1, "a", 1.0]
+    assert result["none"].isna().all()
+    pd.testing.assert_frame_equal(result, expected)
+    empty = _apply_code_parse(missing.FillWithStatistic, params, frame.iloc[:0])
+    pd.testing.assert_frame_equal(empty, frame.iloc[:0])
+
+
+@pytest.mark.parametrize("statistic", ["mean", "mode"])
+def test_fill_statistic_parses_any_column_name(statistic: str) -> None:
+    frame = pd.DataFrame({'a"].x': pd.array([1.0, None], dtype="float64[pyarrow]")})
+    params = missing.FillWithStatistic.Params(columns=['a"].x'], statistic=statistic)
+    assert _apply_code_parse(missing.FillWithStatistic, params, frame).iloc[1, 0] == 1.0
+    params = missing.FillWithStatistic.Params(columns=["c", "x"], statistic=statistic)
+    code = missing.FillWithStatistic.to_code(params, ["c"], "out")  # frame named like a column
+    assert parser.parse(code, default_ops(), inputs=["c"]).records[0].params == params
 
 
 def test_interpolate_linear() -> None:

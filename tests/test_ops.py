@@ -29,6 +29,11 @@ GOLDEN = {
     "sample": "df = df.sample(n=2, random_state=7)",
     "drop_duplicates": 'df = df.drop_duplicates(subset=["s"], keep="last")',
     "fill_missing": 'df = df.fillna({"x": 0.0, "s": "?"})',
+    "fill_missing_fraction": (
+        'df = df.assign(**df[["x", "i"]].select_dtypes("integer").mul(1.0)).fillna(\n'
+        '    {"x": 0.5, "i": 1.5},\n'
+        ")"
+    ),
     "ffill": "df = df.ffill()",
     "bfill": "df = df.bfill(limit=1)",
     "drop_missing": 'df = df.dropna(subset=["x"])',
@@ -68,11 +73,30 @@ GOLDEN = {
     "reset_index": "df = df.reset_index(drop=True)",
     "abs": 'df = df.assign(**df[["x"]].abs())',
     "clip": 'df = df.assign(**df[["x", "i"]].clip(lower=2.0, upper=35.0))',
+    "clip_fraction": (
+        'df = df.assign(**df.assign(**df[["x", "i"]].select_dtypes("integer").mul(1.0))'
+        '[["x", "i"]]'
+        ".clip(\n"
+        "    lower=2.5,\n"
+        "    upper=35.5,\n"
+        "))"
+    ),
     "replace_values": "df = df.replace(3.0, 0.0)",
+    "replace_values_fraction": (
+        'df = df.assign(**df[["i"]].select_dtypes("integer").mul(1.0))'
+        '.replace({"i": [10, 20]}, 15.5)'
+    ),
     "replace_values_missing": 'df = df.replace({"s": ["a", "d"]}, pd.NA)',
     "ffill_columns": 'df = df.assign(**df[["x"]].ffill())',
-    "fill_statistic": 'df = df.fillna(df[["x"]].median())',
-    "fill_statistic_mode": 'df = df.fillna(df[["s"]].mode().head(1).squeeze(axis=0))',
+    "fill_statistic": (
+        'df = df.assign(**df[["x"]].select_dtypes("integer").mul(1.0)).fillna(df[["x"]].median())'
+    ),
+    "fill_statistic_mode": 'df = df.fillna({c: df[c].mode().get(0) for c in ["s"]})',
+    "fill_statistic_mean": (
+        'df = df.assign(**df[["x", "i"]].select_dtypes("integer").mul(1.0))'
+        '.fillna(df[["x", "i"]].mean())'
+    ),
+    "fill_statistic_max": 'df = df.fillna(df[["i"]].max())',
     "interpolate": 'df = df.assign(**df[["x"]].interpolate(limit_direction="both"))',
     "drop_missing_columns": 'df = df.dropna(axis="columns", how="any")',
     "isna": "df = df.isna()",
@@ -119,6 +143,15 @@ GOLDEN = {
         "    fill_value=0.0,\n"
         "    margins=True,\n"
         '    margins_name="Total",\n'
+        ").reset_index().rename(columns=str)"
+    ),
+    "pivot_fill_fraction": (
+        'df = df.assign(**df[["i"]].select_dtypes("integer").mul(1.0)).pivot_table(\n'
+        '    index=["s"],\n'
+        '    columns="k",\n'
+        '    values="i",\n'
+        '    aggfunc="sum",\n'
+        "    fill_value=0.5,\n"
         ").reset_index().rename(columns=str)"
     ),
     "crosstab": 'df = pd.crosstab([df["s"]], df["k"]).reset_index().rename(columns=str)',

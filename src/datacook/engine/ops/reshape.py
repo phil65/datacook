@@ -5,14 +5,14 @@ Results have no index (like every frame here): row labels become columns
 text (`.rename(columns=str)`), so later steps can name them.
 """
 
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, Self
 lazy import ast
 
-from pydantic import Field
+from pydantic import Field, model_validator
 lazy import pandas as pd
 
 from datacook.engine import categories
-from datacook.engine.ops import base, series
+from datacook.engine.ops import base, series, values
 from datacook.i18n import N_, _
 
 
@@ -82,9 +82,34 @@ class Pivot(base.CallOp):
         dropna: bool = Field(True, title=N_("Drop missing keys"))
         sort: bool = Field(True, title=N_("Sort"))
 
+        @model_validator(mode="after")
+        def _whole_counts(self) -> Self:
+            if self.aggfunc == "count" and values.is_fraction(self.fill_value):
+                msg = "counts are whole numbers: the value for empty cells must be one too"
+                raise ValueError(msg)
+            return self
+
     @classmethod
     def finish(cls, params: Any, result: Any) -> Any:
         return result.reset_index().rename(columns=str)
+
+    @classmethod
+    def float_columns(cls, params: Params) -> values.FloatColumns:
+        """A fractional fill value turns an integer value column into floats first."""
+        return [params.values] if values.is_fraction(params.fill_value) else None
+
+    @classmethod
+    def apply(cls, params: Params, *inputs: Frame) -> Frame:
+        return super().apply(params, values.ints_to_floats(inputs[0], cls.float_columns(params)))
+
+    @classmethod
+    def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
+        frame = values.ints_to_floats_code(inputs[0], cls.float_columns(params))
+        return super().to_code(params, [frame], output)
+
+    @classmethod
+    def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
+        return values.match_ints_to_floats(cls, stmt, bound, super().from_code)
 
 
 class Crosstab(base.Op):
