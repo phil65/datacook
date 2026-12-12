@@ -10,7 +10,9 @@ import functools
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 lazy import ast
 lazy import math
+lazy import pathlib
 lazy import sqlite3
+lazy import textwrap
 
 from pydantic import Field, JsonValue, field_validator, model_validator
 lazy import pandas as pd
@@ -1112,8 +1114,21 @@ class ReadClipboard(ReadOp):
         return params.header is None
 
 
+def _sqlite_connect(path: str) -> sqlite3.Connection:
+    """Read-only connection to `path` that cannot ATTACH other databases."""
+    con = sqlite3.connect(pathlib.Path(path).resolve().as_uri() + "?mode=ro", uri=True)
+    con.setlimit(sqlite3.SQLITE_LIMIT_ATTACHED, 0)
+    return con
+
+
 class ReadSqlite(base.Op):
-    """`pd.read_sql_query(query, sqlite3.connect(path))`."""
+    """`pd.read_sql_query(query, con)` on a read-only connection (`with` block in the code).
+
+    A reader must not change the database: `mode=ro` makes writes fail and a missing file an
+    error (instead of a new empty database); the ATTACH limit blocks `ATTACH` and `VACUUM
+    INTO`, which a read-only connection still allows and which write other files. The code
+    uses a local connection variable (`con`, numbered if the script uses that name).
+    """
 
     id = "read_sqlite"
     title = _("SQLite database")
@@ -1121,7 +1136,7 @@ class ReadSqlite(base.Op):
     category = categories.SOURCE
     icon = "mdi.database-search-outline"
     n_inputs = 0
-    imports = ("import sqlite3", "import pandas as pd")
+    imports = ("import contextlib", "import pathlib", "import sqlite3", "import pandas as pd")
     extensions: ClassVar[tuple[str, ...]] = (".sqlite", ".sqlite3", ".db")
     format_id: ClassVar[str] = "sqlite"
 
@@ -1176,42 +1191,69 @@ class ReadSqlite(base.Op):
 
     @classmethod
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
-        with contextlib.closing(sqlite3.connect(params.path)) as con:
+        with contextlib.closing(_sqlite_connect(params.path)) as con:
             return pd.read_sql_query(params.query, con, **cls._kwargs(params))
 
     @classmethod
-    def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
-        con = f"sqlite3.connect({base.literal(params.path)})"
+    def to_code(
+        cls, params: Params, inputs: Sequence[str], output: str, *, con: str = "con"
+    ) -> str:
+        uri = f'pathlib.Path({base.literal(params.path)}).resolve().as_uri() + "?mode=ro"'
+        connect = f"sqlite3.connect({uri}, uri=True)"
+        opener = f"with contextlib.closing({connect}) as {con}:"
+        if len(opener) > base.LINE_LENGTH:
+            opener = f"with contextlib.closing(\n    {connect}\n) as {con}:"
         args = [base.literal(params.query), con]
-        call = base.format_call("pd.read_sql_query", args, cls._kwargs(params), len(output) + 3)
-        return f"{output} = {call}"
+        call = base.format_call("pd.read_sql_query", args, cls._kwargs(params), len(output) + 7)
+        body = f"{con}.setlimit(sqlite3.SQLITE_LIMIT_ATTACHED, 0)\n{output} = {call}"
+        return f"{opener}\n{textwrap.indent(body, '    ')}"
+
+    @classmethod
+    def to_code_block(
+        cls, params: Params, inputs: Sequence[str], output: str, used: set[str]
+    ) -> str:
+        con, i = "con", 2
+        while con in used or con == output:
+            con, i = f"con{i}", i + 1
+        used.add(con)
+        return cls.to_code(params, inputs, output, con=con)
 
     @classmethod
     def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
-        assign = base.assignment(stmt)
-        if assign is None:
-            return None
-        output, value = assign
+        """The `with` block of `to_code`: pick out the values, then compare the regenerated code."""
         if not (
-            isinstance(value, ast.Call)
+            isinstance(stmt, ast.With)
+            and len(stmt.items) == 1
+            and isinstance(con_var := stmt.items[0].optional_vars, ast.Name)
+            and isinstance(closing := stmt.items[0].context_expr, ast.Call)
+            and len(closing.args) == 1
+            and isinstance(connect := closing.args[0], ast.Call)
+            and connect.args
+            and isinstance(uri := connect.args[0], ast.BinOp)
+            and isinstance(as_uri := uri.left, ast.Call)
+            and isinstance(as_uri.func, ast.Attribute)
+            and isinstance(resolve := as_uri.func.value, ast.Call)
+            and isinstance(resolve.func, ast.Attribute)
+            and isinstance(path_call := resolve.func.value, ast.Call)
+            and len(path_call.args) == 1
+            and len(stmt.body) == 2  # noqa: PLR2004
+            and (assign := base.assignment(stmt.body[1])) is not None
+            and isinstance(value := assign[1], ast.Call)
             and base.dotted_name(value.func) == "pd.read_sql_query"
             and len(value.args) == 2  # noqa: PLR2004
         ):
             return None
-        con = value.args[1]
-        if not (
-            isinstance(con, ast.Call)
-            and base.dotted_name(con.func) == "sqlite3.connect"
-            and len(con.args) == 1
-        ):
-            return None
         try:
             query = base.literal_value(value.args[0])
-            path = base.literal_value(con.args[0])
+            path = base.literal_value(path_call.args[0])
             kwargs = {kw.arg: base.literal_value(kw.value) for kw in value.keywords if kw.arg}
         except ValueError:
             return None
-        return base.Match(cls.Params(path=path, query=query, **kwargs), (), output)
+        params = cls.Params(path=path, query=query, **kwargs)
+        expected = ast.parse(cls.to_code(params, [], assign[0], con=con_var.id)).body[0]
+        if ast.dump(expected) != ast.dump(stmt):
+            return None
+        return base.Match(params, (), assign[0])
 
 
 _NON_TABULAR_VEGA = frozenset({
