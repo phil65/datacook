@@ -45,7 +45,10 @@ class ToDatetime(series.SeriesOp):
 
 
 class FloatYearToDatetime(series.ColumnOp):
-    """Old pandastools `float_year_to_datetime`: 2020.5 -> 2020-07-02 (365.25 days a year)."""
+    """Old pandastools `float_year_to_datetime`: 2020.5 -> 2020-07-02 (365.25 days a year).
+
+    The year's start is `unit="Y"` arithmetic (years since 1970), not parsed from text.
+    """
 
     id = "float_year_to_datetime"
     title = _("Decimal year to date / time")
@@ -56,14 +59,14 @@ class FloatYearToDatetime(series.ColumnOp):
     @classmethod
     def series(cls, params: Any, frame: Frame, column: str) -> pd.Series:
         years = frame[column].astype("float64")
-        start = pd.to_datetime((years // 1).astype("Int64").astype("string"), format="%Y")
+        start = pd.to_datetime(years // 1 - 1970, unit="Y")
         return start + pd.to_timedelta(years % 1 * 365.25, unit="D")
 
     @classmethod
     def expr(cls, params: Any, var: str, column: str) -> str:
         years = f'{series.column_code(var, column)}.astype("float64")'
         return (
-            f'pd.to_datetime(({years} // 1).astype("Int64").astype("string"), format="%Y")'
+            f'pd.to_datetime({years} // 1 - 1970, unit="Y")'
             f' + pd.to_timedelta({years} % 1 * 365.25, unit="D")'
         )
 
@@ -127,7 +130,7 @@ class DatetimeParts(base.Op):
             values[f"{params.column}_{part}"] = (
                 value(**cls._kwargs(params)) if part in NAMED_PARTS else value
             )
-        return frame.assign(**values)
+        return base.assign_columns(frame, values)
 
     @classmethod
     def apply_head(cls, params: Params, n: int, *inputs: Frame) -> Frame | None:
