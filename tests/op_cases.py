@@ -67,6 +67,7 @@ CASES = {
     "fill_statistic_mode": (missing.FillWithStatistic, {"columns": ["s"], "statistic": "mode"}),
     "interpolate": (missing.Interpolate, {"columns": ["x"], "limit_direction": "both"}),
     "drop_missing_columns": (missing.DropMissingColumns, {"how": "any"}),
+    "drop_missing_columns_defaults": (missing.DropMissingColumns, {}),
     "isna": (missing.IsMissing, {}),
     "filter_missing": (missing.FilterMissing, {}),
     "filter_missing_columns": (missing.FilterMissing, {"columns": ["x", "s"], "how": "all"}),
