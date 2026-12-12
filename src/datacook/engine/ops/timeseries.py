@@ -8,14 +8,13 @@ plain pandas expressions here. See `datacook.engine.timecol` for the time column
 
 from typing import TYPE_CHECKING, Any, Literal, Self
 lazy import ast
-lazy import keyword
 
 from pydantic import Field, model_validator
 lazy import pandas as pd
 
 from datacook.engine import categories
 from datacook.engine.ops import base, series
-from datacook.engine.ops.combine import Aggregation
+from datacook.engine.ops.combine import Aggregation, apply_named_agg, named_agg_code, result_rename
 from datacook.engine.timecol import TIME_COLUMN, is_datetime
 from datacook.i18n import N_, _
 
@@ -92,6 +91,27 @@ class SetTimeColumn(base.Op):
 FREQ_DESCRIPTION = N_("e.g. 10s, 1min, 1h, 1D, 1W, 1MS (month start)")
 
 
+def _calls(links: list[series.Link]) -> bool:
+    return all(link.kind == "call" for link in links)
+
+
+def _resample_head(links: list[series.Link]) -> tuple[series.Link, series.Link, object] | None:
+    """`(head, agg, rename)` for `head.agg().reset_index()`, rename optional."""
+    tail = [link.name for link in links[1:]]
+    if tail == ["agg", "rename", "reset_index"]:
+        rename_link, reset = links[2], links[3]
+        if rename_link.args or set(rename_link.kwargs) != {"columns"} or reset.args or reset.kwargs:
+            return None
+        try:
+            columns = base.literal_value(rename_link.kwargs["columns"])
+        except ValueError:
+            return None
+        return links[0], links[1], columns
+    if tail == ["agg", "reset_index"]:
+        return links[0], links[1], {}
+    return None
+
+
 class Resample(base.Op):
     id = "resample"
     title = _("Resample")
@@ -128,7 +148,8 @@ class Resample(base.Op):
             grouped: Any = frame.groupby([*params.by, grouper])
         else:
             grouped = frame.resample(params.rule, on=params.time_column, **cls._options(params))
-        return grouped.agg(**cls._named(params)).reset_index()
+        avoid = [params.time_column, *(params.by or ())]
+        return apply_named_agg(grouped, cls._named(params), avoid).reset_index()
 
     @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
@@ -144,13 +165,8 @@ class Resample(base.Op):
         else:
             kwargs = {"on": params.time_column, **cls._options(params)}
             head = base.format_call(f"{var}.resample", [base.literal(params.rule)], kwargs)
-        named = cls._named(params)
-        identifiers = all(n.isidentifier() and not keyword.iskeyword(n) for n in named)
-        agg = (
-            base.format_call(".agg", [], named, 4)
-            if identifiers
-            else f".agg(**{base.literal(named)})"
-        )
+        avoid = [params.time_column, *(params.by or ())]
+        agg = named_agg_code(cls._named(params), avoid, 4)
         line = f"{output} = {head}{agg}.reset_index()"
         if len(line) <= base.LINE_LENGTH and "\n" not in line:
             return line
@@ -167,15 +183,12 @@ class Resample(base.Op):
         if chain is None:
             return None
         root, links = chain
-        if not (
-            isinstance(root, ast.Name)
-            and root.id in bound
-            and len(links) == 3  # noqa: PLR2004
-            and [link.name for link in links[1:]] == ["agg", "reset_index"]
-            and all(link.kind == "call" for link in links)
-        ):
+        if not (isinstance(root, ast.Name) and root.id in bound and _calls(links)):
             return None
-        head, agg = links[0], links[1]
+        head_agg = _resample_head(links)
+        if head_agg is None:
+            return None
+        head, agg, rename = head_agg
         try:
             named: dict[str, Any] = {}
             for kw in agg.kwargs.items():
@@ -209,8 +222,11 @@ class Resample(base.Op):
                 return None
         except ValueError:
             return None
+        restored = result_rename(rename, named)
+        if restored is None:
+            return None
         aggregations = []
-        for name, spec in named.items():
+        for name, spec in restored.items():
             if not (isinstance(spec, tuple) and len(spec) == 2):  # noqa: PLR2004
                 return None
             column, func = spec

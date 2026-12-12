@@ -1,7 +1,8 @@
 """Ops combining frames or rows: merge (two inputs), concat (two or more), group-by aggregate."""
 
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypeIs
 lazy import ast
+lazy import keyword
 
 from pydantic import Field
 lazy import pandas as pd
@@ -12,9 +13,129 @@ from datacook.i18n import N_, _
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
     from datacook.engine.frames import Frame
+
+
+# Parameters of DataFrameGroupBy.agg (pandas 3.1) that swallow a result name, plus the
+# bound method. Resampler.agg has a smaller set and forwards these names the same way.
+AGG_RESERVED = frozenset({"func", "engine", "engine_kwargs", "self"})
+
+
+def can_be_keyword(name: str) -> bool:
+    """True when `name` can be written as a keyword argument."""
+    return name.isidentifier() and not keyword.iskeyword(name)
+
+
+def safe_named_agg(
+    named: Mapping[str, tuple[str, str]],
+    avoid: Collection[str] = (),
+) -> tuple[dict[str, tuple[str, str]], dict[str, str]]:
+    """`(call, rename)` so `.agg(**call).rename(columns=rename)` keeps every result name.
+
+    Names in `AGG_RESERVED` are aggregated under a temporary column. `avoid` lists columns
+    already in the result (group keys) that a temporary must not reuse.
+    """
+    used = set(avoid)
+    used.update(named)
+    call: dict[str, tuple[str, str]] = {}
+    rename: dict[str, str] = {}
+    for name, spec in named.items():
+        if name not in AGG_RESERVED:
+            call[name] = spec
+            continue
+        temp = _temporary_agg_name(used)
+        used.add(temp)
+        call[temp] = spec
+        rename[temp] = name
+    return call, rename
+
+
+def _temporary_agg_name(used: set[str]) -> str:
+    number = 0
+    while True:
+        temp = f"__datacook_agg_{number}"
+        number += 1
+        if temp not in used and temp not in AGG_RESERVED:
+            return temp
+
+
+def apply_named_agg(
+    grouped: Any,
+    named: Mapping[str, tuple[str, str]],
+    avoid: Collection[str] = (),
+) -> Any:
+    """Run a named aggregation, then restore names that `.agg()` would otherwise swallow."""
+    call, rename = safe_named_agg(named, avoid)
+    result = grouped.agg(**call)
+    if rename:
+        result = result.rename(columns=rename)
+    return result
+
+
+def named_agg_code(
+    named: Mapping[str, tuple[str, str]],
+    avoid: Collection[str],
+    indent: int,
+) -> str:
+    """`.agg(...)` or `.agg(**{...})`, plus `.rename(columns=...)` when a name was reserved."""
+    call, rename = safe_named_agg(named, avoid)
+    if all(can_be_keyword(name) for name in call):
+        code = base.format_call(".agg", [], call, indent)
+    else:
+        code = f".agg(**{base.literal(call)})"
+    if rename:
+        code += f".rename(columns={base.literal(rename)})"
+    return code
+
+
+def peel_named_agg(value: ast.expr) -> tuple[ast.Call, dict[str, str]] | None:
+    """`.agg(...).rename(columns=...)` or `.agg(...)` -> `(agg call, rename map)`."""
+    rename: dict[str, str] = {}
+    if (
+        isinstance(value, ast.Call)
+        and isinstance(value.func, ast.Attribute)
+        and value.func.attr == "rename"
+        and not value.args
+        and len(value.keywords) == 1
+        and value.keywords[0].arg == "columns"
+    ):
+        try:
+            columns = base.literal_value(value.keywords[0].value)
+        except ValueError:
+            return None
+        if not _string_map(columns):
+            return None
+        rename = columns
+        value = value.func.value
+    if not (
+        isinstance(value, ast.Call)
+        and isinstance(value.func, ast.Attribute)
+        and value.func.attr == "agg"
+        and not value.args
+    ):
+        return None
+    return value, rename
+
+
+def result_rename(columns: object, named: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Apply a rename that only retitles aggregation outputs. None if it does more.
+
+    Two outputs that land on the same name are not one aggregation, so that returns None.
+    """
+    if not _string_map(columns) or not set(columns) <= set(named):
+        return None
+    restored = {columns.get(name, name): spec for name, spec in named.items()}
+    if len(restored) != len(named):
+        return None
+    return restored
+
+
+def _string_map(value: object) -> TypeIs[dict[str, str]]:
+    return isinstance(value, dict) and all(
+        isinstance(key, str) and isinstance(item, str) for key, item in value.items()
+    )
 
 
 class Merge(base.CallOp):
@@ -162,33 +283,39 @@ class GroupByAggregate(base.Op):
     @classmethod
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
         grouped = inputs[0].groupby(params.by, **cls._groupby_kwargs(params))
-        return grouped.agg(**cls._named(params))
+        return apply_named_agg(grouped, cls._named(params), params.by)
 
     @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
         gb = base.format_call(
             f"{inputs[0]}.groupby", [base.literal(params.by)], cls._groupby_kwargs(params)
         )
-        named = cls._named(params)
-        if all(name.isidentifier() for name in named):
-            agg = base.format_call(".agg", [], named, len(output) + len(gb) + 3)
+        call, rename = safe_named_agg(cls._named(params), params.by)
+        indent = len(output) + len(gb) + 3
+        if all(can_be_keyword(name) for name in call):
+            agg = base.format_call(".agg", [], call, indent)
         else:
-            agg = f".agg(**{base.literal(named)})"
-        return f"{output} = {gb}{agg}"
+            agg = f".agg(**{base.literal(call)})"
+        rename_code = f".rename(columns={base.literal(rename)})" if rename else ""
+        line = f"{output} = {gb}{agg}{rename_code}"
+        if "\n" in line or len(line) <= base.LINE_LENGTH:
+            return line
+        parts = [gb, agg]
+        if rename_code:
+            parts.append(rename_code)
+        return f"{output} = (\n    " + "\n    ".join(parts) + "\n)"
 
     @classmethod
-    def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
+    def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:  # noqa: PLR0911
         assign = base.assignment(stmt)
         if assign is None:
             return None
         output, value = assign
-        if not (
-            isinstance(value, ast.Call)
-            and isinstance(value.func, ast.Attribute)
-            and value.func.attr == "agg"
-            and not value.args
-        ):
+        peeled = peel_named_agg(value)
+        if peeled is None:
             return None
+        value, rename = peeled
+        assert isinstance(value.func, ast.Attribute)
         gb = value.func.value
         if not (
             isinstance(gb, ast.Call)
@@ -212,9 +339,16 @@ class GroupByAggregate(base.Op):
             return None
         if gb_kwargs.pop("as_index", True) is not False or set(gb_kwargs) - {"dropna", "sort"}:
             return None
+        restored = result_rename(rename, named)
+        if restored is None:
+            return None
         aggregations = []
-        for name, spec in named.items():
+        for name, spec in restored.items():
+            if not (isinstance(spec, tuple) and len(spec) == 2):  # noqa: PLR2004
+                return None
             column, func = spec
+            if not isinstance(column, str) or not isinstance(func, str):
+                return None
             default = f"{column}_{func}"
             aggregations.append(
                 Aggregation(column=column, func=func, name=None if name == default else name)
@@ -225,4 +359,6 @@ class GroupByAggregate(base.Op):
             dropna=gb_kwargs.get("dropna", True),
             sort=gb_kwargs.get("sort", True),
         )
-        return base.Match(params, (gb.func.value.id,), output)
+        # Only keep the match when regenerated code is the same statement. A rename onto a
+        # group key, or a shorthand `.agg(a="sum")`, must stay custom code.
+        return series.confirm(cls, params, (gb.func.value.id,), output, stmt)
