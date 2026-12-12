@@ -9,6 +9,7 @@ than the rows. `Session.evaluate(..., head=n)` uses the path and returns the sam
 import contextlib
 import io
 import pathlib
+import sqlite3
 
 import numpy as np
 import pandas as pd
@@ -580,3 +581,21 @@ def test_reader_heads_fall_back_to_the_full_read(tmp_path) -> None:
     tar.write_bytes(b"")
     tar_params = sources.ReadCsv.Params(path=str(tar), engine="pyarrow")
     assert sources.ReadCsv.apply_head(tar_params, 5) is None
+
+
+def test_sqlite_head_is_read_only(tmp_path: pathlib.Path) -> None:
+    """The preview of a query must not change the database (as the full read, #8)."""
+    db = tmp_path / "test.db"
+    with contextlib.closing(sqlite3.connect(db)) as con:
+        con.execute("CREATE TABLE t(a INTEGER)")
+        con.execute("INSERT INTO t VALUES (1)")
+        con.commit()
+    params = sources.ReadSqlite.Params(path=str(db), query="DELETE FROM t RETURNING a")
+    with pytest.raises(Exception, match="readonly"):
+        sources.ReadSqlite.apply_head(params, 5)
+    with contextlib.closing(sqlite3.connect(db)) as con:
+        assert con.execute("SELECT count(*) FROM t").fetchone() == (1,)
+    missing = sources.ReadSqlite.Params(path=str(tmp_path / "missing.db"), query="SELECT 1")
+    with pytest.raises(Exception):  # noqa: B017, PT011
+        sources.ReadSqlite.apply_head(missing, 5)
+    assert not (tmp_path / "missing.db").exists()

@@ -1369,8 +1369,10 @@ class ReadSqlite(base.Op):
 
     @classmethod
     def apply_head(cls, params: Params, n: int, *inputs: Frame) -> Frame | None:
-        """Only the first chunk of the query's rows is fetched."""
-        with contextlib.closing(sqlite3.connect(params.path)) as con:
+        """Only the first chunk of the query's rows is fetched (read-only, no ATTACH)."""
+        uri = pathlib.Path(params.path).resolve().as_uri() + "?mode=ro"
+        with contextlib.closing(sqlite3.connect(uri, uri=True)) as con:
+            con.setlimit(sqlite3.SQLITE_LIMIT_ATTACHED, 0)
             chunks = pd.read_sql_query(
                 params.query, con, chunksize=max(n, 1), **cls._kwargs(params)
             )
