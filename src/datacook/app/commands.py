@@ -1,8 +1,9 @@
 """Undoable commands over `Session` mutations (GUI thread; push via `CommandController`).
 
 Commands store node ids and op records only, never frames: undo recomputes on demand.
-A command whose first `redo` fails is marked obsolete (Qt then drops it from the stack) and
-keeps the exception in `error`; `CommandController.push` re-raises it.
+`CommandController.push` runs a command (`run()`) before it goes on the stack: a command
+that fails (e.g. a refused "delete step") raises and leaves the stack, including its redo
+history, untouched. The stack's first `redo` of a pushed command is then a no-op.
 """
 
 from typing import TYPE_CHECKING
@@ -27,19 +28,18 @@ class SessionCommand(QtGui.QUndoCommand):
     def __init__(self, session: SessionLike, text: object) -> None:
         super().__init__(str(text))
         self.session = session
-        self.error: Exception | None = None
-        self._done_once = False
+        self._ran = False
+
+    def run(self) -> None:
+        """First execution, before the push (raises; the stack's first `redo` skips it)."""
+        self._redo()
+        self._ran = True
 
     def redo(self) -> None:
-        if self._done_once:
-            self._redo()
+        if self._ran:
+            self._ran = False
             return
-        try:
-            self._redo()
-        except Exception as e:  # noqa: BLE001 - re-raised by CommandController.push
-            self.error = e
-            self.setObsolete(True)
-        self._done_once = True
+        self._redo()
 
     def undo(self) -> None:
         self._undo()
