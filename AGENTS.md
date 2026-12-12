@@ -170,8 +170,12 @@ Docs: `documentation.yml` -> GitHub Pages.
 - Generated code: one block per step (`# <name or title>` + code, blank line between). The
   parser reads blocks; a block with any unknown statement becomes one `CustomCode` step.
   Each op's code is one statement (`out = <expr of the inputs>`) that no other op
-  recognises: the parser tries ops in registry order and the first match wins (a `CallOp`
-  with keywords its Params lack, or without its `fixed` keywords, does not match).
+  recognises: the parser tries ops in registry order and the first match wins. A call
+  the op cannot express is no match and becomes custom code (a `CallOp` with keywords its
+  Params lack, more positional arguments than it declares or without its `fixed` keywords;
+  a `ColumnOp` expression with keywords its Params lack); a matched call with an invalid
+  value is a `ParseError`. One column name for a `columns`-widget list param is read as a
+  one-element list (pandas treats both alike).
 - No defensive copies: pandas 3 copy-on-write. Ops never mutate inputs (`CustomCode` gets a
   shallow copy). Ops that use randomness take a seed (`Sample.random_state`, default 0) so a
   recomputed node gives the same result.
