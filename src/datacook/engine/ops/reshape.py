@@ -66,7 +66,7 @@ class Pivot(base.CallOp):
         " format), optionally with totals."
     )
     category = categories.RESHAPE
-    icon = "mdi.table-pivot"
+    icon = "mdi6.table-pivot"
     method = "pivot_table"
     then = f".reset_index(){LABELS_TO_TEXT}"
 
@@ -201,6 +201,7 @@ class Transpose(base.Op):
     """Rows become columns: `df.set_index("name").transpose().reset_index(names="column")`."""
 
     id = "transpose"
+    column_menu = False
     title = _("Transpose")
     description = _(
         "Swap rows and columns. The column names become a column; the new column names are"

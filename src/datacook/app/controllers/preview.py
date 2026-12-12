@@ -28,7 +28,7 @@ from datacook.i18n import _
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from datacook.app.bridge import SessionBridge
     from datacook.app.controllers.command import CommandController
@@ -46,6 +46,9 @@ SLOT = "preview"
 class PreviewController(QtCore.QObject):
     committed = QtCore.Signal(str)
     """(node id) a commit finished (the current slot shows its result or error)."""
+    applied = QtCore.Signal(object, str)
+    """(PreviewSpec, node id) `commit()` pushed the step (its full result may still be
+    computing; `committed` follows unless another preview starts first)."""
     started = QtCore.Signal(object)
     """(PreviewSpec) `start_add` / `start_edit` opened a preview (the user started an op or
     an edit; not emitted for updates of an open preview)."""
@@ -96,11 +99,20 @@ class PreviewController(QtCore.QObject):
 
     # --- public ------------------------------------------------------------------------
     def start_add(
-        self, op_id: str, inputs: Sequence[str] = (), params: Params | None = None
+        self,
+        op_id: str,
+        inputs: Sequence[str] = (),
+        params: Params | None = None,
+        *,
+        prefill: Mapping[str, object] | None = None,
     ) -> PreviewSpec:
-        """Open a preview for a new step of `op_id` on `inputs` (none for readers)."""
+        """Open a preview for a new step of `op_id` on `inputs` (none for readers).
+
+        `prefill`: values the form starts with (some fields; the others keep defaults).
+        """
         inputs = tuple(inputs)
-        spec = PreviewSpec("add", op_id, inputs[0] if inputs else None, inputs)
+        target = inputs[0] if inputs else None
+        spec = PreviewSpec("add", op_id, target, inputs, prefill=tuple((prefill or {}).items()))
         spec = self._start(spec, params)
         self.started.emit(spec)
         return spec
@@ -150,12 +162,14 @@ class PreviewController(QtCore.QObject):
             self.commands.edit_params(spec.target, record)
             node_id = spec.target
             if self.state.current not in (node_id, *self.session.descendants(node_id)):
+                self.applied.emit(spec, node_id)
                 self._finish_commit(node_id)
                 return node_id
         else:
             node_id = self.commands.add_node(record, spec.inputs)
             self.state.current = node_id
         self._awaiting = self.state.current
+        self.applied.emit(spec, node_id)
         if self.slot.frame is not None:
             self.slot.set_message(str(_("computing full result…")))
         else:

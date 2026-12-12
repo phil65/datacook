@@ -186,6 +186,7 @@ class Test(TextOp):
 
 class FilterText(base.Op):
     id = "filter_text"
+    column_kinds = ("text",)
     title = _("Filter rows by text")
     description = _("Keep the rows whose text contains, starts with, ... a pattern.")
     category = categories.FILTER
@@ -355,6 +356,7 @@ def _prefix_param(prefix: str, column: str) -> str | None:
 
 class Extract(_ExpandOp):
     id = "str_extract"
+    column_kinds = ("text",)
     title = _("Extract with regular expression")
     description = _(
         "New columns from the groups of a regular expression; named groups (?P<name>...) "
@@ -411,6 +413,7 @@ class Extract(_ExpandOp):
 
 class Split(_ExpandOp):
     id = "str_split"
+    column_kinds = ("text",)
     title = _("Split text into columns")
     description = _("Split text at a separator into new columns.")
     icon = "mdi.call-split"

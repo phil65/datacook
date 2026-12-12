@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     import pathlib
     from types import ModuleType
 
+    from datacook.app.actions import OpActions
     from datacook.app.controllers import AppController
     from datacook.app.uimodules import DockSpec
 
@@ -72,6 +73,8 @@ class MainWindow(QtWidgets.QMainWindow):
         """Set by `controllers.project.install()`: asked on close (unsaved changes)."""
         self.recipes: QtCore.QObject | None = None
         """Set by `docks.recipes`: the `RecipeController` (recipe library, apply)."""
+        self.op_actions: OpActions | None = None
+        """Set by `actions.install()`: starts ops (Steps menu, palette, panel, column menu)."""
         self.project_path: pathlib.Path | None = None
         """The project file shown in the title (None: not saved yet)."""
         for key in MENUS:
@@ -94,7 +97,7 @@ class MainWindow(QtWidgets.QMainWindow):
             if install is not None:
                 install(app, self)
         # The first dock of a tab group stays the visible tab (Code before Messages,
-        # Parameters before Columns), whatever order the modules added them in.
+        # Operations before Columns), whatever order the modules added them in.
         for spec in self.specs.values():
             if spec.tabify_with in self.docks and not self.docks[spec.tabify_with].isHidden():
                 activate_dock(self.docks[spec.tabify_with], focus=False)

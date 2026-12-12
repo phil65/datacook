@@ -504,6 +504,7 @@ class _WindowParams(series.ColumnParams):
 
 class Rolling(series.ColumnOp):
     id = "rolling"
+    column_kinds = ("number",)
     title = _("Rolling window")
     description = _(
         "Moving mean, sum, minimum, ... over a window of rows or of a duration (smoothing)."
@@ -570,6 +571,7 @@ class Rolling(series.ColumnOp):
 
 class Expanding(series.ColumnOp):
     id = "expanding"
+    column_kinds = ("number",)
     title = _("Cumulative (expanding window)")
     description = _("Mean, sum, minimum, ... of all values from the first row up to each row.")
     category = categories.TIMESERIES
@@ -625,6 +627,7 @@ class Shift(series.SeriesOp):
 
 class Diff(series.SeriesOp):
     id = "diff"
+    column_kinds = ("number", "datetime", "timedelta")
     title = _("Difference")
     description = _("Difference to the value n rows before.")
     category = categories.TIMESERIES
@@ -637,6 +640,7 @@ class Diff(series.SeriesOp):
 
 class PctChange(series.SeriesOp):
     id = "pct_change"
+    column_kinds = ("number",)
     title = _("Relative change")
     description = _("Relative change to the value n rows before (0.1 = +10 %).")
     category = categories.TIMESERIES
@@ -651,6 +655,7 @@ class ToleranceBands(base.Op):
     """Old pandastools `tolerance_bands`: lower = min(rolling min, x * (1 - pct)), upper alike."""
 
     id = "tolerance_bands"
+    column_kinds = ("number",)
     title = _("Tolerance bands")
     description = _(
         "New columns <column>_lower / _upper: the centered rolling minimum / maximum, at "

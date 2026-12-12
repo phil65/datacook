@@ -519,6 +519,7 @@ class FitTransform(base.Op):
     """Fit and apply a scikit-learn preprocessing transformer on numeric columns."""
 
     id = "fit_transform"
+    column_kinds = ("number",)
     title = _("Scale / transform columns")
     description = _(
         "Fit and apply a scikit-learn scaler or transformer on numeric columns."
@@ -596,6 +597,7 @@ class PCA(base.Op):
     """Principal component analysis on numeric columns."""
 
     id = "pca"
+    column_menu = False
     title = _("Principal components (PCA)")
     description = _(
         "Compute principal components (pc1..pcN) from numeric columns."
@@ -675,6 +677,7 @@ class Cluster(base.Op):
     """Cluster rows with KMeans or DBSCAN and add a cluster label column."""
 
     id = "cluster"
+    column_kinds = ("number",)
     title = _("Cluster rows")
     description = _(
         "Cluster rows using KMeans or DBSCAN on numeric columns and add a cluster label column."

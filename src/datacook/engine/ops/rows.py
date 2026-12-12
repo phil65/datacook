@@ -394,6 +394,7 @@ class Tail(Head):
 
 class NLargest(base.CallOp):
     id = "nlargest"
+    column_kinds = ("number", "datetime", "timedelta")
     title = _("Largest values")
     description = _("Keep the n rows with the largest values in the given columns.")
     category = categories.FILTER
@@ -411,6 +412,7 @@ class NLargest(base.CallOp):
 
 class NSmallest(NLargest):
     id = "nsmallest"
+    column_kinds = ("number", "datetime", "timedelta")
     title = _("Smallest values")
     description = _("Keep the n rows with the smallest values in the given columns.")
     icon = "mdi.sort-numeric-ascending"

@@ -27,7 +27,8 @@ class PreviewSpec:
 
     `mode="add"`: a new step of `op_id` on `inputs` (normally `(target,)`); `mode="edit"`:
     new params for the existing node `target` (inputs = its parents). `params=None` until
-    the form has valid values.
+    the form has valid values. `prefill`: field values a new step's form starts with
+    (`(name, value)` pairs, e.g. the column it was started from); the rest are defaults.
     """
 
     mode: Literal["add", "edit"]
@@ -35,6 +36,7 @@ class PreviewSpec:
     target: str | None
     inputs: tuple[str, ...]
     params: Params | None = None
+    prefill: tuple[tuple[str, object], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

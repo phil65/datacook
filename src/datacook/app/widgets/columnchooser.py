@@ -7,7 +7,8 @@ or a column that only exists after an upstream edit). Every editor has `get_valu
 `set_value()`, a `value_changed` signal and `set_columns(names)` to refresh the offered
 names while keeping the value.
 
-- `ColumnChooser` (`"column"`): one name, editable combo box.
+- `ColumnChooser` (`"column"`): one name, editable combo box (empty: None, so a required
+  column is invalid until one is chosen).
 - `ColumnsChooser` (`"columns"`): a list of names; checkable, drag to reorder.
 - `ColumnMapEditor` (`"column_map"`): `{column: value}`, one row per column, empty value =
   not included; values are text, or JSON if the field's value type is not `str`.
@@ -62,8 +63,9 @@ class ColumnChooser(QtWidgets.QComboBox):
         finally:
             self.blockSignals(False)
 
-    def get_value(self) -> str:
-        return self.currentText()
+    def get_value(self) -> str | None:
+        """The name; None when empty (a required column field is then invalid)."""
+        return self.currentText() or None
 
     def set_value(self, value: str | None) -> None:
         self.setEditText("" if value is None else str(value))

@@ -39,6 +39,8 @@ class AppSettings(BaseModel):
     language: str | None = None
     """`None`: system language."""
     recent_files: tuple[str, ...] = ()
+    recent_ops: tuple[str, ...] = ()
+    """Op ids of the last added steps, newest first (operations panel: "Recently used")."""
     recipe_folder: str | None = None
     """Recipe library folder (`None`: `recipes` in the user data dir)."""
 

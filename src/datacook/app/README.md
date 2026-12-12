@@ -41,17 +41,17 @@ texts connects to that signal itself (`retranslate()`).
 | `docks/dataview.py` | central data view: one `DataFrameViewer` per slot ("node", "preview"), overlays for slot states, display-only sort (permutation on the view pool), "Add as sort step" | `view.page`, `view.viewer`, `view.is_sorting()`, `view.add_sort_step()` |
 | `docks/code.py` | code pane (`CodeController`: one render per event-loop turn, span of the current step highlighted, error markers) | `pane.editor` |
 | `widgets/memoryindicator.py` | status bar: cache / budget / RSS, menu of cached steps, "Free memory" | — |
-| `widgets/overlay.py` | translucent message panel with buttons (slot states) | — |
-| `docks/params.py` | `ParamsPanel`: `PydanticForm` of the open preview (column editors from `widgets/columnchooser.py`), live preview, Apply / Cancel | `panel.form.set_value()`, `panel.apply()`, `panel.cancel()` |
-| `actions.py` | `OpActions` (object name `op-actions`): one `QAction` per op (`op-<id>`), Steps menu by category, command palette (Ctrl+Shift+P), Edit step (Ctrl+E), Discard preview (Enter / Esc: the params dock and the preview table) | `ops.start(op_id)`, `ops.choose_input` (second input of a merge) |
+| `widgets/opbrowser.py` | `OpBrowser`: search field over an `OpTree` (category groups, "Recently used", two-line op rows with match highlighting, disabled look with reason); the operations panel's browse state | `set_filter()`, `set_recent()`, `set_blockers()`, `visible_ops(group)`, `visible_groups()`, `op_item(id, group)`, signal `op_activated(id)` |
+| `docks/params.py` | `ParamsPanel`, the "Operations" dock (id `params`): browse state (`widgets/opbrowser.py`: search field + category tree of every op, "Recently used", ops that cannot start greyed with the reason; one click / Enter starts) and edit state (`PydanticForm` of the open preview, column editors from `widgets/columnchooser.py`, live preview, Apply / Discard, "← Operations" back link) | `panel.browser` (`set_filter()`, `visible_ops()`, `op_item(id)`, `tree.activate_item()`), `panel.is_browsing()`, `panel.start_op(id)`, `panel.back()`, `panel.confirm_back`, `panel.form.set_value()`, `panel.apply()`, `panel.cancel()` |
+| `actions.py` | `OpActions` (object name `op-actions`, `window.op_actions`): one `QAction` per op (`op-<id>`), Steps menu by category, command palette (Ctrl+Shift+P), Edit step (Ctrl+E), Discard preview (Enter / Esc: the params dock and the preview table); `column_menu(column)` = the data view header's "Transform '<column>'" (ops by `engine.ops.base.column_target` and the column's dtype kind, column filled in); `blocker(app, op)` = why an op cannot start; records added ops in `AppSettings.recent_ops` | `ops.start(op_id, prefill=)`, `ops.choose_input` (second input of a merge), `ops.record_recent(id)` |
 | `controllers/project.py` | `ProjectController` (`window.project`): New / Open / Save (As), recent files, Open data (`widgets/readerdialog.py`), exports (CSV / Parquet / Excel / script), unsaved-changes prompt on close, window title | dialog hooks: `ask_open_path`, `ask_save_path`, `confirm_discard`, `ask_save_changes`, `exec_dialog`, `ask_writer_params` |
 | `docks/schema.py` | Columns dock: `SchemaModel` of the displayed slot, column statistics on the view pool, categories; a hint while no column is selected | `widget.profile`, `widget.hint` |
 | `docks/messages.py` | Messages dock: `app.notify()`, failing steps, `datacook` log records; View > Language (`application.LanguageMenu`) | — |
-| `docks/recipes.py` | Recipes dock (right, tab with Parameters) + Steps > Recipes: `RecipeController` (`window.recipes`): save a step path / subtree as recipe, apply to the current or chosen steps (required columns checked first; unknown schemas computed on the view pool, slot "recipe-check"), run an import recipe / on files, library (rename, description, delete, merge, import, export); one undo macro per apply | `controller.create()`, `apply(recipe, targets)`, `apply_to_chosen()`, `import_files()`, `library` (`engine.recipes.RecipeLibrary`); hooks `ask_text`, `ask_paths`, `ask_save_path`, `ask_targets`, `confirm` |
+| `docks/recipes.py` | Recipes dock (right, tab with Operations) + Steps > Recipes: `RecipeController` (`window.recipes`): save a step path / subtree as recipe, apply to the current or chosen steps (required columns checked first; unknown schemas computed on the view pool, slot "recipe-check"), run an import recipe / on files, library (rename, description, delete, merge, import, export); one undo macro per apply | `controller.create()`, `apply(recipe, targets)`, `apply_to_chosen()`, `import_files()`, `library` (`engine.recipes.RecipeLibrary`); hooks `ask_text`, `ask_paths`, `ask_save_path`, `ask_targets`, `confirm` |
 | `docks/plots.py` | Plot dock (bottom, tab with Code): one `PlotRecord` (engine `plots`) of the displayed frame, kind combo + `ParamsForm`, follow selected column, zoom re-prepares for the visible range (view pool, slot "plot"), Fit, Copy code (`plots.plot_script`); saved plots of the current node (`Node.plots`: Save / Delete, the saved combo; a shown saved plot takes the form's edits, undoable); renderer `widgets/plotview.py` (pyqtgraph, extra `plots`; created on the first plot) | `dock.set_kind(id)`, `dock.set_params(**fields)`, `dock.record`, `dock.view` (`PlotView`: `data`, `items()`, `view_box`), `dock.code()`, `dock.set_shown()`, `dock.save()`, `dock.select_saved(i)`, `dock.remove_saved()`, `dock.saved_index` |
 | `application.py` | `create_window()`, `main()` (`datacook [project \| data file]`), `set_language()` / `choose_language()` | `open_paths(window, paths)` |
 
-The first dock of a tab group is the visible tab (Code before Messages, Parameters before
+The first dock of a tab group is the visible tab (Code before Messages, Operations before
 Columns). Initial dock sizes: `mainwindow.DOCK_SIZES`.
 
 ## Language switch (`application.py`)
@@ -125,11 +125,12 @@ redo history stays). After `add_node`, select the new node with `app.state.curre
 
 ## `app.preview: PreviewController` (`controllers/preview.py`)
 
-`start_add(op_id, inputs, params=None)` (readers: `inputs=()`), `start_edit(node_id)`,
+`start_add(op_id, inputs, params=None, prefill=None)` (readers: `inputs=()`; `prefill`:
+some form values to start with, `PreviewSpec.prefill`), `start_edit(node_id)`,
 `set_params(params | None)` from the form's (debounced) value signal, `commit() -> id`
 (without params: `params_reader()`, the form's current input, if the params dock set it),
 `cancel()`, signals `started(spec)` (a user start: the params dock raises, focuses and
-flashes itself) and `committed(id)`. The form follows `app.state.preview_changed` (e.g. reload
+flashes itself), `applied(spec, id)` (`commit()` pushed the step) and `committed(id)`. The form follows `app.state.preview_changed` (e.g. reload
 after undo changed the edited step). Previews are not on the undo stack.
 
 The edit state is visible in three places while `app.state.preview` is open: the params
