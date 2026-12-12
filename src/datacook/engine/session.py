@@ -371,7 +371,7 @@ class Session:
             )
             self._nodes[nid] = node
             self._children[nid] = []
-            for p in parent_ids:
+            for p in dict.fromkeys(parent_ids):
                 self._children[p].append(nid)
         self._emit(Event(EventKind.ADDED, (nid,), node.generation))
         return node
@@ -430,7 +430,7 @@ class Session:
             for nid in removed:
                 node = self._nodes.pop(nid)
                 self._children.pop(nid, None)
-                for p in node.parents:
+                for p in dict.fromkeys(node.parents):
                     if p in self._children:
                         self._children[p].remove(nid)
                 self._cache.discard(nid)

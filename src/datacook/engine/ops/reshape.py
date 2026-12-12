@@ -2,7 +2,9 @@
 
 Results have no index (like every frame here): row labels become columns
 (`.reset_index()`), and column labels made from values (pivot, crosstab, transpose) become
-text (`.rename(columns=str)`), so later steps can name them.
+text (`.rename(columns=str)`), so later steps can name them. Their columns name (the column
+the labels came from) is dropped (`.rename_axis(columns=None)`): pandas would carry it on,
+e.g. as `melt`'s default var_name.
 """
 
 from typing import TYPE_CHECKING, Any, Literal
@@ -25,7 +27,7 @@ if TYPE_CHECKING:
 type Aggregation = Literal[
     "mean", "sum", "count", "min", "max", "median", "first", "last", "std", "var"
 ]
-LABELS_TO_TEXT = ".rename(columns=str)"
+LABELS_TO_TEXT = ".rename(columns=str).rename_axis(columns=None)"
 
 
 class Unpivot(base.CallOp):
@@ -38,6 +40,7 @@ class Unpivot(base.CallOp):
     category = categories.RESHAPE
     icon = "mdi.table-arrow-down"
     method = "melt"
+    always = ("var_name",)  # pandas' default is the input's columns name, if it has one
 
     class Params(base.Params):
         id_vars: list[str] = Field(
@@ -84,7 +87,7 @@ class Pivot(base.CallOp):
 
     @classmethod
     def finish(cls, params: Any, result: Any) -> Any:
-        return result.reset_index().rename(columns=str)
+        return result.reset_index().rename(columns=str).rename_axis(columns=None)
 
 
 class Crosstab(base.Op):
@@ -124,7 +127,7 @@ class Crosstab(base.Op):
         frame = inputs[0]
         index = [frame[c] for c in params.index]
         result = pd.crosstab(index, frame[params.columns], **cls._kwargs(params))
-        return result.reset_index().rename(columns=str)
+        return result.reset_index().rename(columns=str).rename_axis(columns=None)
 
     @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
@@ -189,7 +192,8 @@ class Transpose(base.Op):
         frame = inputs[0]
         if params.header is not None:
             frame = frame.set_index(params.header)
-        return frame.transpose().reset_index(names=params.names).rename(columns=str)
+        result = frame.transpose().reset_index(names=params.names)
+        return result.rename(columns=str).rename_axis(columns=None)
 
     @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:

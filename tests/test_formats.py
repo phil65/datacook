@@ -1,8 +1,10 @@
 """Format registry, readers / writers round trips, project files."""
 
+import contextlib
 import json
+import os
+import pathlib
 import sqlite3
-from typing import TYPE_CHECKING
 
 import pandas as pd
 import pytest
@@ -10,10 +12,6 @@ import pytest
 from datacook.engine import Session, parser, project
 from datacook.engine.formats import FormatRegistry
 from datacook.engine.ops import rows, sources
-
-
-if TYPE_CHECKING:
-    import pathlib
 
 
 @pytest.fixture
@@ -99,6 +97,60 @@ def test_sqlite_reader(session: Session, tmp_path) -> None:
     text = session.code([node.id])
     assert "import sqlite3" in text
     assert parser.parse(text, session.registry).records == [record]
+    # two readers in one script: each gets its own connection variable
+    other = session.add(sources.ReadSqlite.record(path=str(db), query="SELECT b FROM t"))
+    text = session.code()
+    assert "as con:" in text
+    assert "as con2:" in text
+    assert parser.parse(text, session.registry).records == [record, other.record]
+    namespace: dict = {}
+    exec(text, namespace)
+    assert namespace["df2"].to_dict("list") == {"b": ["x", "y"]}
+
+
+def _sqlite_namespace() -> dict[str, object]:
+    return {"pd": pd, "sqlite3": sqlite3, "pathlib": pathlib, "contextlib": contextlib}
+
+
+def _sqlite_names(db: pathlib.Path) -> list[str]:
+    with contextlib.closing(sqlite3.connect(db)) as con:
+        return [row[0] for row in con.execute("SELECT name FROM sqlite_master")]
+
+
+@pytest.mark.parametrize(
+    "query", ["DROP TABLE t", "DELETE FROM t", "ATTACH 'other.db' AS o", "VACUUM INTO 'copy.db'"]
+)
+def test_sqlite_reader_is_read_only(
+    query: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Neither the op nor its generated code changes the database or creates files."""
+    # special characters of URIs in the path ('?' is not allowed in Windows file names)
+    folder = tmp_path / ("a b#%" if os.name == "nt" else "a b?#%")
+    folder.mkdir()
+    db = folder / "data.db"
+    with contextlib.closing(sqlite3.connect(db)) as con, con:
+        con.execute("CREATE TABLE t (a INTEGER)")
+        con.execute("INSERT INTO t VALUES (1)")
+    monkeypatch.chdir(folder)
+    params = sources.ReadSqlite.Params(path=str(db), query=query)
+    with pytest.raises(Exception):  # noqa: B017, PT011
+        sources.ReadSqlite.apply(params)
+    with pytest.raises(Exception):  # noqa: B017, PT011
+        exec(sources.ReadSqlite.to_code(params, [], "df"), _sqlite_namespace())
+    assert _sqlite_names(db) == ["t"]
+    assert sorted(p.name for p in folder.iterdir()) == ["data.db"]
+    read = sources.ReadSqlite.Params(path=str(db), query="SELECT * FROM t")
+    assert sources.ReadSqlite.apply(read)["a"].tolist() == [1]
+
+
+def test_sqlite_reader_does_not_create_a_missing_file(tmp_path: pathlib.Path) -> None:
+    db = tmp_path / "missing.db"
+    params = sources.ReadSqlite.Params(path=str(db), query="SELECT 1")
+    with pytest.raises(sqlite3.OperationalError):
+        sources.ReadSqlite.apply(params)
+    with pytest.raises(sqlite3.OperationalError):
+        exec(sources.ReadSqlite.to_code(params, [], "df"), _sqlite_namespace())
+    assert not db.exists()
 
 
 def test_vega_dataset_reader(session: Session) -> None:

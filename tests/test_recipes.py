@@ -34,6 +34,18 @@ def test_column_refs_nested_and_per_input() -> None:
     assert column_refs(merge.params) == {0: ["a"], 1: ["k"]}
     assert column_refs(columns.RenameColumns.record(columns={"a": "z"}).params) == {0: ["a"]}
     assert column_refs(rows.Head.record(n=1).params) == {}
+    # `on`: the key columns of both tables
+    assert column_refs(combine.Merge.record(on=["k"]).params) == {0: ["k"], 1: ["k"]}
+
+
+def test_remove_step_checks_merge_keys_of_the_right_input(session: Session) -> None:
+    left = _src(session)
+    right = _src(session, {"a": [1], "d": [9]})
+    renamed = session.add(columns.RenameColumns.record(columns={"a": "z"}), [right]).id
+    session.add(combine.Merge.record(on=["z"]), [left, renamed])
+    session.materialize(right)
+    with pytest.raises(StepError, match="z"):
+        session.remove_step(renamed)
 
 
 # --- O6: delete a middle step ------------------------------------------------------------

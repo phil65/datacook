@@ -163,7 +163,8 @@ Docs: `documentation.yml` -> GitHub Pages.
 - Op `Params` are frozen pydantic models (`extra="forbid"`); field titles via `N_()`, UI hints
   in `json_schema_extra`: `{"widget": "file" | "code" | "column" | "columns" | "column_map"}`
   (`column` = one column name of the input, `columns` = a list of them, `column_map` = a dict
-  keyed by column names; `"input": 1` = the columns come from the second input, default 0).
+  keyed by column names; `"input": 1` = the columns come from the second input, default 0;
+  `"inputs": [0, 1]` = every listed input must have them, e.g. merge keys: `column_refs`).
   Every field holding column names carries one (the app builds column choosers from it).
   Every op needs: apply == exec of its generated code, `parse(to_code) == record`, golden
   code (see `tests/test_ops.py`).
