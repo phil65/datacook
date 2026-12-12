@@ -13,6 +13,7 @@ import ast
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar
+lazy import copy
 lazy import importlib
 lazy import importlib.util
 lazy import keyword
@@ -293,10 +294,11 @@ class _FloatSpecials(ast.NodeTransformer):
 def literal_value(node: ast.expr) -> Any:
     """Evaluate a literal expression (plus `float("nan")` / `float("inf")`).
 
-    Raises ValueError for anything else.
+    Raises ValueError for anything else. `node` is not changed (the transformer works on a
+    copy: the parser's statement is compared with regenerated code afterwards).
     """
     try:
-        return ast.literal_eval(_FloatSpecials().visit(node))
+        return ast.literal_eval(_FloatSpecials().visit(copy.deepcopy(node)))
     except (TypeError, SyntaxError, MemoryError, RecursionError) as e:
         raise ValueError(str(e)) from e
 
