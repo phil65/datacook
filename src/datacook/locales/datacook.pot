@@ -985,6 +985,10 @@ msgstr ""
 msgid "Reading preview…"
 msgstr ""
 
+#: datacook/app/widgets/readerdialog.py:361
+msgid "Detecting file format…"
+msgstr ""
+
 #: datacook/app/widgets/readerdialog.py:482
 #: datacook/app/widgets/sampledialog.py:256
 #, python-brace-format

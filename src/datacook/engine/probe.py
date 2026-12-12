@@ -667,13 +667,20 @@ def _detect_header(rows: list[list[str]]) -> int | Literal["infer"] | None:
     return "infer"
 
 
-def detect_csv(path: str | pathlib.Path) -> CsvDetection:
-    """Inspect the beginning of a CSV/TSV/TXT file (compressed or plain) and suggest options."""
+def detect_csv(
+    path: str | pathlib.Path, *, sample: tuple[bytes, str | None] | None = None
+) -> CsvDetection:
+    """Inspect the beginning of a CSV/TSV/TXT file (compressed or plain) and suggest options.
+
+    `sample`: the file's `read_binary_sample(path)` if the caller has read it already (it
+    is used up to `SAMPLE_BYTES`).
+    """
     file_path = pathlib.Path(path)
     try:
-        raw, detected_comp = read_binary_sample(file_path, SAMPLE_BYTES)
+        raw, detected_comp = sample or read_binary_sample(file_path, SAMPLE_BYTES)
     except OSError:
         return CsvDetection()
+    raw = raw[:SAMPLE_BYTES]
     if not raw:
         return CsvDetection()
     compression = _compression_param(file_path, detected_comp)
@@ -964,13 +971,20 @@ def _probe_json_prefix(  # noqa: PLR0911
     return None
 
 
-def detect_json(path: str | pathlib.Path) -> JsonDetection:
-    """Inspect a JSON / JSONL / NDJSON file (compressed or plain) and suggest reader options."""
+def detect_json(
+    path: str | pathlib.Path, *, sample: tuple[bytes, str | None] | None = None
+) -> JsonDetection:
+    """Inspect a JSON / JSONL / NDJSON file (compressed or plain) and suggest reader options.
+
+    `sample`: the file's `read_binary_sample(path)` if the caller has read it already (it
+    is used up to `JSON_SAMPLE_BYTES`).
+    """
     file_path = pathlib.Path(path)
     try:
-        raw, detected_comp = read_binary_sample(file_path, JSON_SAMPLE_BYTES)
+        raw, detected_comp = sample or read_binary_sample(file_path, JSON_SAMPLE_BYTES)
     except OSError:
         return JsonDetection()
+    raw = raw[:JSON_SAMPLE_BYTES]
     if not raw:
         return JsonDetection()
     compression = _compression_param(file_path, detected_comp)

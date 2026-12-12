@@ -2,6 +2,7 @@
 
 import gzip
 import sqlite3
+import threading
 from typing import TYPE_CHECKING
 
 import pandas as pd
@@ -13,6 +14,7 @@ from datacook import i18n
 from datacook.app.controllers import AppController
 from datacook.app.controllers.project import ProjectController, _WriterParamsDialog
 from datacook.app.settings import AppSettings
+from datacook.app.widgets import readerdialog
 from datacook.app.widgets.columnchooser import form_factories
 from datacook.app.widgets.paramsform import (
     FileColumnsEditor,
@@ -24,8 +26,10 @@ from datacook.app.widgets.paramsform import (
 )
 from datacook.app.widgets.readerdialog import ReaderDialog
 from datacook.app.widgets.sampledialog import SampleDatasetDialog
+from datacook.engine import probe
 from datacook.engine.formats import WriteCsv, WriteJson
 from datacook.engine.ops import dates, sources, stats
+from tests.app.conftest import drain
 
 
 if TYPE_CHECKING:
@@ -280,6 +284,7 @@ def test_reader_dialog_auto_detects_excel_sheets_and_preamble(
     qtbot.addWidget(dialog)
     try:
         assert dialog.detect_button is not None
+        qtbot.waitUntil(lambda: dialog.viewer.holder.df is not None, timeout=5000)
         sheet_ed = dialog.form.get_editor("sheet_name")
         assert isinstance(sheet_ed, PresetChoiceEditor)
         assert sheet_ed.count() == 2
@@ -287,8 +292,6 @@ def test_reader_dialog_auto_detects_excel_sheets_and_preamble(
         assert sheet_ed.itemText(1) == "Details"
         assert isinstance(dialog.form.get_editor("header"), HeaderRowEditor)
         assert isinstance(dialog.form.get_editor("usecols"), NullableJsonEditor)
-
-        qtbot.waitUntil(lambda: dialog.viewer.holder.df is not None, timeout=5000)
         assert list(dialog.viewer.holder.df.columns) == ["region", "sales"]
         params = dialog.params()
         assert isinstance(params, sources.ReadExcel.Params)
@@ -308,11 +311,11 @@ def test_reader_dialog_probes_parquet_columns_and_sqlite_tables(
     pq_dialog = ReaderDialog(real_app, sources.ReadParquet, str(pq_path))
     qtbot.addWidget(pq_dialog)
     try:
+        qtbot.waitUntil(lambda: pq_dialog.viewer.holder.df is not None, timeout=5000)
         col_ed = pq_dialog.form.get_editor("columns")
         assert isinstance(col_ed, FileColumnsEditor)
         assert col_ed.columns() == ["a", "b", "c"]
         assert col_ed.get_value() is None
-        qtbot.waitUntil(lambda: pq_dialog.viewer.holder.df is not None, timeout=5000)
         assert "12" in pq_dialog.status.text()
     finally:
         pq_dialog.stop()
@@ -328,11 +331,11 @@ def test_reader_dialog_probes_parquet_columns_and_sqlite_tables(
     sql_dialog = ReaderDialog(real_app, sources.ReadSqlite, str(db_path))
     qtbot.addWidget(sql_dialog)
     try:
+        qtbot.waitUntil(lambda: sql_dialog.viewer.holder.df is not None, timeout=5000)
         assert sql_dialog.table_selector is not None
         assert [
             sql_dialog.table_selector.itemText(i) for i in range(sql_dialog.table_selector.count())
         ] == ["alpha", "beta"]
-        qtbot.waitUntil(lambda: sql_dialog.viewer.holder.df is not None, timeout=5000)
         assert list(sql_dialog.viewer.holder.df.columns) == ["id", "name"]
 
         sql_dialog.table_selector.setCurrentText("beta")
@@ -397,3 +400,119 @@ def test_sample_dataset_dialog_filters_previews_and_imports(real_app: AppControl
     assert real_app.state.current == node_id
     real_app.commands.undo()
     assert node_id not in real_app.session
+
+
+def test_reader_dialog_probes_off_the_gui_thread_and_reads_text_once(
+    real_app: AppController, tmp_path: pathlib.Path, qtbot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Detection and the raw preview share one read of the file, on a worker.
+
+    An encoding change decodes the same sample again without reading the file.
+    """
+    csv_path = tmp_path / "erp.csv"
+    csv_path.write_bytes("Produkt;Preis\nÄpfel;1,99\nÖl;12,50\n".encode("cp1252"))
+    reads: list[bool] = []
+    original = probe.read_binary_sample
+
+    def spy(path, max_bytes=probe.SAMPLE_BYTES):
+        reads.append(threading.current_thread() is threading.main_thread())
+        return original(path, max_bytes)
+
+    monkeypatch.setattr(probe, "read_binary_sample", spy)
+    dialog = ReaderDialog(real_app, sources.ReadCsv, str(csv_path))
+    qtbot.addWidget(dialog)
+    try:
+        qtbot.waitUntil(lambda: dialog.viewer.holder.df is not None, timeout=5000)
+        assert reads == [False]
+        assert dialog.viewer.holder.df["Preis"].tolist() == [1.99, 12.5]
+        assert dialog.raw_preview is not None
+        assert "Äpfel" in dialog.raw_preview.toPlainText()
+
+        dialog.form.set_value({"encoding": "utf-8"})  # as if the user chose it
+        qtbot.waitUntil(lambda: "�pfel" in dialog.raw_preview.toPlainText(), timeout=5000)
+        assert dialog.raw_warning is not None
+        assert not dialog.raw_warning.isHidden()
+        assert reads == [False]
+    finally:
+        dialog.stop()
+
+
+class _GatedProbe:
+    """`probe_file` that waits for `release(path)` before returning (worker thread)."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.gates: dict[str, threading.Event] = {}
+        self.started: list[str] = []
+        original = readerdialog.probe_file
+
+        def gated(op_id, path, sheet_name=0):
+            self.started.append(path)
+            self.gates.setdefault(path, threading.Event()).wait(10)
+            return original(op_id, path, sheet_name)
+
+        monkeypatch.setattr(readerdialog, "probe_file", gated)
+
+    def release(self, path: pathlib.Path) -> None:
+        self.gates.setdefault(str(path), threading.Event()).set()
+
+
+def _ok_button(dialog: ReaderDialog) -> QtWidgets.QPushButton:
+    button = dialog.buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Ok)
+    assert button is not None
+    return button
+
+
+def test_reader_dialog_keeps_edits_made_while_probing(
+    real_app: AppController, tmp_path: pathlib.Path, qtbot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    csv_path = tmp_path / "semi.csv"
+    csv_path.write_text("a;b\n1;2.5\n3;4.5\n")
+    gate = _GatedProbe(monkeypatch)
+    dialog = ReaderDialog(real_app, sources.ReadCsv, str(csv_path))
+    qtbot.addWidget(dialog)
+    try:
+        qtbot.waitUntil(lambda: gate.started == [str(csv_path)], timeout=5000)
+        assert not _ok_button(dialog).isEnabled()  # Import waits for the detected params
+        dialog.form.set_value({"decimal": ","})  # the user's edit while probing
+        qtbot.wait(50)
+        assert dialog.viewer.holder.df is None  # the preview waits for the probe
+        gate.release(csv_path)
+        qtbot.waitUntil(lambda: dialog.viewer.holder.df is not None, timeout=5000)
+        params = dialog.params()
+        assert isinstance(params, sources.ReadCsv.Params)
+        assert params.sep == ";"  # detected
+        assert params.decimal == ","  # the user's, not the detected "."
+        assert dialog.viewer.holder.df["b"].tolist() == ["2.5", "4.5"]
+        assert _ok_button(dialog).isEnabled()
+    finally:
+        dialog.stop()
+
+
+def test_reader_dialog_drops_a_superseded_probe(
+    real_app: AppController, tmp_path: pathlib.Path, qtbot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = tmp_path / "first.csv"
+    first.write_text("a;b\n1;2\n")
+    second = tmp_path / "second.csv"
+    second.write_text("x|y|z\n1|2|3\n")
+    gate = _GatedProbe(monkeypatch)
+    dialog = ReaderDialog(real_app, sources.ReadCsv, str(first))
+    qtbot.addWidget(dialog)
+    try:
+        qtbot.waitUntil(lambda: gate.started == [str(first)], timeout=5000)
+        dialog.form.set_value({"path": str(second)})  # another file while probing
+        qtbot.waitUntil(lambda: gate.started == [str(first), str(second)], timeout=5000)
+        gate.release(second)
+        qtbot.waitUntil(lambda: dialog.viewer.holder.df is not None, timeout=5000)
+        assert list(dialog.viewer.holder.df.columns) == ["x", "y", "z"]
+        gate.release(first)  # finishes late: its result must not replace the second's
+        qtbot.wait(100)
+        drain(real_app)
+        params = dialog.params()
+        assert isinstance(params, sources.ReadCsv.Params)
+        assert params.sep == "|"
+        assert list(dialog.viewer.holder.df.columns) == ["x", "y", "z"]
+        assert dialog.raw_preview is not None
+        assert "x|y|z" in dialog.raw_preview.toPlainText()
+    finally:
+        dialog.stop()
