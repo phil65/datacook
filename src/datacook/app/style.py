@@ -150,42 +150,7 @@ QComboBox QLineEdit {
     min-height: 0px;
 }
 
-/* --- DataView banner -------------------------------------------------------------- */
-QLabel#dataview-banner {
-    background: rgba(38, 139, 210, 26);
-    border-bottom: 1px solid rgba(38, 139, 210, 80);
-    padding: 5px 10px;
-    font-weight: 600;
-}
-
-/* --- Overlay ---------------------------------------------------------------------- */
-QFrame#overlay {
-    background: rgba(127, 127, 127, 36);
-}
-QFrame#overlay-panel {
-    background: palette(window);
-    border: 1px solid palette(mid);
-    border-radius: 8px;
-}
-QFrame#overlay-panel[kind="error"] {
-    border: 1px solid rgba(220, 50, 47, 150);
-}
-QLabel#overlay-title {
-    font-size: 11pt;
-    font-weight: 600;
-}
-QFrame#overlay-panel[kind="error"] QLabel#overlay-title {
-    color: #e05252;
-}
-QLabel#overlay-detail {
-    color: palette(placeholder-text);
-}
-
 /* --- Params dock ------------------------------------------------------------------ */
-QLabel#params-title {
-    font-size: 10.5pt;
-    font-weight: 600;
-}
 QLabel#params-description,
 QLabel#params-placeholder,
 QLabel#params-status,
@@ -214,12 +179,6 @@ QToolButton#params-advanced-toggle:hover {
 QLabel#reader-section-title {
     font-size: 10pt;
     font-weight: 600;
-}
-QLabel#reader-raw-warning {
-    background: rgba(220, 140, 20, 32);
-    border: 1px solid rgba(220, 140, 20, 110);
-    border-radius: 4px;
-    padding: 4px 8px;
 }
 QPlainTextEdit#reader-raw-preview {
     border: 1px solid palette(midlight);

@@ -21,6 +21,7 @@ import pathlib
 from typing import TYPE_CHECKING, Any
 
 from cutepandas.pandaswidgets import DataFrameViewer
+from prettyqt.custom_widgets import InfoBar
 from prettyqt.qt import QtCore, QtWidgets
 
 from datacook import i18n
@@ -232,7 +233,7 @@ class ReaderDialog(QtWidgets.QDialog):
         self.viewer = DataFrameViewer(sortable=False)
         self.preview_tabs: QtWidgets.QTabWidget | None = None
         self.raw_preview: QtWidgets.QPlainTextEdit | None = None
-        self.raw_warning: QtWidgets.QLabel | None = None
+        self.raw_warning: InfoBar | None = None
         if self._is_text:
             tabs = QtWidgets.QTabWidget()
             tabs.setObjectName("reader-preview-tabs")
@@ -243,9 +244,8 @@ class ReaderDialog(QtWidgets.QDialog):
             raw_layout = QtWidgets.QVBoxLayout(raw_tab)
             raw_layout.setContentsMargins(0, 4, 0, 0)
             raw_layout.setSpacing(4)
-            raw_warn = QtWidgets.QLabel()
+            raw_warn = InfoBar(kind="warning", icon=True)
             raw_warn.setObjectName("reader-raw-warning")
-            raw_warn.setWordWrap(True)
             raw_warn.hide()
             raw_edit = QtWidgets.QPlainTextEdit()
             raw_edit.setObjectName("reader-raw-preview")
@@ -498,7 +498,7 @@ class ReaderDialog(QtWidgets.QDialog):
         if self.raw_warning is not None:
             if had_error:
                 enc_name = encoding or "utf-8"
-                self.raw_warning.setText(
+                self.raw_warning.set_text(
                     str(_("Some characters could not be decoded as {encoding}.")).format(
                         encoding=enc_name
                     )

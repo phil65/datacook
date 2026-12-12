@@ -10,6 +10,7 @@ import contextlib
 from typing import TYPE_CHECKING, Protocol
 
 from prettyqt.qt import QtCore, QtGui, QtWidgets
+from prettyqt.widgets import activate_dock
 
 from datacook.app import style, uimodules
 from datacook.i18n import _
@@ -95,8 +96,8 @@ class MainWindow(QtWidgets.QMainWindow):
         # The first dock of a tab group stays the visible tab (Code before Messages,
         # Parameters before Columns), whatever order the modules added them in.
         for spec in self.specs.values():
-            if spec.tabify_with in self.docks:
-                self.docks[spec.tabify_with].raise_()
+            if spec.tabify_with in self.docks and not self.docks[spec.tabify_with].isHidden():
+                activate_dock(self.docks[spec.tabify_with], focus=False)
         self._initial_dock_sizes()
         style.apply(self)
         app.commands.undo_stack.cleanChanged.connect(self._update_title)

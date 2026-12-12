@@ -43,7 +43,7 @@ texts connects to that signal itself (`retranslate()`).
 | `widgets/memoryindicator.py` | status bar: cache / budget / RSS, menu of cached steps, "Free memory" | — |
 | `widgets/overlay.py` | translucent message panel with buttons (slot states) | — |
 | `docks/params.py` | `ParamsPanel`: `PydanticForm` of the open preview (column editors from `widgets/columnchooser.py`), live preview, Apply / Cancel | `panel.form.set_value()`, `panel.apply()`, `panel.cancel()` |
-| `actions.py` | `OpActions` (object name `op-actions`): one `QAction` per op (`op-<id>`), Steps menu by category, command palette (Ctrl+Shift+P), Edit step (Ctrl+E), Cancel preview (Esc) | `ops.start(op_id)`, `ops.choose_input` (second input of a merge) |
+| `actions.py` | `OpActions` (object name `op-actions`): one `QAction` per op (`op-<id>`), Steps menu by category, command palette (Ctrl+Shift+P), Edit step (Ctrl+E), Discard preview (Enter / Esc: the params dock and the preview table) | `ops.start(op_id)`, `ops.choose_input` (second input of a merge) |
 | `controllers/project.py` | `ProjectController` (`window.project`): New / Open / Save (As), recent files, Open data (`widgets/readerdialog.py`), exports (CSV / Parquet / Excel / script), unsaved-changes prompt on close, window title | dialog hooks: `ask_open_path`, `ask_save_path`, `confirm_discard`, `ask_save_changes`, `exec_dialog`, `ask_writer_params` |
 | `docks/schema.py` | Columns dock: `SchemaModel` of the displayed slot, column statistics on the view pool, categories; a hint while no column is selected | `widget.profile`, `widget.hint` |
 | `docks/messages.py` | Messages dock: `app.notify()`, failing steps, `datacook` log records; View > Language (`application.LanguageMenu`) | — |
@@ -126,9 +126,18 @@ redo history stays). After `add_node`, select the new node with `app.state.curre
 ## `app.preview: PreviewController` (`controllers/preview.py`)
 
 `start_add(op_id, inputs, params=None)` (readers: `inputs=()`), `start_edit(node_id)`,
-`set_params(params | None)` from the form's (debounced) value signal, `commit() -> id`,
-`cancel()`, signal `committed(id)`. The form follows `app.state.preview_changed` (e.g. reload
+`set_params(params | None)` from the form's (debounced) value signal, `commit() -> id`
+(without params: `params_reader()`, the form's current input, if the params dock set it),
+`cancel()`, signals `started(spec)` (a user start: the params dock raises, focuses and
+flashes itself) and `committed(id)`. The form follows `app.state.preview_changed` (e.g. reload
 after undo changed the edited step). Previews are not on the undo stack.
+
+The edit state is visible in three places while `app.state.preview` is open: the params
+dock's header ("New step: …" / "Editing step n: …"), the data view's preview bar
+("Preview — not applied yet", Apply / Discard) and the step tree (the edited step, or a
+placeholder row for the new one, marked pending). Enter applies and Esc discards while the
+params dock or the preview table has the focus (`keyPressEvent` of those widgets: keys a
+field uses itself, like Enter in a code editor, stay with the field).
 
 ## Testing
 

@@ -50,7 +50,7 @@ def test_steps_menu_groups_by_category(
 ) -> None:
     menu = window.menu("steps")
     titles = [a.text() for a in menu.actions()]
-    assert titles[:3] == ["Command palette…", "Edit step…", "Cancel preview"]
+    assert titles[:3] == ["Command palette…", "Edit step…", "Discard preview"]
     in_menus = {a.data() for sub in actions.category_menus.values() for a in sub.actions()}
     assert in_menus == set(app.session.registry.ids())
     # categories in `engine.categories` order: Import first

@@ -13,15 +13,29 @@ Follows `AppState.preview` (design §3 "Edit params with live preview, then comm
 - required time-column fields (`"role": "time"`) of a new step start with the input's time
   column (`engine.timecol.time_column()`).
 
-Apply (edit) / Add = `app.preview.commit()`, Cancel = `app.preview.cancel()`.
+Apply = `app.preview.commit()`, Discard = `app.preview.cancel()`.
+
+The edit state (the owner's design, 2026-12-12): a user start (`app.preview.started`: an op
+from the palette, a menu or a context action, or "Edit step") raises the dock (selects its
+tab, activates it if floating), focuses its first field (the first invalid one; Apply when
+there is nothing to set or the defaults are valid) and flashes it. The header says what is
+being edited ("New step: …" / "Editing step n: …"). Enter applies and Esc discards while
+the dock has the focus (its `keyPressEvent`: keys a field uses, like Enter in a code
+editor, stay with the field).
 """
 
+import html
 from typing import TYPE_CHECKING
 
-from prettyqt.qt import QtCore, QtWidgets
+from prettyqt.animations import flash_attention
+from prettyqt.custom_widgets import InfoBar
+from prettyqt.qt import QtCore, QtGui, QtWidgets
+from prettyqt.widgets import activate_dock
+from prettyqt.widgets.dockwidget import find_dock, first_tab_focus_widget
 
 from datacook import i18n
 from datacook.app import style
+from datacook.app.docks.nodetree import node_label
 from datacook.app.uimodules import DockSpec
 from datacook.app.widgets.columnchooser import form_factories
 from datacook.app.widgets.paramsform import ParamsForm
@@ -30,6 +44,8 @@ from datacook.i18n import _
 
 
 if TYPE_CHECKING:
+    from prettyqt.qt.QtCore import QAbstractAnimation
+
     from datacook.app.controllers import AppController
     from datacook.app.mainwindow import MainWindow
     from datacook.app.state import PreviewSpec
@@ -38,6 +54,23 @@ if TYPE_CHECKING:
 
 def _spec_key(spec: PreviewSpec) -> tuple[object, ...]:
     return (spec.mode, spec.op_id, spec.target, spec.inputs)
+
+
+FLASH_MS = 450
+"""Duration of one pulse of the dock's attention flash (two pulses)."""
+ENTER_KEYS = (QtCore.Qt.Key.Key_Return, QtCore.Qt.Key.Key_Enter)
+PLAIN = (QtCore.Qt.KeyboardModifier.NoModifier, QtCore.Qt.KeyboardModifier.KeypadModifier)
+
+
+def edit_key(event: QtGui.QKeyEvent) -> str | None:
+    """The key of an open preview: "apply" (Enter), "discard" (Esc) or None."""
+    if event.modifiers() not in PLAIN:
+        return None
+    if event.key() in ENTER_KEYS:
+        return "apply"
+    if event.key() == QtCore.Qt.Key.Key_Escape:
+        return "discard"
+    return None
 
 
 class ParamsPanel(QtWidgets.QWidget):
@@ -52,16 +85,14 @@ class ParamsPanel(QtWidgets.QWidget):
         self._column_editors: list[QtWidgets.QWidget] = []
         self._emitted: Params | None = None
         """The params last sent to the preview controller (or loaded from it)."""
+        self.flash: QAbstractAnimation | None = None
+        """The last attention flash (tests, screenshots)."""
 
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(12, 10, 12, 10)
         layout.setSpacing(8)
-        self.title_label = QtWidgets.QLabel()
-        self.title_label.setObjectName("params-title")
-        font = self.title_label.font()
-        font.setBold(True)
-        self.title_label.setFont(font)
-        self.title_label.setWordWrap(True)
+        self.header = InfoBar(kind="info", icon=True)
+        self.header.setObjectName("params-header")
         self.description_label = QtWidgets.QLabel()
         self.description_label.setObjectName("params-description")
         self.description_label.setWordWrap(True)
@@ -96,7 +127,7 @@ class ParamsPanel(QtWidgets.QWidget):
         buttons.addStretch(1)
         buttons.addWidget(self.cancel_button)
         buttons.addWidget(self.apply_button)
-        layout.addWidget(self.title_label)
+        layout.addWidget(self.header)
         layout.addWidget(self.description_label)
         layout.addWidget(self._top_divider)
         layout.addWidget(self.placeholder, 1)
@@ -112,6 +143,15 @@ class ParamsPanel(QtWidgets.QWidget):
         app.preview.slot.state_changed.connect(self._update_status)
         app.bridge.nodes_materialized.connect(self._on_materialized)
         app.bridge.structure_reset.connect(self._refresh_columns)
+        app.preview.started.connect(self._on_started)
+        reader = self.read_params
+        app.preview.params_reader = reader
+
+        def forget_reader() -> None:
+            if app.preview.params_reader is reader:
+                app.preview.params_reader = None
+
+        self.destroyed.connect(forget_reader)
         self.retranslate()
         self._on_preview_changed(app.state.preview)
 
@@ -129,6 +169,56 @@ class ParamsPanel(QtWidgets.QWidget):
     def cancel(self) -> None:
         self.app.preview.cancel()
 
+    def read_params(self) -> Params | None:
+        """The form's current input (None: no form or invalid input)."""
+        return self.form.get_value() if self.form is not None else None
+
+    def focus_target(self) -> QtWidgets.QWidget | None:
+        """What a started preview focuses: Apply, the first invalid field or the first field.
+
+        A new step with nothing to set or with valid defaults: Apply is the next step.
+        """
+        spec = self.app.state.preview
+        form, op = self.form, self.op
+        if spec is None or form is None or op is None:
+            return None
+        errors = form.get_errors()
+        if spec.mode == "add" and (not op.Params.model_fields or not errors):
+            return self.apply_button
+        for name in errors:
+            try:
+                editor = form.get_editor(name)
+            except KeyError:
+                continue
+            if editor is not None and editor.isEnabled() and editor.isVisibleTo(form):
+                return first_tab_focus_widget(editor) or editor
+        return first_tab_focus_widget(form) or self.apply_button
+
+    def activate(self) -> bool:
+        """Raise the dock, focus `focus_target()` and flash the dock; False if not in a dock."""
+        target = self.focus_target()
+        dock = find_dock(self)
+        if dock is None:
+            if target is not None:
+                target.setFocus(QtCore.Qt.FocusReason.OtherFocusReason)
+            return False
+        activate_dock(dock, focus=target if target is not None else True)
+        self.flash = flash_attention(dock, duration=FLASH_MS, pulses=2)
+        return True
+
+    def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:  # noqa: N802
+        """Enter applies, Esc discards (keys the focused field does not use itself)."""
+        match edit_key(event) if self.app.state.preview is not None else None:
+            case "apply":
+                if self.apply() is None and (target := self.focus_target()) is not None:
+                    target.setFocus(QtCore.Qt.FocusReason.OtherFocusReason)  # an invalid field
+                event.accept()
+            case "discard":
+                self.cancel()
+                event.accept()
+            case _:
+                super().keyPressEvent(event)
+
     def columns(self, index: int) -> list[str]:
         """Column names of input `index` of the open preview (empty if not computed)."""
         spec = self.app.state.preview
@@ -139,7 +229,9 @@ class ParamsPanel(QtWidgets.QWidget):
 
     def retranslate(self, _language: object = None) -> None:
         self.apply_button.setText(str(_("Apply")))
-        self.cancel_button.setText(str(_("Cancel")))
+        self.apply_button.setToolTip(str(_("Apply the step (Enter)")))
+        self.cancel_button.setText(str(_("Discard")))
+        self.cancel_button.setToolTip(str(_("Discard the changes (Esc)")))
         self.placeholder.setText(
             str(_("Choose an operation from the Steps menu or the palette (Ctrl+Shift+P)."))
         )
@@ -149,6 +241,10 @@ class ParamsPanel(QtWidgets.QWidget):
         self._update_status()
 
     # --- preview spec ------------------------------------------------------------------
+    def _on_started(self, _spec: PreviewSpec) -> None:
+        if self.form is not None:
+            self.activate()
+
     def _on_preview_changed(self, spec: PreviewSpec | None) -> None:
         if spec is None:
             self._clear()
@@ -174,7 +270,7 @@ class ParamsPanel(QtWidgets.QWidget):
         if (old := self.scroll_area.takeWidget()) is not None:
             old.deleteLater()
         self.scroll_area.hide()
-        self.title_label.hide()
+        self.header.hide()
         self.description_label.hide()
         self._top_divider.hide()
         self._bottom_divider.hide()
@@ -222,7 +318,7 @@ class ParamsPanel(QtWidgets.QWidget):
         box.addStretch(1)
         self.scroll_area.setWidget(container)
         self.placeholder.hide()
-        self.title_label.show()
+        self.header.show()
         self.description_label.setVisible(bool(str(op.description)))
         self._top_divider.show()
         self.scroll_area.show()
@@ -274,20 +370,40 @@ class ParamsPanel(QtWidgets.QWidget):
             editor.set_columns(self.columns(int(index)))  # ty: ignore[missing-attribute]
 
     # --- texts / state -----------------------------------------------------------------
+    def header_text(self) -> str:
+        """The header's text without markup (tests, screenshots)."""
+        doc = QtGui.QTextDocument()
+        doc.setHtml(self.header.get_text())
+        return doc.toPlainText()
+
     def _update_header(self) -> None:
         spec = self.app.state.preview
         op = self.op
         if spec is None or op is None:
-            self.title_label.setText(str(_("No operation")))
+            self.header.set_text("")
             self.description_label.clear()
             return
-        if spec.mode == "edit":
-            text = str(_("Edit step: {title}")).format(title=op.title)
+        if spec.mode == "edit" and spec.target is not None:
+            title = str(_("Editing step {number}: {name}")).format(
+                number=self._step_number(spec.target),
+                name=node_label(self.app.session, spec.target),
+            )
+            hint = _("change the options, then Apply")
         else:
-            text = str(_("New step: {title}")).format(title=op.title)
-        self.title_label.setText(text)
+            title = str(_("New step: {title}")).format(title=op.title)
+            fields = op.Params.model_fields
+            hint = _("set the options, then Apply") if fields else _("nothing to set: Apply")
+        self.header.set_text(f"<b>{html.escape(title)}</b> — {html.escape(str(hint))}")
         self.description_label.setText(str(op.description))
-        self.apply_button.setText(str(_("Apply") if spec.mode == "edit" else _("Add")))
+
+    def _step_number(self, node_id: str) -> int:
+        """Position of the step on its path from the source (first parents), from 1."""
+        number = 0
+        node = self.app.session.get(node_id)
+        while node is not None:
+            number += 1
+            node = self.app.session.get(node.parents[0]) if node.parents else None
+        return number
 
     def _update_buttons(self) -> None:
         spec = self.app.state.preview

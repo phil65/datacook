@@ -3,8 +3,13 @@
 Two cutepandas `DataFrameViewer`s, each bound once to a view slot's long-lived holder
 (`app.nodes.slot.holder`, `app.preview.slot.holder`); `app.state.display` picks which one
 is shown. The view never calls `set_df`: the controllers own the frames. Slot states other
-than "ready" show an overlay ("computing…", "recomputing…", "Not in memory — Recompute",
-errors with "Go to step").
+than "ready" show an overlay (prettyqt `MessageOverlay`: "computing…", "recomputing…",
+"Not in memory — Recompute", errors with "Go to step").
+
+Two bars (prettyqt `InfoBar`) above the table: while a preview is open, "Preview — not
+applied yet" with Apply / Discard (`app.preview.commit()` / `cancel()`); Enter / Esc do the
+same while the preview table has the focus. A display sort shows "Sorted by …" with "Add as
+sort step" / "Clear".
 
 Header click = display-only sort (design §12.1): the viewer only emits `sort_requested`
 (`sortable=False`), the request becomes `app.state.sort`, and the row permutation (8 bytes
@@ -17,13 +22,14 @@ prefetches the next chunks on the view pool.
 from typing import TYPE_CHECKING, Any, cast
 
 from cutepandas.pandaswidgets import DataFrameViewer
-from prettyqt.qt import QtCore, QtWidgets
+from prettyqt.custom_widgets import InfoBar, MessageOverlay
+from prettyqt.qt import QtCore, QtGui, QtWidgets
 
 from datacook.app.docks.nodetree import node_label
+from datacook.app.docks.params import edit_key
 from datacook.app.slots import SlotState
 from datacook.app.state import SortSpec
 from datacook.app.uimodules import DockSpec
-from datacook.app.widgets.overlay import Overlay
 from datacook.engine.ops import rows
 from datacook.i18n import _
 
@@ -65,7 +71,8 @@ class SlotPage(QtWidgets.QWidget):
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.viewer)
-        self.overlay = Overlay(self)
+        self.overlay = MessageOverlay(self)
+        self.overlay.setObjectName(f"overlay-{key}")
         self._prefetch_timer = QtCore.QTimer(self)
         self._prefetch_timer.setSingleShot(True)
         self._prefetch_timer.setInterval(30)
@@ -128,6 +135,19 @@ class SlotPage(QtWidgets.QWidget):
     def _on_state_changed(self, _state: str) -> None:
         self.data_view._on_slot_changed(self)
 
+    def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:  # noqa: N802
+        """Preview page: Enter applies, Esc discards (keys the table does not use)."""
+        preview = self.data_view.app.preview
+        match edit_key(event) if self.key == "preview" and preview.spec is not None else None:
+            case "apply":
+                preview.commit()
+                event.accept()
+            case "discard":
+                preview.cancel()
+                event.accept()
+            case _:
+                super().keyPressEvent(event)
+
     def _on_sort_requested(self, position: int, order: Any) -> None:
         if (name := self.column_name(position)) is not None:
             self.data_view.app.state.sort = SortSpec(name, order == DESCENDING)
@@ -150,9 +170,25 @@ class DataView(QtWidgets.QWidget):
         super().__init__(parent)
         self.app = app
         self.setObjectName("dataview")
-        self.banner = QtWidgets.QLabel(self)
-        self.banner.setObjectName("dataview-banner")
-        self.banner.setVisible(False)
+        self.preview_bar = InfoBar(kind="warning", icon=True, parent=self)
+        self.preview_bar.setObjectName("preview-bar")
+        self.preview_bar.hide()
+        self.apply_button = self.preview_bar.add_action("", self._apply)
+        self.apply_button.setObjectName("preview-apply")
+        self.discard_button = self.preview_bar.add_action("", app.preview.cancel)
+        self.discard_button.setObjectName("preview-discard")
+        self.sort_bar = InfoBar(kind="info", icon="mdi.sort", parent=self)
+        self.sort_bar.setObjectName("sort-bar")
+        self.sort_bar.hide()
+        self.sort_step_button = self.sort_bar.add_action("", self._add_sort_step_from_bar)
+        self.sort_step_button.setObjectName("sort-add-step")
+        self.clear_sort_button = self.sort_bar.add_action("", self._clear_sort)
+        self.clear_sort_button.setObjectName("sort-clear")
+        bars = QtWidgets.QVBoxLayout()
+        bars.setContentsMargins(6, 4, 6, 0)
+        bars.setSpacing(4)
+        bars.addWidget(self.preview_bar)
+        bars.addWidget(self.sort_bar)
         self.stack = QtWidgets.QStackedWidget(self)
         self.pages: dict[Display, SlotPage] = {
             "node": SlotPage(self, "node", app.nodes.slot),
@@ -163,13 +199,16 @@ class DataView(QtWidgets.QWidget):
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        layout.addWidget(self.banner)
+        layout.addLayout(bars)
         layout.addWidget(self.stack)
         self._sorting = False
         app.state.display_changed.connect(self._on_display_changed)
         app.state.sort_changed.connect(self._on_sort_changed)
+        app.state.preview_changed.connect(self._update_bars)
+        app.state.current_changed.connect(self._update_bars)
         app.state.settings_changed.connect(self._on_settings_changed)
         app.state.language_changed.connect(self.retranslate)
+        self.retranslate()
         self._on_display_changed(app.state.display)
 
     # --- public ------------------------------------------------------------------------
@@ -237,16 +276,18 @@ class DataView(QtWidgets.QWidget):
         ):
             self._start_sort(sort)  # a new frame for the same node: sort it again
         self._update_overlay(page)
+        if page is not self.page:
+            self._update_bars()  # the preview bar shows the preview slot's message
 
     def _update_overlay(self, page: SlotPage) -> None:
         if page is not self.page:
             return
         slot = page.slot
         overlay = page.overlay
-        self._update_banner()
+        self._update_bars()
         match slot.state:
             case SlotState.READY:
-                overlay.hide()
+                overlay.hide_message()
             case SlotState.EMPTY:
                 if page.key == "node":
                     overlay.show_message(
@@ -256,9 +297,9 @@ class DataView(QtWidgets.QWidget):
                 else:
                     overlay.show_message(str(_("No preview")))
             case SlotState.LOADING:
-                overlay.show_message(str(_("Computing…")), self._shape_text(slot))
+                overlay.show_message(str(_("Computing…")), self._shape_text(slot), busy=True)
             case SlotState.STALE:
-                overlay.show_message(str(_("Recomputing…")), self._shape_text(slot))
+                overlay.show_message(str(_("Recomputing…")), self._shape_text(slot), busy=True)
             case SlotState.EVICTED:
                 overlay.show_message(
                     str(_("Not in memory")),
@@ -296,24 +337,60 @@ class DataView(QtWidgets.QWidget):
             parts.append(slot.message)
         return "\n".join(parts)
 
-    def _update_banner(self) -> None:
-        texts = []
-        slot = self.page.slot
-        if slot.state == SlotState.READY and slot.message:
+    # --- bars ------------------------------------------------------------------------
+    def _apply(self) -> None:
+        self.app.preview.commit()
+
+    def _add_sort_step_from_bar(self) -> None:
+        if (sort := self.app.state.sort) is not None:
+            self.add_sort_step(sort.column, sort.descending)
+
+    def _clear_sort(self) -> None:
+        self.app.state.sort = None
+
+    def _update_bars(self, *_args: object) -> None:
+        self._update_preview_bar()
+        self._update_sort_bar()
+
+    def _update_preview_bar(self) -> None:
+        spec = self.app.state.preview
+        if spec is None:
+            self.preview_bar.hide()
+            return
+        preview = self.app.preview
+        texts = [str(_("Preview — not applied yet"))]
+        slot = preview.slot
+        if slot.message:
             texts.append(slot.message)
-        if self.page.key == "preview":
-            texts.append(str(_("Preview (first rows)")))
+        elif self.app.state.display == "preview" and slot.frame is not None:
+            texts.append(str(_("first {rows} rows")).format(rows=len(slot.frame)))
+        self.preview_bar.set_text(" · ".join(texts))
+        committing = preview.committing
+        self.apply_button.setEnabled(spec.params is not None and not committing)
+        self.discard_button.setEnabled(not committing)
+        if self.preview_bar.isHidden():
+            self.preview_bar.show()
+
+    def _update_sort_bar(self) -> None:
+        sort = self.app.state.sort
         if self._sorting:
-            texts.append(str(_("Sorting…")))
-        elif (sort := self.app.state.sort) is not None and self.page.model.row_order is not None:
+            self.sort_bar.set_text(str(_("Sorting…")))
+        elif sort is not None and self.page.model.row_order is not None:
             arrow = "↓" if sort.descending else "↑"
-            texts.append(
+            self.sort_bar.set_text(
                 str(_("Sorted by {column} {arrow} (display only)")).format(
                     column=sort.column, arrow=arrow
                 )
             )
-        self.banner.setText(" · ".join(texts))
-        self.banner.setVisible(bool(texts))
+        else:
+            self.sort_bar.hide()
+            return
+        state = self.app.state
+        self.sort_step_button.setEnabled(
+            not self._sorting and self.page.key == "node" and state.current in self.app.session
+        )
+        if self.sort_bar.isHidden():
+            self.sort_bar.show()
 
     # --- display sort ------------------------------------------------------------------
     def _on_sort_changed(self, spec: SortSpec | None) -> None:
@@ -322,7 +399,7 @@ class DataView(QtWidgets.QWidget):
         if spec is None:
             for page in self.pages.values():
                 page.viewer.clear_sort()
-            self._update_banner()
+            self._update_bars()
             return
         self._start_sort(spec)
 
@@ -330,11 +407,11 @@ class DataView(QtWidgets.QWidget):
         page = self.page
         position = page.column_position(spec.column)
         if position is None or page.slot.holder.df is None:
-            self._update_banner()
+            self._update_bars()
             return
         order = DESCENDING if spec.descending else ASCENDING
         self._sorting = True
-        self._update_banner()
+        self._update_bars()
         self.app.jobs.submit_view(
             SORT_JOB,
             page.model.compute_sort_permutation,
@@ -351,7 +428,7 @@ class DataView(QtWidgets.QWidget):
     ) -> None:
         self._sorting = False
         if self.app.state.sort != spec or page is not self.page:
-            self._update_banner()
+            self._update_bars()
             return
         try:
             permutation = future.result()
@@ -366,7 +443,7 @@ class DataView(QtWidgets.QWidget):
             elif page.slot.state == SlotState.READY:
                 self._start_sort(spec)  # a new frame arrived meanwhile: sort that one
                 return
-        self._update_banner()
+        self._update_bars()
 
     # --- settings / language -----------------------------------------------------------
     def _on_settings_changed(self, settings: Any) -> None:
@@ -375,8 +452,15 @@ class DataView(QtWidgets.QWidget):
                 page.model.set_color_values(settings.color_values)
 
     def retranslate(self, _language: object = None) -> None:
+        self.apply_button.setText(str(_("Apply")))
+        self.apply_button.setToolTip(str(_("Apply the step (Enter)")))
+        self.discard_button.setText(str(_("Discard")))
+        self.discard_button.setToolTip(str(_("Discard the changes (Esc)")))
+        self.sort_step_button.setText(str(_("Add as sort step")))
+        self.clear_sort_button.setText(str(_("Clear")))
         for page in self.pages.values():
             self._update_overlay(page)
+        self._update_bars()
 
 
 def create(app: AppController, _window: MainWindow) -> QtWidgets.QWidget:
