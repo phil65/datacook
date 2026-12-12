@@ -104,6 +104,26 @@ def test_remove_subtree(session: Session) -> None:
     assert set(session.cached_ids()) == {src.id}
 
 
+def test_same_parent_twice(session: Session) -> None:
+    """A self-concat lists its child once; removing it after remove_step completes."""
+    src = _source(session)
+    head = session.add(rows.Head.record(n=3), [src])
+    cat = session.add(combine.Concat.record(), [head, head])
+    assert session.children(head.id) == (session[cat.id],)
+    session.materialize(cat.id)
+    session.remove_step(head.id)
+    assert session[cat.id].parents == (src.id, src.id)
+    assert session.children(src.id) == (session[cat.id],)
+    session.materialize(cat.id)
+    events: list[Any] = []
+    session.subscribe(events.append)
+    assert session.remove(cat.id) == (cat.id,)
+    assert [e.kind for e in events] == [EventKind.REMOVED]
+    assert cat.id not in session
+    assert session.children(src.id) == ()
+    assert cat.id not in session.cached_ids()
+
+
 def test_events_materialized_and_error(session: Session) -> None:
     events: list[Any] = []
     session.subscribe(events.append)
