@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING
 
 import pandas as pd
+from prettyqt.qt import QtWidgets
 import pytest
 
 from datacook.app.docks.nodetree import NodeTreeWidget
@@ -261,3 +262,52 @@ def test_recipes_widget_library_actions(
     ids = widget.apply_selected()
     assert ids is not None
     assert fake[ids[0]].parents == (root,)
+
+
+def test_broken_recipe_entry_disables_actions_and_reports_errors(
+    qtbot, controller: RecipeController, messages: list[Message]
+) -> None:
+    folder = controller.library.folder
+    folder.mkdir(parents=True)
+    broken = folder / f"broken{recipes.SUFFIX}"
+    broken.write_text("not json", encoding="utf-8")
+    widget = RecipesWidget(controller)
+    qtbot.addWidget(widget)
+    widget.select(broken)
+    assert widget.selected_paths() == [broken]
+    assert widget.selected_recipe() is None
+    assert not widget.rename_action.isEnabled()
+    assert not widget.describe_action.isEnabled()
+    assert not widget.export_action.isEnabled()
+    assert widget.delete_action.isEnabled()  # a broken file can still be deleted
+    # called directly (e.g. the file broke after listing): a message, no exception
+    asked: list[object] = []
+    controller.ask_text = lambda *args: asked.append(args) or "x"
+    assert controller.rename(broken) is None
+    assert controller.edit_description(broken) is None
+    assert asked == []
+    assert [m.level for m in messages] == ["error", "error"]
+    assert "Not a DataCook recipe" in messages[0].text
+
+
+def test_empty_description_clears_it(
+    monkeypatch: pytest.MonkeyPatch,
+    app: AppController,
+    controller: RecipeController,
+    fake: FakeSession,
+) -> None:
+    _recipe_from_subtree(app, controller, fake)
+    path = next(e.path for e in controller.entries())
+    path = controller.edit_description(path, "foo")
+    assert path is not None
+    assert recipes.load(path).description == "foo"
+    answer = ("", True)
+    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *_a, **_k: answer)
+    assert controller.edit_description(path) == path
+    assert recipes.load(path).description == ""
+    # an empty name is still refused, a cancelled dialog changes nothing
+    assert controller.rename(path) is None
+    assert recipes.load(path).name == "Pick and sort"
+    answer = ("bar", False)
+    assert controller.edit_description(path) is None
+    assert recipes.load(path).description == ""
