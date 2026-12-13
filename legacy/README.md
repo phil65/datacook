@@ -59,7 +59,7 @@ write CSV, Parquet, Excel. Matching plugins here: `reader_csv`, `reader_parquet`
 Other plugins (decide when porting, phase 5): `datacook_sklearn_plugin`, `datacook_scipy_plugin`,
 `datacook_lightgbm_plugin`, `datacook_xgboost_plugin`, `dtw_dtaidistance`, `dtw_fastdtw`,
 `datacook_qtcharts_plugin`, `action_matplotlib`, `action_scattermatrix`, `action_statsmodels`,
-`contextmenu_seaborn`, `dock_ipython`, `dock_ipython_mp`, `action_openinexcel` (Windows only).
+`contextmenu_seaborn`, `action_openinexcel` (Windows only).
 
 Optional dependencies these plugins used (the old `extras` extra): chardet, dtaidistance,
 fastdtw, fastparquet, gdxpds/gdxcc, beautifulsoup4, html5lib, ipykernel/qtconsole/jupyter-client,

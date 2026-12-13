@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: 1.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-12 21:35+0100\n"
+"POT-Creation-Date: 2026-12-13 22:22+0100\n"
 "PO-Revision-Date: 2026-11-25 12:00+0100\n"
 "Last-Translator: Philipp Temminghoff <philipptemminghoff@gmail.com>\n"
 "Language-Team: Philipp Temminghoff <philipptemminghoff@gmail.com>\n"
@@ -25,7 +25,8 @@ msgstr "{title} benötigt das Extra {extra!r}"
 
 #: datacook/app/actions.py:78
 msgid "Select a step first: the new step is added after it."
-msgstr "Zuerst einen Schritt auswählen: der neue Schritt wird danach angefügt."
+msgstr ""
+"Zuerst einen Schritt auswählen: der neue Schritt wird danach angefügt."
 
 #: datacook/app/actions.py:80
 #, python-brace-format
@@ -52,20 +53,20 @@ msgstr "Schritt bearbeiten…"
 msgid "Discard preview"
 msgstr "Vorschau verwerfen"
 
-#: datacook/app/actions.py:201 datacook/app/widgets/opbrowser.py:437
+#: datacook/app/actions.py:201 datacook/app/docks/params.py:330
 msgid "Search operations…"
 msgstr "Operationen suchen…"
 
-#: datacook/app/actions.py:249
+#: datacook/app/actions.py:252
 #, python-brace-format
 msgid "Transform '{column}'"
 msgstr "'{column}' umwandeln"
 
-#: datacook/app/actions.py:306
+#: datacook/app/actions.py:311
 msgid "Second table (right side):"
 msgstr "Zweite Tabelle (rechte Seite):"
 
-#: datacook/app/actions.py:321
+#: datacook/app/actions.py:326
 msgid "Tables to add after the current one:"
 msgstr "Tabellen, die nach der aktuellen angehängt werden:"
 
@@ -257,10 +258,84 @@ msgstr "&Exportieren"
 msgid "Python script…"
 msgstr "Python-Skript…"
 
-#: datacook/app/docks/code.py:208 datacook/app/docks/schema.py:66
+#: datacook/app/docks/code.py:208 datacook/app/docks/schema.py:68
 #: datacook/engine/categories.py:30 datacook/engine/ops/code.py:98
 msgid "Code"
 msgstr "Code"
+
+#: datacook/app/docks/console.py:185
+#, python-brace-format
+msgid "The table could not be sent to the console: {error}"
+msgstr "Die Tabelle konnte nicht an die Konsole gesendet werden: {error}"
+
+#: datacook/app/docks/console.py:197
+msgid "The step sent to the console was deleted."
+msgstr "Der an die Konsole gesendete Schritt wurde gelöscht."
+
+#: datacook/app/docks/console.py:202
+msgid ""
+"Nothing to add: the console has not changed the table since it was sent."
+msgstr ""
+"Nichts hinzuzufügen: Die Konsole hat die Tabelle seit dem Senden nicht "
+"verändert."
+
+#: datacook/app/docks/console.py:218
+#, python-brace-format
+msgid "Sending {name}…"
+msgstr "{name} wird gesendet…"
+
+#: datacook/app/docks/console.py:220
+msgid "df = {name} ({rows:,} rows, {columns:,} columns)"
+msgstr "df = {name} ({rows:,} Zeilen, {columns:,} Spalten)"
+
+#: datacook/app/docks/console.py:226
+msgid "\"Send step\" makes the table of the current step available as df."
+msgstr ""
+"„Schritt senden“ stellt die Tabelle des aktuellen Schritts als df bereit."
+
+#: datacook/app/docks/console.py:229
+msgid "Send step"
+msgstr "Schritt senden"
+
+#: datacook/app/docks/console.py:231
+msgid "Make the table of the current step available as df in the console."
+msgstr ""
+"Die Tabelle des aktuellen Schritts in der Konsole als df bereitstellen."
+
+#: datacook/app/docks/console.py:233
+msgid "Add as step"
+msgstr "Als Schritt hinzufügen"
+
+#: datacook/app/docks/console.py:235
+msgid ""
+"New step with the console code that changed df (you can edit it first)."
+msgstr ""
+"Neuer Schritt mit dem Konsolencode, der df verändert hat (vorher "
+"bearbeitbar)."
+
+#: datacook/app/docks/console.py:237
+msgid "Restart"
+msgstr "Neu starten"
+
+#: datacook/app/docks/console.py:238
+msgid "Start a fresh console; its variables are lost."
+msgstr "Eine neue Konsole starten; ihre Variablen gehen verloren."
+
+#: datacook/app/docks/console.py:243
+msgid ""
+"Install the \"console\" extra (pip install \"datacook-app[console]\") to use"
+" it."
+msgstr ""
+"Zum Verwenden das Extra „console“ installieren (pip install \"datacook-"
+"app[console]\")."
+
+#: datacook/app/docks/console.py:255
+msgid "Console"
+msgstr "Konsole"
+
+#: datacook/app/docks/console.py:276
+msgid "Send to console"
+msgstr "An Konsole senden"
 
 #: datacook/app/docks/dataview.py:238
 #, python-brace-format
@@ -355,20 +430,20 @@ msgstr "Sortiert nach {column} {arrow} (nur Anzeige)"
 msgid "Sorting failed: {error}"
 msgstr "Sortieren fehlgeschlagen: {error}"
 
-#: datacook/app/docks/dataview.py:461 datacook/app/docks/params.py:318
+#: datacook/app/docks/dataview.py:461 datacook/app/docks/params.py:323
 msgid "Apply"
 msgstr "Anwenden"
 
-#: datacook/app/docks/dataview.py:462 datacook/app/docks/params.py:319
+#: datacook/app/docks/dataview.py:462 datacook/app/docks/params.py:324
 msgid "Apply the step (Enter)"
 msgstr "Schritt anwenden (Eingabe)"
 
-#: datacook/app/docks/dataview.py:463 datacook/app/docks/params.py:250
-#: datacook/app/docks/params.py:320
+#: datacook/app/docks/dataview.py:463 datacook/app/docks/params.py:255
+#: datacook/app/docks/params.py:325
 msgid "Discard"
 msgstr "Verwerfen"
 
-#: datacook/app/docks/dataview.py:464 datacook/app/docks/params.py:321
+#: datacook/app/docks/dataview.py:464 datacook/app/docks/params.py:326
 msgid "Discard the changes (Esc)"
 msgstr "Änderungen verwerfen (Esc)"
 
@@ -436,7 +511,7 @@ msgstr "Nicht berechnet"
 msgid "Shape"
 msgstr "Abmessungen"
 
-#: datacook/app/docks/nodetree.py:71 datacook/app/docks/schema.py:56
+#: datacook/app/docks/nodetree.py:71 datacook/app/docks/schema.py:58
 msgid "Size"
 msgstr "Größe"
 
@@ -497,58 +572,72 @@ msgstr "Kommentar"
 msgid "Steps"
 msgstr "Schritte"
 
-#: datacook/app/docks/params.py:225
+#: datacook/app/docks/params.py:227
 msgid "Use the Steps menu for this operation."
 msgstr "Diese Operation über das Menü Schritte starten."
 
-#: datacook/app/docks/params.py:248
+#: datacook/app/docks/params.py:253
 msgid "Discard changes?"
 msgstr "Änderungen verwerfen?"
 
-#: datacook/app/docks/params.py:249
+#: datacook/app/docks/params.py:254
 msgid "Discard the options you set and go back to the operations?"
 msgstr "Die gesetzten Optionen verwerfen und zurück zu den Operationen?"
 
-#: datacook/app/docks/params.py:251
+#: datacook/app/docks/params.py:256
 msgid "Keep editing"
 msgstr "Weiter bearbeiten"
 
-#: datacook/app/docks/params.py:322 datacook/app/docks/params.py:558
+#: datacook/app/docks/params.py:327 datacook/app/docks/params.py:570
 msgid "Operations"
 msgstr "Operationen"
 
-#: datacook/app/docks/params.py:323
+#: datacook/app/docks/params.py:328
 msgid "Back to the operations (discards this step)"
 msgstr "Zurück zu den Operationen (verwirft diesen Schritt)"
 
-#: datacook/app/docks/params.py:502
+#: datacook/app/docks/params.py:332
+msgid "Type to filter; Down moves into the list, Enter starts, Esc clears"
+msgstr ""
+"Tippen zum Filtern; Pfeil runter wechselt in die Liste, Enter startet, Esc "
+"leert"
+
+#: datacook/app/docks/params.py:334
+msgid "No operation matches the search."
+msgstr "Keine Operation passt zur Suche."
+
+#: datacook/app/docks/params.py:335
+msgid "Recently used"
+msgstr "Zuletzt verwendet"
+
+#: datacook/app/docks/params.py:514
 #, python-brace-format
 msgid "Editing step {number}: {name}"
 msgstr "Schritt {number} bearbeiten: {name}"
 
-#: datacook/app/docks/params.py:506
+#: datacook/app/docks/params.py:518
 msgid "change the options, then Apply"
 msgstr "Optionen ändern, dann Anwenden"
 
-#: datacook/app/docks/params.py:508
+#: datacook/app/docks/params.py:520
 #, python-brace-format
 msgid "New step: {title}"
 msgstr "Neuer Schritt: {title}"
 
-#: datacook/app/docks/params.py:510
+#: datacook/app/docks/params.py:522
 msgid "nothing to set: Apply"
 msgstr "nichts einzustellen: Anwenden"
 
-#: datacook/app/docks/params.py:510
+#: datacook/app/docks/params.py:522
 msgid "set the options, then Apply"
 msgstr "Optionen setzen, dann Anwenden"
 
-#: datacook/app/docks/params.py:536
+#: datacook/app/docks/params.py:548
 #, python-brace-format
 msgid "Preview failed: {error}"
 msgstr "Vorschau fehlgeschlagen: {error}"
 
-#: datacook/app/docks/params.py:540 datacook/app/widgets/readerdialog.py:557
+#: datacook/app/docks/params.py:552 datacook/app/widgets/readerdialog.py:557
 #: datacook/app/widgets/sampledialog.py:262
 #, python-brace-format
 msgid "Preview: first {rows} rows, {cols} columns"
@@ -638,7 +727,7 @@ msgid "DataCook recipe"
 msgstr "DataCook-Rezept"
 
 #: datacook/app/docks/recipes.py:101 datacook/app/docks/recipes.py:252
-#: datacook/app/docks/schema.py:53
+#: datacook/app/docks/schema.py:55
 msgid "Name"
 msgstr "Name"
 
@@ -757,7 +846,8 @@ msgid "{n} steps, import"
 msgstr "{n} Schritte, Import"
 
 #: datacook/app/docks/recipes.py:557
-msgid "No recipes yet. Select a step and use Steps > Recipes > Save as recipe."
+msgid ""
+"No recipes yet. Select a step and use Steps > Recipes > Save as recipe."
 msgstr ""
 "Noch keine Rezepte. Einen Schritt auswählen und Schritte > Rezepte > Als "
 "Rezept speichern verwenden."
@@ -790,15 +880,15 @@ msgstr "Schritt und folgende Schritte als Rezept speichern…"
 msgid "Recipe library"
 msgstr "Rezeptbibliothek"
 
-#: datacook/app/docks/schema.py:54
+#: datacook/app/docks/schema.py:56
 msgid "Type"
 msgstr "Typ"
 
-#: datacook/app/docks/schema.py:55
+#: datacook/app/docks/schema.py:57
 msgid "Nulls"
 msgstr "Fehlwerte"
 
-#: datacook/app/docks/schema.py:57 datacook/engine/categories.py:18
+#: datacook/app/docks/schema.py:59 datacook/engine/categories.py:18
 #: datacook/engine/ops/rows.py:179 datacook/engine/ops/rows.py:194
 #: datacook/engine/ops/rows.py:406 datacook/engine/ops/timeseries.py:624
 #: datacook/engine/ops/timeseries.py:638 datacook/engine/ops/timeseries.py:651
@@ -806,53 +896,53 @@ msgstr "Fehlwerte"
 msgid "Rows"
 msgstr "Zeilen"
 
-#: datacook/app/docks/schema.py:58
+#: datacook/app/docks/schema.py:60
 msgid "Unique"
 msgstr "Eindeutig"
 
-#: datacook/app/docks/schema.py:59
+#: datacook/app/docks/schema.py:61
 msgid "Min"
 msgstr "Minimum"
 
-#: datacook/app/docks/schema.py:60
+#: datacook/app/docks/schema.py:62
 msgid "Max"
 msgstr "Maximum"
 
-#: datacook/app/docks/schema.py:61
+#: datacook/app/docks/schema.py:63
 msgid "Mean"
 msgstr "Mittelwert"
 
-#: datacook/app/docks/schema.py:62
+#: datacook/app/docks/schema.py:64
 msgid "Std"
 msgstr "Std.-Abw."
 
-#: datacook/app/docks/schema.py:63 datacook/app/widgets/columnchooser.py:166
+#: datacook/app/docks/schema.py:65 datacook/app/widgets/columnchooser.py:166
 #: datacook/app/widgets/columnchooser.py:249 datacook/engine/ops/missing.py:53
 msgid "Value"
 msgstr "Wert"
 
-#: datacook/app/docks/schema.py:64
+#: datacook/app/docks/schema.py:66
 msgid "Count"
 msgstr "Anzahl"
 
-#: datacook/app/docks/schema.py:65
+#: datacook/app/docks/schema.py:67
 msgid "Share"
 msgstr "Anteil"
 
-#: datacook/app/docks/schema.py:67
+#: datacook/app/docks/schema.py:69
 msgid "Items"
 msgstr "Einträge"
 
-#: datacook/app/docks/schema.py:353 datacook/engine/categories.py:21
+#: datacook/app/docks/schema.py:374 datacook/engine/categories.py:21
 #: datacook/engine/ops/categorical.py:99 datacook/engine/plots/kinds.py:500
 msgid "Categories"
 msgstr "Kategorien"
 
-#: datacook/app/docks/schema.py:354
+#: datacook/app/docks/schema.py:375
 msgid "Select a column to see its statistics."
 msgstr "Eine Spalte auswählen, um ihre Statistik zu sehen."
 
-#: datacook/app/docks/schema.py:361 datacook/engine/categories.py:17
+#: datacook/app/docks/schema.py:382 datacook/engine/categories.py:17
 #: datacook/engine/ops/columns.py:33 datacook/engine/ops/columns.py:74
 #: datacook/engine/ops/columns.py:109 datacook/engine/ops/combine.py:192
 #: datacook/engine/ops/estimators.py:78 datacook/engine/ops/missing.py:39
@@ -923,6 +1013,14 @@ msgstr "Spalte"
 msgid "Choose a file"
 msgstr "Datei wählen"
 
+#: datacook/app/widgets/consoleview.py:172
+msgid "The console process ended while starting."
+msgstr "Der Konsolenprozess wurde beim Starten beendet."
+
+#: datacook/app/widgets/consoleview.py:194
+msgid "the console process ended"
+msgstr "der Konsolenprozess wurde beendet"
+
 #: datacook/app/widgets/memoryindicator.py:57
 #, python-brace-format
 msgid "Cache {used:.1f}/{budget:.1f} GB · RSS {rss:.1f} GB"
@@ -934,8 +1032,7 @@ msgid ""
 "Frame cache: {used} of {budget}, {cached} steps in memory, {pinned} pinned\n"
 "Process memory (RSS): {rss}"
 msgstr ""
-"Tabellen-Cache: {used} von {budget}, {cached} Schritte im Speicher, {pinned} "
-"angeheftet\n"
+"Tabellen-Cache: {used} von {budget}, {cached} Schritte im Speicher, {pinned} angeheftet\n"
 "Prozessspeicher (RSS): {rss}"
 
 #: datacook/app/widgets/memoryindicator.py:98
@@ -967,42 +1064,30 @@ msgstr "Nichts freizugeben: nur verwendete Schritte sind im Speicher"
 msgid "Memory"
 msgstr "Speicher"
 
-#: datacook/app/widgets/opbrowser.py:398
-msgid "Recently used"
-msgstr "Zuletzt verwendet"
+#: datacook/app/widgets/paramsform.py:53
+msgid "Enter a value"
+msgstr "Wert eingeben"
 
-#: datacook/app/widgets/opbrowser.py:439
-msgid "Type to filter; Down moves into the list, Enter starts, Esc clears"
-msgstr "Tippen zum Filtern; Pfeil runter wechselt in die Liste, Enter startet, Esc leert"
-
-#: datacook/app/widgets/opbrowser.py:441
-msgid "No operation matches the search."
-msgstr "Keine Operation passt zur Suche."
-
-#: datacook/app/widgets/paramsform.py:185
-#: datacook/app/widgets/paramsform.py:527 datacook/engine/ops/sources.py:82
+#: datacook/app/widgets/paramsform.py:191
+#: datacook/app/widgets/paramsform.py:533 datacook/engine/ops/sources.py:82
 #: datacook/engine/ops/sources.py:103 datacook/engine/ops/sources.py:115
 #: datacook/engine/ops/sources.py:133
 msgid "None"
 msgstr "Keine"
 
-#: datacook/app/widgets/paramsform.py:219
+#: datacook/app/widgets/paramsform.py:225
 msgid "First row"
 msgstr "Erste Zeile"
 
-#: datacook/app/widgets/paramsform.py:219
+#: datacook/app/widgets/paramsform.py:225
 msgid "No header"
 msgstr "Keine Kopfzeile"
 
-#: datacook/app/widgets/paramsform.py:219
+#: datacook/app/widgets/paramsform.py:225
 msgid "Row number"
 msgstr "Zeilennummer"
 
-#: datacook/app/widgets/paramsform.py:592
-msgid "Enter a value"
-msgstr "Wert eingeben"
-
-#: datacook/app/widgets/paramsform.py:614
+#: datacook/app/widgets/paramsform.py:594
 msgid "More options"
 msgstr "Weitere Optionen"
 
@@ -1532,14 +1617,15 @@ msgstr "Kategorien umsortieren"
 #: datacook/engine/ops/categorical.py:75
 msgid "Put the categories in a new order (all categories, each once)."
 msgstr ""
-"Die Kategorien in eine neue Reihenfolge bringen (alle Kategorien, jede genau "
-"einmal)."
+"Die Kategorien in eine neue Reihenfolge bringen (alle Kategorien, jede genau"
+" einmal)."
 
 #: datacook/engine/ops/categorical.py:82
 msgid "Categories in new order"
 msgstr "Kategorien in neuer Reihenfolge"
 
-#: datacook/engine/ops/categorical.py:83 datacook/engine/ops/categorical.py:100
+#: datacook/engine/ops/categorical.py:83
+#: datacook/engine/ops/categorical.py:100
 msgid "Ordered"
 msgstr "Mit Reihenfolge"
 
@@ -1549,11 +1635,11 @@ msgstr "Kategorien festlegen"
 
 #: datacook/engine/ops/categorical.py:90
 msgid ""
-"Replace the categories: values not in the new categories become missing, new "
-"categories are added."
+"Replace the categories: values not in the new categories become missing, new"
+" categories are added."
 msgstr ""
-"Die Kategorien ersetzen: Werte, die nicht in den neuen Kategorien vorkommen, "
-"werden zu fehlenden Werten; neue Kategorien werden hinzugefügt."
+"Die Kategorien ersetzen: Werte, die nicht in den neuen Kategorien vorkommen,"
+" werden zu fehlenden Werten; neue Kategorien werden hinzugefügt."
 
 #: datacook/engine/ops/categorical.py:101
 msgid "Rename (match by position)"
@@ -1591,7 +1677,8 @@ msgstr "Eigener Code"
 
 #: datacook/engine/ops/code.py:92
 msgid "Run Python code on the table (variable 'df', pandas as 'pd')."
-msgstr "Python-Code auf die Tabelle anwenden (Variable 'df', pandas als 'pd')."
+msgstr ""
+"Python-Code auf die Tabelle anwenden (Variable 'df', pandas als 'pd')."
 
 #: datacook/engine/ops/columns.py:26
 msgid "Select columns"
@@ -1710,8 +1797,8 @@ msgid ""
 "Convert columns to the best fitting data type (e.g. text columns holding "
 "whole numbers to integers), arrow-backed by default."
 msgstr ""
-"Spalten in den am besten passenden Datentyp umwandeln (z. B. Textspalten mit "
-"ganzen Zahlen in Ganzzahlen), standardmäßig Arrow-basiert."
+"Spalten in den am besten passenden Datentyp umwandeln (z. B. Textspalten mit"
+" ganzen Zahlen in Ganzzahlen), standardmäßig Arrow-basiert."
 
 #: datacook/engine/ops/columns.py:271
 msgid "Backend"
@@ -1725,8 +1812,8 @@ msgstr "Zahlentypen verkleinern"
 msgid ""
 "Store numeric columns in the smallest data type that holds their values."
 msgstr ""
-"Numerische Spalten im kleinsten Datentyp speichern, der ihre Werte aufnehmen "
-"kann."
+"Numerische Spalten im kleinsten Datentyp speichern, der ihre Werte aufnehmen"
+" kann."
 
 #: datacook/engine/ops/columns.py:285
 msgid "Target type"
@@ -1812,11 +1899,11 @@ msgstr "Aneinanderhängen"
 
 #: datacook/engine/ops/combine.py:177
 msgid ""
-"Stack two or more tables: rows below each other (columns matched by name) or "
-"side by side."
+"Stack two or more tables: rows below each other (columns matched by name) or"
+" side by side."
 msgstr ""
-"Zwei oder mehr Tabellen aneinanderhängen: Zeilen untereinander (Spalten nach "
-"Namen zugeordnet) oder nebeneinander."
+"Zwei oder mehr Tabellen aneinanderhängen: Zeilen untereinander (Spalten nach"
+" Namen zugeordnet) oder nebeneinander."
 
 #: datacook/engine/ops/combine.py:187 datacook/engine/ops/missing.py:239
 msgid "Direction"
@@ -1923,8 +2010,8 @@ msgstr "Datums- / Zeitbestandteile extrahieren"
 
 #: datacook/engine/ops/dates.py:107
 msgid ""
-"New columns with the year, month, weekday, hour, ... of a date / time column "
-"(weekday: Monday = 0)."
+"New columns with the year, month, weekday, hour, ... of a date / time column"
+" (weekday: Monday = 0)."
 msgstr ""
 "Neue Spalten mit Jahr, Monat, Wochentag, Stunde, ... einer Datums- / "
 "Zeitspalte (Wochentag: Montag = 0)."
@@ -2107,7 +2194,8 @@ msgstr "Spalten skalieren / transformieren"
 #: datacook/engine/ops/estimators.py:525
 msgid ""
 "Fit and apply a scikit-learn scaler or transformer on numeric columns. "
-"Missing values in the selected columns are rejected; fill or drop them first."
+"Missing values in the selected columns are rejected; fill or drop them "
+"first."
 msgstr ""
 "Einen scikit-learn-Skalierer oder -Transformierer auf numerische Spalten "
 "anpassen und anwenden. Fehlende Werte in den gewählten Spalten werden "
@@ -2119,8 +2207,8 @@ msgstr "Hauptkomponenten (PCA)"
 
 #: datacook/engine/ops/estimators.py:603
 msgid ""
-"Compute principal components (pc1..pcN) from numeric columns. Missing values "
-"in the selected columns are rejected; fill or drop them first."
+"Compute principal components (pc1..pcN) from numeric columns. Missing values"
+" in the selected columns are rejected; fill or drop them first."
 msgstr ""
 "Hauptkomponenten (pc1..pcN) aus numerischen Spalten berechnen. Fehlende "
 "Werte in den gewählten Spalten werden abgelehnt; vorher füllen oder "
@@ -2158,9 +2246,9 @@ msgid ""
 "table and apply it to the current table. Missing values in the selected "
 "columns of either table are rejected; fill or drop them first."
 msgstr ""
-"Einen scikit-learn-Transformierer, eine PCA oder ein KMeans-Modell auf einer "
-"zweiten (Trainings-)Tabelle anpassen und auf die aktuelle Tabelle anwenden. "
-"Fehlende Werte in den gewählten Spalten beider Tabellen werden abgelehnt; "
+"Einen scikit-learn-Transformierer, eine PCA oder ein KMeans-Modell auf einer"
+" zweiten (Trainings-)Tabelle anpassen und auf die aktuelle Tabelle anwenden."
+" Fehlende Werte in den gewählten Spalten beider Tabellen werden abgelehnt; "
 "vorher füllen oder entfernen."
 
 #: datacook/engine/ops/estimators.py:782
@@ -2221,8 +2309,8 @@ msgstr "Fehlende Werte interpolieren"
 
 #: datacook/engine/ops/missing.py:227
 msgid ""
-"Fill missing numbers linearly between the neighbouring valid values (integer "
-"columns become floats)."
+"Fill missing numbers linearly between the neighbouring valid values (integer"
+" columns become floats)."
 msgstr ""
 "Fehlende Zahlen linear zwischen den benachbarten gültigen Werten füllen "
 "(Ganzzahlspalten werden zu Gleitkommaspalten)."
@@ -2288,8 +2376,8 @@ msgid ""
 "Turn NaN ('not a number') values of float columns into missing values, so "
 "missing value ops see them."
 msgstr ""
-"NaN-Werte ('not a number') in Gleitkommaspalten in fehlende Werte umwandeln, "
-"damit die Operationen für fehlende Werte sie erfassen."
+"NaN-Werte ('not a number') in Gleitkommaspalten in fehlende Werte umwandeln,"
+" damit die Operationen für fehlende Werte sie erfassen."
 
 #: datacook/engine/ops/reshape.py:35
 msgid "Unpivot (melt)"
@@ -2510,8 +2598,8 @@ msgstr "Zeilenbereich"
 
 #: datacook/engine/ops/rows.py:426
 msgid ""
-"Keep rows by position: from start (inclusive) to stop (exclusive), every n-"
-"th row."
+"Keep rows by position: from start (inclusive) to stop (exclusive), every "
+"n-th row."
 msgstr ""
 "Zeilen nach Position behalten: von Start (einschließlich) bis Ende "
 "(ausschließlich), jede n-te Zeile."
@@ -2551,8 +2639,8 @@ msgstr "Die übrigen Zeilen behalten"
 msgid ""
 "Number the rows 0, 1, 2, ...; the old index becomes columns or is dropped."
 msgstr ""
-"Die Zeilen mit 0, 1, 2, ... nummerieren; der alte Index wird zu Spalten oder "
-"entfernt."
+"Die Zeilen mit 0, 1, 2, ... nummerieren; der alte Index wird zu Spalten oder"
+" entfernt."
 
 #: datacook/engine/ops/rows.py:560
 msgid "Drop the old index"
@@ -2783,8 +2871,8 @@ msgstr "Standard-NA-Werte erkennen"
 msgid ""
 "Recognise standard missing-value markers (empty, NA, N/A, NaN, null, ...)."
 msgstr ""
-"Standard-Markierungen für fehlende Werte erkennen (leer, NA, N/A, NaN, "
-"null, ...)."
+"Standard-Markierungen für fehlende Werte erkennen (leer, NA, N/A, NaN, null,"
+" ...)."
 
 #: datacook/engine/ops/sources.py:494 datacook/engine/ops/sources.py:1027
 msgid "Detect missing values"
@@ -3462,7 +3550,8 @@ msgstr "Text prüfen"
 
 #: datacook/engine/ops/strings.py:174
 msgid ""
-"True / False per cell: contains, starts with, ends with or matches a pattern."
+"True / False per cell: contains, starts with, ends with or matches a "
+"pattern."
 msgstr ""
 "Wahr / Falsch pro Zelle: enthält, beginnt mit, endet mit oder passt auf ein "
 "Muster."
@@ -3473,7 +3562,8 @@ msgstr "Zeilen nach Text filtern"
 
 #: datacook/engine/ops/strings.py:191
 msgid "Keep the rows whose text contains, starts with, ... a pattern."
-msgstr "Die Zeilen behalten, deren Text ein Muster enthält, damit beginnt, ..."
+msgstr ""
+"Die Zeilen behalten, deren Text ein Muster enthält, damit beginnt, ..."
 
 #: datacook/engine/ops/strings.py:360
 msgid "Extract with regular expression"
@@ -3481,11 +3571,11 @@ msgstr "Mit regulärem Ausdruck extrahieren"
 
 #: datacook/engine/ops/strings.py:362
 msgid ""
-"New columns from the groups of a regular expression; named groups (?"
-"P<name>...) name the columns."
+"New columns from the groups of a regular expression; named groups "
+"(?P<name>...) name the columns."
 msgstr ""
-"Neue Spalten aus den Gruppen eines regulären Ausdrucks; benannte Gruppen (?"
-"P<name>...) benennen die Spalten."
+"Neue Spalten aus den Gruppen eines regulären Ausdrucks; benannte Gruppen "
+"(?P<name>...) benennen die Spalten."
 
 #: datacook/engine/ops/strings.py:375 datacook/engine/ops/strings.py:429
 msgid "Prefix of the new columns"
@@ -3582,7 +3672,8 @@ msgid "Seconds since start"
 msgstr "Sekunden seit Beginn"
 
 #: datacook/engine/ops/timeseries.py:367
-msgid "New column: seconds since the earliest time (e.g. for x axes of plots)."
+msgid ""
+"New column: seconds since the earliest time (e.g. for x axes of plots)."
 msgstr ""
 "Neue Spalte: Sekunden seit der frühesten Zeit (z. B. für x-Achsen von "
 "Diagrammen)."
@@ -3598,8 +3689,8 @@ msgid ""
 "gap."
 msgstr ""
 "Neue Spalte, die die Abschnitte der Daten nummeriert (1, 2, ...): ein neuer "
-"Abschnitt beginnt, wo die Zeit (oder eine numerische Spalte) um mehr als die "
-"maximale Lücke springt."
+"Abschnitt beginnt, wo die Zeit (oder eine numerische Spalte) um mehr als die"
+" maximale Lücke springt."
 
 #: datacook/engine/ops/timeseries.py:420
 msgid "Maximum gap"
@@ -3685,8 +3776,8 @@ msgstr "Toleranzbänder"
 
 #: datacook/engine/ops/timeseries.py:661
 msgid ""
-"New columns <column>_lower / _upper: the centered rolling minimum / maximum, "
-"at least the given fraction below / above each value."
+"New columns <column>_lower / _upper: the centered rolling minimum / maximum,"
+" at least the given fraction below / above each value."
 msgstr ""
 "Neue Spalten <Spalte>_lower / _upper: das zentrierte gleitende Minimum / "
 "Maximum, mindestens um den angegebenen Anteil unter / über jedem Wert."
@@ -3839,11 +3930,11 @@ msgstr "Balken"
 
 #: datacook/engine/plots/kinds.py:489
 msgid ""
-"One bar per category: rows per value, or an aggregate of a value column; the "
-"largest bars first."
+"One bar per category: rows per value, or an aggregate of a value column; the"
+" largest bars first."
 msgstr ""
-"Ein Balken je Kategorie: Zeilen je Wert oder ein Aggregat einer Wertespalte; "
-"die größten Balken zuerst."
+"Ein Balken je Kategorie: Zeilen je Wert oder ein Aggregat einer Wertespalte;"
+" die größten Balken zuerst."
 
 #: datacook/engine/plots/kinds.py:502 datacook/engine/plots/kinds.py:666
 msgid "Values (empty: rows)"
@@ -3867,8 +3958,8 @@ msgstr "Boxplot"
 
 #: datacook/engine/plots/kinds.py:557
 msgid ""
-"Quartiles, whiskers (1.5 IQR) and outliers of a numeric column, per value of "
-"a category column (the most frequent ones)."
+"Quartiles, whiskers (1.5 IQR) and outliers of a numeric column, per value of"
+" a category column (the most frequent ones)."
 msgstr ""
 "Quartile, Whisker (1,5 IQR) und Ausreißer einer numerischen Spalte, je Wert "
 "einer Kategorienspalte (die häufigsten)."
@@ -3898,8 +3989,8 @@ msgstr "Heatmap"
 
 #: datacook/engine/plots/kinds.py:655
 msgid ""
-"A table of two category columns (the most frequent values of each): rows per "
-"cell, or an aggregate of a value column, as colours."
+"A table of two category columns (the most frequent values of each): rows per"
+" cell, or an aggregate of a value column, as colours."
 msgstr ""
 "Eine Tabelle aus zwei Kategorienspalten (jeweils die häufigsten Werte): "
 "Zeilen pro Zelle oder ein Aggregat einer Wertspalte, als Farben."
@@ -3989,8 +4080,8 @@ msgstr "{name!r} braucht einen Schritt, auf den es angewendet wird."
 #: datacook/engine/recipes.py:410
 msgid "Only an import recipe with one reader can be applied to files."
 msgstr ""
-"Nur ein Import-Rezept mit genau einem Dateileser kann auf Dateien angewendet "
-"werden."
+"Nur ein Import-Rezept mit genau einem Dateileser kann auf Dateien angewendet"
+" werden."
 
 #: datacook/engine/recipes.py:415
 msgid "The recipe's first step does not read a file."
@@ -4042,11 +4133,10 @@ msgstr ""
 "Die folgenden Schritte verwenden Spalten, die der vorherige Schritt nicht "
 "hat: {columns}"
 
-#~ msgid ""
-#~ "Choose an operation from the Steps menu or the palette (Ctrl+Shift+P)."
+#~ msgid "Choose an operation from the Steps menu or the palette (Ctrl+Shift+P)."
 #~ msgstr ""
-#~ "Eine Operation im Menü Schritte oder in der Befehlspalette "
-#~ "(Strg+Umschalt+P) wählen."
+#~ "Eine Operation im Menü Schritte oder in der Befehlspalette (Strg+Umschalt+P)"
+#~ " wählen."
 
 #~ msgid "Parameters"
 #~ msgstr "Parameter"
@@ -4405,8 +4495,7 @@ msgstr ""
 #~ msgstr "Extrahieren"
 
 #~ msgid ""
-#~ "Merge this operation with all its children and add resulting code as "
-#~ "recipe."
+#~ "Merge this operation with all its children and add resulting code as recipe."
 #~ msgstr ""
 #~ "Operation mit allen vorherigen Vorgängen vereinen und Ergebnis als Rezept "
 #~ "hinzufügen."
@@ -4485,8 +4574,7 @@ msgstr ""
 
 #~ msgid ""
 #~ "Compute pairwise correlation between rows or columns of two DataFrames."
-#~ msgstr ""
-#~ "Paarweise Korrelation zwischen den Zeilen / Spalten von 2 Datensätzen"
+#~ msgstr "Paarweise Korrelation zwischen den Zeilen / Spalten von 2 Datensätzen"
 
 #~ msgid "Merge two dataframes"
 #~ msgstr "Zwei Datensätze zusammenfügen"
@@ -4629,8 +4717,7 @@ msgstr ""
 #~ msgid "Do not consider counts of NaN/NaT"
 #~ msgstr "NaN/NaT-Werte ignorieren"
 
-#~ msgid ""
-#~ "Provides correlation of different types. (Spearman, Kendall, Pearson)"
+#~ msgid "Provides correlation of different types. (Spearman, Kendall, Pearson)"
 #~ msgstr "Korrelationen nach Spearman, Kendall oder Pearson errechnen."
 
 #~ msgid "To uppercase"

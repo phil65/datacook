@@ -9,7 +9,7 @@ and the view slots, write `AppState` and call controllers. They never call
 
 `uimodules.UI_MODULES` already lists every planned module (`docks.dataview`,
 `docks.nodetree`, `docks.code`, `widgets.memoryindicator`, `docks.params`, `actions`,
-`controllers.project`, `docks.schema`, `docks.messages`, `docks.recipes`, `docks.plots`). Missing modules are skipped, so a
+`controllers.project`, `docks.schema`, `docks.messages`, `docks.recipes`, `docks.plots`, `docks.console`). Missing modules are skipped, so a
 work package only creates its module. A module may define:
 
 ```python
@@ -49,6 +49,7 @@ texts connects to that signal itself (`retranslate()`).
 | `docks/messages.py` | Messages dock: `app.notify()`, failing steps, `datacook` log records; View > Language (`application.LanguageMenu`) | — |
 | `docks/recipes.py` | Recipes dock (right, tab with Operations) + Steps > Recipes: `RecipeController` (`window.recipes`): save a step path / subtree as recipe, apply to the current or chosen steps (required columns checked first; unknown schemas computed on the view pool, slot "recipe-check"), run an import recipe / on files, library (rename, description, delete, merge, import, export); one undo macro per apply | `controller.create()`, `apply(recipe, targets)`, `apply_to_chosen()`, `import_files()`, `library` (`engine.recipes.RecipeLibrary`); hooks `ask_text`, `ask_paths`, `ask_save_path`, `ask_targets`, `confirm` |
 | `docks/plots.py` | Plot dock (bottom, tab with Code): one `PlotRecord` (engine `plots`) of the displayed frame, kind combo + `ParamsForm`, follow selected column, zoom re-prepares for the visible range (view pool, slot "plot"), Fit, Copy code (`plots.plot_script`); saved plots of the current node (`Node.plots`: Save / Delete, the saved combo; a shown saved plot takes the form's edits, undoable); renderer `widgets/plotview.py` (pyqtgraph, extra `plots`; created on the first plot) | `dock.set_kind(id)`, `dock.set_params(**fields)`, `dock.record`, `dock.view` (`PlotView`: `data`, `items()`, `view_box`), `dock.code()`, `dock.set_shown()`, `dock.save()`, `dock.select_saved(i)`, `dock.remove_saved()`, `dock.saved_index` |
+| `docks/console.py` | Console dock (bottom, tab with Code; extra `console`): an IPython process of its own (`widgets/consoleview.py`, qtconsole), started when first shown. "Send step" (also Steps menu / step context menu) gives it the current step's table as `df` through shared memory (`datacook.frameshare`, written on the view pool, slot "console"); "Add as step" opens a "Custom code" preview after the sent step with the cells that changed something since (`consolelog.CellLog.step_code()`, Qt-free). No table comes back from the console: the step runs the code | `dock.send()`, `dock.add_step()`, `dock.restart()`, `dock.sent_node`, `dock.view` (`ConsoleView`: `log_cells`, `load_table(path)`) |
 | `application.py` | `create_window()`, `main()` (`datacook [project \| data file]`), `set_language()` / `choose_language()` | `open_paths(window, paths)` |
 
 The first dock of a tab group is the visible tab (Code before Messages, Operations before
@@ -79,7 +80,7 @@ widgets `translate=datacook.i18n.translate`.
 | `app.free_memory()` | drop every unpinned cached frame (memory indicator "Free memory") |
 | `app.notify(text, level, node_id)` | user message -> `message_posted(Message)` (messages dock) |
 | `app.new_project()` | empty tree + undo history (project controller) |
-| signals | `jobs_changed()` (job indicator, "computing" badges), `message_posted(Message)` |
+| signals | `jobs_changed()` (job indicator, "computing" badges), `message_posted(Message)`, `closing()` (stop what the dock runs itself) |
 
 ## `app.state: AppState` (`state.py`, GUI thread)
 
@@ -147,7 +148,7 @@ field uses itself, like Enter in a code editor, stay with the field).
 frame, `fake.evict(*ids)`, `fake.pending(id)`, `fake.pending_previews()`, `fake.pin_counts()`.
 `tests/app/conftest.py`: `app` fixture (`AppController(FakeSession)`, debounce 0), `drain(app)`
 (deliver the bridge queue), `check_invariant(app)`. Qt-free modules (`protocols`, `settings`,
-`pins`, `eventqueue`, `jobs`, `testing`) are tested in `tests/test_app_core.py`, which also runs
+`pins`, `eventqueue`, `jobs`, `consolelog`, `testing`) are tested in `tests/test_app_core.py`, which also runs
 in the free-threaded CI job. `tests/app/test_smoke.py` drives the real `MainWindow` with every
 module (reader dialog, ops via actions + form, branch, preview edit, undo / redo, display sort,
 script export run in a subprocess, save / open); `DATACOOK_MEMORY_SCENARIO=1` adds a 3M-row

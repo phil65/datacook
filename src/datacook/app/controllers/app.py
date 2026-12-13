@@ -44,6 +44,8 @@ class AppController(QtCore.QObject):
     """The set of running jobs changed (`jobs.running_ids()`, job indicator)."""
     message_posted = QtCore.Signal(object)
     """(Message) from `notify()`; node errors come from `bridge.node_error`."""
+    closing = QtCore.Signal()
+    """`close()` began: docks stop what they run themselves (the console's process)."""
 
     def __init__(
         self,
@@ -124,6 +126,7 @@ class AppController(QtCore.QObject):
         if self._closed:
             return
         self._closed = True
+        self.closing.emit()
         self.preview.close()
         self.state.current = None
         self.nodes.close()

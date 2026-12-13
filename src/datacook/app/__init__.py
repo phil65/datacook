@@ -1,8 +1,9 @@
 """DataCook desktop app (Qt) on top of the Qt-free engine.
 
 Importing this package does not import Qt: `protocols`, `settings`, `pins`, `eventqueue`,
-`jobs` and `testing` are Qt-free (they also run on free-threaded Python); everything else
-(`state`, `bridge`, `slots`, `commands`, `controllers`, `mainwindow`, docks) needs Qt.
+`jobs`, `consolelog` and `testing` are Qt-free (they also run on free-threaded Python);
+everything else (`state`, `bridge`, `slots`, `commands`, `controllers`, `mainwindow`, docks)
+needs Qt.
 Start with `README.md` in this folder.
 """
 
