@@ -343,8 +343,8 @@ apply == generated code == parsed code per op (`tests/test_ops.py`).
 | `contextmenu_seaborn` | dist plot, heatmap | ported partly (`engine/plots/kinds.py`: dist plot -> `histogram` kind, heatmap -> `heatmap` kind (pivot of two category columns); correlation heatmap open) |
 | `action_matplotlib` (disabled) | reg / box / swarm / resid plots, radviz | ported partly (`engine/plots/kinds.py`: box -> `box` kind; reg / swarm / resid / radviz open) |
 | `action_scattermatrix` (disabled) | scatter matrix | planned (WP5.1 plots) |
-| `dock_ipython` | IPython console dock, push dataset to console, console variable -> dataset | planned (WP5.1) |
-| `dock_ipython_mp` | multiprocessing console variant | planned (phase 5, decide when porting; §4 lists it as cut) |
+| `dock_ipython` | IPython console dock, push dataset to console, console variable -> dataset | ported (rewritten: `app/docks/console.py`, `app/widgets/consoleview.py`, extra `console`): step table -> `df` in an IPython process; back as code ("Add as step") instead of a variable, so replay and export keep working |
+| `dock_ipython_mp` | multiprocessing console variant | ported: the Console dock always uses its own process |
 | `action_openinexcel` | open dataset in Excel (Windows) | planned (phase 5, decide when porting; §4 lists it as cut) |
 | `dtw_dtaidistance`, `dtw_fastdtw` | DTW comparers (used only by `processvalues`) | dropped (§0 processvalues; §4 cut list) |
 | `codeviewer_pyqode`, `codeviewer_qscintilla` | code viewers | dropped (§0) |

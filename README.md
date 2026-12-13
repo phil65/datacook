@@ -50,8 +50,9 @@ pip install "datacook-app[excel]"
 datacook
 ```
 
-Extras: `excel` (Excel files), `plots` (draw plots in the Plot dock, pyqtgraph), `sklearn`
-(clustering and other estimators), `samples` (sample datasets); e.g.
+Extras: `excel` (Excel files), `plots` (draw plots in the Plot dock, pyqtgraph), `console`
+(IPython console for a step's table), `sklearn` (clustering and other estimators), `samples`
+(sample datasets); e.g.
 `uv tool install "datacook-app[excel,plots]"`.
 
 ## The app

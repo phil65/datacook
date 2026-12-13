@@ -100,7 +100,7 @@ feature without a row saying where it went or which owner decision dropped it. O
   `eventqueue`, `jobs`, `testing` (`FakeSession`). Memory invariant: views hold full frames
   only of pinned nodes (`app.held_ids() <= app.pins.pinned_ids()`). Docks in `docks/`
   (`nodetree`, `dataview`, `params`, `schema`, `code`, `messages`, `recipes`, `plots`: pyqtgraph from
-  the extra `plots`), widgets in
+  the extra `plots`, `console`: IPython in its own process, extra `console`), widgets in
   `widgets/`, `actions.py` (Steps menu, command palette and the "Transform '<column>'" menu of the column header and the Columns list, from the op registry; `OpActions.start` is the one way to start an op), the "Operations" dock `docks/params.py` (browse: prettyqt's `FilterTree`, groups from `widgets/opbrowser.py`; edit: the params form), `controllers/project.py`
   (File menu, project files, reader dialog, exports, unsaved-changes prompt). The app runs on
   a plain `QApplication` (why: `application.py` docstring).
@@ -111,6 +111,8 @@ feature without a row saying where it went or which owner decision dropped it. O
   stats` (GNU gettext; keywords `_` and `N_`; cutepandas labels are listed via `N_()` in
   `docks/schema.py`). `tests/test_i18n.py` fails when a msgid has no German translation.
 - `src/datacook/core/application.py`: user dirs (platformdirs), resource paths.
+- `src/datacook/frameshare.py`: hands a frame to another process through shared memory
+  (pickle 5 with out-of-band buffers, private mapping); used by the Console dock.
 - `src/datacook/allocator.py`: `configure()` (Arrow system pool, glibc mmap threshold 1 MiB;
   must run before pyarrow is imported: the GUI entry point `datacook.app:main` does it) and
   `release()` (pools' `release_unused` + `malloc_trim`, called by "Free memory"). Without it

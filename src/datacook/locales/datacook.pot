@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: DataCook\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-12 21:35+0100\n"
+"POT-Creation-Date: 2026-12-13 22:11+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -52,20 +52,20 @@ msgstr ""
 msgid "Discard preview"
 msgstr ""
 
-#: datacook/app/actions.py:201 datacook/app/widgets/opbrowser.py:437
+#: datacook/app/actions.py:201 datacook/app/docks/params.py:330
 msgid "Search operations…"
 msgstr ""
 
-#: datacook/app/actions.py:249
+#: datacook/app/actions.py:252
 #, python-brace-format
 msgid "Transform '{column}'"
 msgstr ""
 
-#: datacook/app/actions.py:306
+#: datacook/app/actions.py:311
 msgid "Second table (right side):"
 msgstr ""
 
-#: datacook/app/actions.py:321
+#: datacook/app/actions.py:326
 msgid "Tables to add after the current one:"
 msgstr ""
 
@@ -257,9 +257,74 @@ msgstr ""
 msgid "Python script…"
 msgstr ""
 
-#: datacook/app/docks/code.py:208 datacook/app/docks/schema.py:66
+#: datacook/app/docks/code.py:208 datacook/app/docks/schema.py:68
 #: datacook/engine/categories.py:30 datacook/engine/ops/code.py:98
 msgid "Code"
+msgstr ""
+
+#: datacook/app/docks/console.py:185
+#, python-brace-format
+msgid "The table could not be sent to the console: {error}"
+msgstr ""
+
+#: datacook/app/docks/console.py:197
+msgid "The step sent to the console was deleted."
+msgstr ""
+
+#: datacook/app/docks/console.py:202
+msgid ""
+"Nothing to add: the console has not changed the table since it was sent."
+msgstr ""
+
+#: datacook/app/docks/console.py:218
+#, python-brace-format
+msgid "Sending {name}…"
+msgstr ""
+
+#: datacook/app/docks/console.py:220
+msgid "df = {name} ({rows:,} rows, {columns:,} columns)"
+msgstr ""
+
+#: datacook/app/docks/console.py:226
+msgid "\"Send step\" makes the table of the current step available as df."
+msgstr ""
+
+#: datacook/app/docks/console.py:229
+msgid "Send step"
+msgstr ""
+
+#: datacook/app/docks/console.py:231
+msgid "Make the table of the current step available as df in the console."
+msgstr ""
+
+#: datacook/app/docks/console.py:233
+msgid "Add as step"
+msgstr ""
+
+#: datacook/app/docks/console.py:235
+msgid "New step with the console code that changed df (you can edit it first)."
+msgstr ""
+
+#: datacook/app/docks/console.py:237
+msgid "Restart"
+msgstr ""
+
+#: datacook/app/docks/console.py:238
+msgid "Start a fresh console; its variables are lost."
+msgstr ""
+
+#: datacook/app/docks/console.py:243
+msgid ""
+"Install the \"console\" extra (pip install \"datacook-app[console]\") to use "
+"it."
+msgstr ""
+
+#: datacook/app/docks/console.py:255
+msgid "Console"
+msgstr ""
+
+#: datacook/app/docks/console.py:276
+msgid "Send to console"
 msgstr ""
 
 #: datacook/app/docks/dataview.py:238
@@ -355,20 +420,20 @@ msgstr ""
 msgid "Sorting failed: {error}"
 msgstr ""
 
-#: datacook/app/docks/dataview.py:461 datacook/app/docks/params.py:318
+#: datacook/app/docks/dataview.py:461 datacook/app/docks/params.py:323
 msgid "Apply"
 msgstr ""
 
-#: datacook/app/docks/dataview.py:462 datacook/app/docks/params.py:319
+#: datacook/app/docks/dataview.py:462 datacook/app/docks/params.py:324
 msgid "Apply the step (Enter)"
 msgstr ""
 
-#: datacook/app/docks/dataview.py:463 datacook/app/docks/params.py:250
-#: datacook/app/docks/params.py:320
+#: datacook/app/docks/dataview.py:463 datacook/app/docks/params.py:255
+#: datacook/app/docks/params.py:325
 msgid "Discard"
 msgstr ""
 
-#: datacook/app/docks/dataview.py:464 datacook/app/docks/params.py:321
+#: datacook/app/docks/dataview.py:464 datacook/app/docks/params.py:326
 msgid "Discard the changes (Esc)"
 msgstr ""
 
@@ -436,7 +501,7 @@ msgstr ""
 msgid "Shape"
 msgstr ""
 
-#: datacook/app/docks/nodetree.py:71 datacook/app/docks/schema.py:56
+#: datacook/app/docks/nodetree.py:71 datacook/app/docks/schema.py:58
 msgid "Size"
 msgstr ""
 
@@ -497,58 +562,70 @@ msgstr ""
 msgid "Steps"
 msgstr ""
 
-#: datacook/app/docks/params.py:225
+#: datacook/app/docks/params.py:227
 msgid "Use the Steps menu for this operation."
 msgstr ""
 
-#: datacook/app/docks/params.py:248
+#: datacook/app/docks/params.py:253
 msgid "Discard changes?"
 msgstr ""
 
-#: datacook/app/docks/params.py:249
+#: datacook/app/docks/params.py:254
 msgid "Discard the options you set and go back to the operations?"
 msgstr ""
 
-#: datacook/app/docks/params.py:251
+#: datacook/app/docks/params.py:256
 msgid "Keep editing"
 msgstr ""
 
-#: datacook/app/docks/params.py:322 datacook/app/docks/params.py:558
+#: datacook/app/docks/params.py:327 datacook/app/docks/params.py:570
 msgid "Operations"
 msgstr ""
 
-#: datacook/app/docks/params.py:323
+#: datacook/app/docks/params.py:328
 msgid "Back to the operations (discards this step)"
 msgstr ""
 
-#: datacook/app/docks/params.py:502
+#: datacook/app/docks/params.py:332
+msgid "Type to filter; Down moves into the list, Enter starts, Esc clears"
+msgstr ""
+
+#: datacook/app/docks/params.py:334
+msgid "No operation matches the search."
+msgstr ""
+
+#: datacook/app/docks/params.py:335
+msgid "Recently used"
+msgstr ""
+
+#: datacook/app/docks/params.py:514
 #, python-brace-format
 msgid "Editing step {number}: {name}"
 msgstr ""
 
-#: datacook/app/docks/params.py:506
+#: datacook/app/docks/params.py:518
 msgid "change the options, then Apply"
 msgstr ""
 
-#: datacook/app/docks/params.py:508
+#: datacook/app/docks/params.py:520
 #, python-brace-format
 msgid "New step: {title}"
 msgstr ""
 
-#: datacook/app/docks/params.py:510
+#: datacook/app/docks/params.py:522
 msgid "nothing to set: Apply"
 msgstr ""
 
-#: datacook/app/docks/params.py:510
+#: datacook/app/docks/params.py:522
 msgid "set the options, then Apply"
 msgstr ""
 
-#: datacook/app/docks/params.py:536
+#: datacook/app/docks/params.py:548
 #, python-brace-format
 msgid "Preview failed: {error}"
 msgstr ""
 
-#: datacook/app/docks/params.py:540 datacook/app/widgets/readerdialog.py:557
+#: datacook/app/docks/params.py:552 datacook/app/widgets/readerdialog.py:557
 #: datacook/app/widgets/sampledialog.py:262
 #, python-brace-format
 msgid "Preview: first {rows} rows, {cols} columns"
@@ -634,7 +711,7 @@ msgid "DataCook recipe"
 msgstr ""
 
 #: datacook/app/docks/recipes.py:101 datacook/app/docks/recipes.py:252
-#: datacook/app/docks/schema.py:53
+#: datacook/app/docks/schema.py:55
 msgid "Name"
 msgstr ""
 
@@ -784,15 +861,15 @@ msgstr ""
 msgid "Recipe library"
 msgstr ""
 
-#: datacook/app/docks/schema.py:54
+#: datacook/app/docks/schema.py:56
 msgid "Type"
 msgstr ""
 
-#: datacook/app/docks/schema.py:55
+#: datacook/app/docks/schema.py:57
 msgid "Nulls"
 msgstr ""
 
-#: datacook/app/docks/schema.py:57 datacook/engine/categories.py:18
+#: datacook/app/docks/schema.py:59 datacook/engine/categories.py:18
 #: datacook/engine/ops/rows.py:179 datacook/engine/ops/rows.py:194
 #: datacook/engine/ops/rows.py:406 datacook/engine/ops/timeseries.py:624
 #: datacook/engine/ops/timeseries.py:638 datacook/engine/ops/timeseries.py:651
@@ -800,53 +877,53 @@ msgstr ""
 msgid "Rows"
 msgstr ""
 
-#: datacook/app/docks/schema.py:58
+#: datacook/app/docks/schema.py:60
 msgid "Unique"
 msgstr ""
 
-#: datacook/app/docks/schema.py:59
+#: datacook/app/docks/schema.py:61
 msgid "Min"
 msgstr ""
 
-#: datacook/app/docks/schema.py:60
+#: datacook/app/docks/schema.py:62
 msgid "Max"
 msgstr ""
 
-#: datacook/app/docks/schema.py:61
+#: datacook/app/docks/schema.py:63
 msgid "Mean"
 msgstr ""
 
-#: datacook/app/docks/schema.py:62
+#: datacook/app/docks/schema.py:64
 msgid "Std"
 msgstr ""
 
-#: datacook/app/docks/schema.py:63 datacook/app/widgets/columnchooser.py:166
+#: datacook/app/docks/schema.py:65 datacook/app/widgets/columnchooser.py:166
 #: datacook/app/widgets/columnchooser.py:249 datacook/engine/ops/missing.py:53
 msgid "Value"
 msgstr ""
 
-#: datacook/app/docks/schema.py:64
+#: datacook/app/docks/schema.py:66
 msgid "Count"
 msgstr ""
 
-#: datacook/app/docks/schema.py:65
+#: datacook/app/docks/schema.py:67
 msgid "Share"
 msgstr ""
 
-#: datacook/app/docks/schema.py:67
+#: datacook/app/docks/schema.py:69
 msgid "Items"
 msgstr ""
 
-#: datacook/app/docks/schema.py:353 datacook/engine/categories.py:21
+#: datacook/app/docks/schema.py:374 datacook/engine/categories.py:21
 #: datacook/engine/ops/categorical.py:99 datacook/engine/plots/kinds.py:500
 msgid "Categories"
 msgstr ""
 
-#: datacook/app/docks/schema.py:354
+#: datacook/app/docks/schema.py:375
 msgid "Select a column to see its statistics."
 msgstr ""
 
-#: datacook/app/docks/schema.py:361 datacook/engine/categories.py:17
+#: datacook/app/docks/schema.py:382 datacook/engine/categories.py:17
 #: datacook/engine/ops/columns.py:33 datacook/engine/ops/columns.py:74
 #: datacook/engine/ops/columns.py:109 datacook/engine/ops/combine.py:192
 #: datacook/engine/ops/estimators.py:78 datacook/engine/ops/missing.py:39
@@ -917,6 +994,10 @@ msgstr ""
 msgid "Choose a file"
 msgstr ""
 
+#: datacook/app/widgets/consoleview.py:171
+msgid "the console was restarted"
+msgstr ""
+
 #: datacook/app/widgets/memoryindicator.py:57
 #, python-brace-format
 msgid "Cache {used:.1f}/{budget:.1f} GB · RSS {rss:.1f} GB"
@@ -958,42 +1039,30 @@ msgstr ""
 msgid "Memory"
 msgstr ""
 
-#: datacook/app/widgets/opbrowser.py:398
-msgid "Recently used"
+#: datacook/app/widgets/paramsform.py:53
+msgid "Enter a value"
 msgstr ""
 
-#: datacook/app/widgets/opbrowser.py:439
-msgid "Type to filter; Down moves into the list, Enter starts, Esc clears"
-msgstr ""
-
-#: datacook/app/widgets/opbrowser.py:441
-msgid "No operation matches the search."
-msgstr ""
-
-#: datacook/app/widgets/paramsform.py:185
-#: datacook/app/widgets/paramsform.py:527 datacook/engine/ops/sources.py:82
+#: datacook/app/widgets/paramsform.py:191
+#: datacook/app/widgets/paramsform.py:533 datacook/engine/ops/sources.py:82
 #: datacook/engine/ops/sources.py:103 datacook/engine/ops/sources.py:115
 #: datacook/engine/ops/sources.py:133
 msgid "None"
 msgstr ""
 
-#: datacook/app/widgets/paramsform.py:219
+#: datacook/app/widgets/paramsform.py:225
 msgid "First row"
 msgstr ""
 
-#: datacook/app/widgets/paramsform.py:219
+#: datacook/app/widgets/paramsform.py:225
 msgid "No header"
 msgstr ""
 
-#: datacook/app/widgets/paramsform.py:219
+#: datacook/app/widgets/paramsform.py:225
 msgid "Row number"
 msgstr ""
 
-#: datacook/app/widgets/paramsform.py:592
-msgid "Enter a value"
-msgstr ""
-
-#: datacook/app/widgets/paramsform.py:614
+#: datacook/app/widgets/paramsform.py:594
 msgid "More options"
 msgstr ""
 
