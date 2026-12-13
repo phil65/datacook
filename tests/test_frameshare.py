@@ -78,6 +78,29 @@ def test_other_process(share) -> None:
     assert run.stdout.strip() == str(sum(range(1000)))
 
 
+def test_closing_while_writing_leaves_nothing(tmp_path, monkeypatch) -> None:
+    share = frameshare.FrameShare([tmp_path])
+    directory = frameshare.FrameShare._directory
+
+    def close_meanwhile(self, size):
+        result = directory(self, size)
+        self.close()
+        result.mkdir()  # as if `close()` had failed to delete it
+        return result
+
+    monkeypatch.setattr(frameshare.FrameShare, "_directory", close_meanwhile)
+    with pytest.raises(RuntimeError, match="closed"):
+        share.dump(_frame())
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_the_next_table_replaces_what_is_left_of_the_last(share) -> None:
+    first = share.dump(_frame())
+    second = share.dump(_frame())
+    assert not first.exists()
+    assert second.exists()
+
+
 def test_falls_back_to_the_next_directory(tmp_path, monkeypatch) -> None:
     small, big = tmp_path / "small", tmp_path / "big"
     small.mkdir()

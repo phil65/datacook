@@ -132,6 +132,34 @@ def test_restart_and_crash_forget_the_table(qtbot, app, fake, dock) -> None:
     _run(qtbot, app, dock, "assert len(df) == 5")
 
 
+def test_exit_gives_a_fresh_console(qtbot, app, dock) -> None:
+    dock.start()
+    _wait(qtbot, app, lambda: dock.view._ready and not dock.view._executing)
+    first = _pid(dock)
+    dock.view.execute("exit")
+    _wait(qtbot, app, lambda: _pid(dock) != first and dock.view._ready)
+    assert not psutil.pid_exists(first)
+
+
+def test_a_kernel_that_cannot_start_is_not_restarted(qtbot, app, fake, dock, monkeypatch) -> None:
+    from datacook.app.widgets import consoleview
+
+    _root(app, fake)
+    spec = consoleview.KernelSpec(argv=[sys.executable, "-c", "raise SystemExit(1)"])
+    monkeypatch.setattr(consoleview._KernelManager, "kernel_spec", spec)
+    messages: list = []
+    app.message_posted.connect(messages.append)
+    dock.send()
+    _wait(qtbot, app, lambda: messages)
+    assert not dock.view.is_running
+    assert "ended while starting" in dock.view._control.toPlainText()
+    assert dock.send_button.isEnabled()
+
+    monkeypatch.undo()
+    dock.send()  # starts it again
+    _wait(qtbot, app, lambda: dock.sent_node is not None)
+
+
 def test_errors_while_sending_are_shown(qtbot, app, fake, dock, monkeypatch) -> None:
     _root(app, fake)
     messages: list = []

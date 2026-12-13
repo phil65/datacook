@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: DataCook\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-13 22:11+0100\n"
+"POT-Creation-Date: 2026-12-13 22:22+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -994,8 +994,12 @@ msgstr ""
 msgid "Choose a file"
 msgstr ""
 
-#: datacook/app/widgets/consoleview.py:171
-msgid "the console was restarted"
+#: datacook/app/widgets/consoleview.py:172
+msgid "The console process ended while starting."
+msgstr ""
+
+#: datacook/app/widgets/consoleview.py:194
+msgid "the console process ended"
 msgstr ""
 
 #: datacook/app/widgets/memoryindicator.py:57

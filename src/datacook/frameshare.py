@@ -24,6 +24,7 @@ import pickle
 import shutil
 import struct
 import tempfile
+import threading
 from typing import TYPE_CHECKING
 import uuid
 
@@ -42,9 +43,16 @@ ALIGNMENT = 64
 _TRAILER = struct.Struct("<QQ")
 """Offset and size of the index `(pickle stream, [(offset, size), …])` at the file's end."""
 
+_CLOSED = "the frame share is closed"
+
 
 class FrameShare:
-    """The shared files of one receiver; `dump()` may run on any thread."""
+    """The shared files of one receiver.
+
+    One table at a time: `dump()` (any thread) deletes what earlier calls wrote, so the
+    receiver must have loaded or given up on the last one. `close()` may run during a
+    `dump()`, which then fails and leaves nothing behind.
+    """
 
     def __init__(self, roots: Sequence[pathlib.Path] | None = None) -> None:
         """`roots`: directories to try in this order (default: shared memory, temp dir)."""
@@ -53,9 +61,15 @@ class FrameShare:
         self.roots = tuple(roots)
         self._dirs: dict[pathlib.Path, pathlib.Path] = {}
         self._closed = False
+        self._lock = threading.Lock()
+        """Guards `_dirs` and `_closed` (not held while writing)."""
 
     def dump(self, frame: Frame) -> pathlib.Path:
         """Write `frame` to a new shared file for one `load()`."""
+        with self._lock:
+            old = [path for directory in self._dirs.values() for path in directory.iterdir()]
+        for path in old:  # Windows: `load()` could not delete them while they were mapped
+            discard(path)
         buffers: list[pickle.PickleBuffer] = []
         stream = pickle.dumps(frame, protocol=5, buffer_callback=buffers.append)
         views = [b.raw() for b in buffers]
@@ -75,19 +89,23 @@ class FrameShare:
         except BaseException:
             discard(path)
             raise
+        with self._lock:
+            closed = self._closed
+        if closed:  # `close()` may have missed the file
+            shutil.rmtree(path.parent, ignore_errors=True)
+            raise RuntimeError(_CLOSED)
         return path
 
     def close(self) -> None:
         """Delete every file that is still there."""
-        self._closed = True
-        for directory in self._dirs.values():
+        with self._lock:
+            self._closed = True
+            directories = [*self._dirs.values()]
+            self._dirs.clear()
+        for directory in directories:
             shutil.rmtree(directory, ignore_errors=True)
-        self._dirs.clear()
 
     def _directory(self, size: int) -> pathlib.Path:
-        if self._closed:
-            msg = "the frame share is closed"
-            raise RuntimeError(msg)
         for root in self.roots:
             if not (root.is_dir() and os.access(root, os.W_OK)):
                 continue
@@ -95,9 +113,12 @@ class FrameShare:
             if root == SHM:  # its size limit says nothing about what is free right now
                 free = min(free, psutil.virtual_memory().available)
             if free > size:
-                if root not in self._dirs:
-                    self._dirs[root] = pathlib.Path(tempfile.mkdtemp("", "datacook-", root))
-                return self._dirs[root]
+                with self._lock:
+                    if self._closed:
+                        raise RuntimeError(_CLOSED)
+                    if root not in self._dirs:
+                        self._dirs[root] = pathlib.Path(tempfile.mkdtemp("", "datacook-", root))
+                    return self._dirs[root]
         raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
 
 

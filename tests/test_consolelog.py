@@ -78,8 +78,37 @@ def test_ipython_syntax_is_left_out(kernel) -> None:
     kernel.run("!ls")
     kernel.run("df.merge?")
     kernel.run("x = !ls")
-    kernel.run("%%time\ndf = df.dropna()")
+    kernel.run("%%writefile scratch.py\ndf = df.written()")
+    kernel.run("%%timeit\ndf = df.timed()")
+    kernel.run("%matplotlib inline\n%time df = df.dropna()  # sure?")
+    kernel.run("%%time\ndf = df.tail()")
+    assert kernel.log.step_code() == "df = df.dropna()  # sure?\ndf = df.tail()"
+
+
+@pytest.mark.parametrize(
+    ("code", "result"),
+    [
+        ("df.info()", False),
+        ("df.plot(); plt.show()", False),
+        ("len(df)", True),
+        ("df.groupby('a').b.sum()", True),
+        ("print(df.a.max())", False),
+    ],
+)
+def test_showing_is_no_step(kernel, code, result) -> None:
+    kernel.run(code, result=result)
+    assert "df" not in kernel.log.step_code().replace("df.plot()", "")
+
+
+def test_a_value_shown_at_the_end_is_left_out(kernel) -> None:
+    kernel.run("df = df.dropna()\ndf.head()", result=True)
     assert kernel.log.step_code() == "df = df.dropna()"
+
+
+def test_own_functions_may_change_the_table(kernel) -> None:
+    kernel.run("add_flag(df)", result=True)
+    kernel.run("df.attrs.setdefault('k', 1)", result=True)
+    assert kernel.log.step_code() == "add_flag(df)\ndf.attrs.setdefault('k', 1)"
 
 
 def test_sending_again_starts_over_but_keeps_used_definitions() -> None:
@@ -113,6 +142,41 @@ def test_sending_again_starts_over_but_keeps_used_definitions() -> None:
     compile(code, "step", "exec")
 
 
+def _two_tables(*before: str, after: str) -> str:
+    """Step code after `before` ran on one table and `after` on the next."""
+    kernel = Kernel()
+    kernel.send()
+    for code in before:
+        kernel.run(code)
+    kernel.send()
+    kernel.run(after)
+    return kernel.log.step_code()
+
+
+def test_a_value_from_the_old_table_is_not_replaced_by_an_older_one() -> None:
+    code = _two_tables("n = 10", "n = df.a.median()", after="df = df[df.a > n]")
+    assert code == "df = df[df.a > n]"
+    code = _two_tables("m = {}", "m.update(df.a)", after="df = df.assign(b=m)")
+    assert code == "df = df.assign(b=m)"
+    code = _two_tables("m = {}", "m.update(df.a)", "m['b'] = 1", after="df = df.assign(b=m)")
+    assert "{}" not in code
+
+
+def test_earlier_changes_and_submodules_come_along() -> None:
+    before = ("import scipy.stats", "import scipy.optimize", "m = {'a': 1}", "m['b'] = 2")
+    before = (*before, "other = []", "other.append(1)", "n = 1", "n += 1")
+    after = "df['z'] = scipy.stats.zscore(df.a.map(m)) + n"
+    assert _two_tables(*before, after=after).split("\n") == [
+        "import scipy.stats",
+        "import scipy.optimize",
+        "m = {'a': 1}",
+        "m['b'] = 2",
+        "n = 1",
+        "n += 1",
+        after,
+    ]
+
+
 def test_own_definitions_hide_earlier_ones() -> None:
     kernel = Kernel()
     kernel.run("import numpy as np\nn = 1")
@@ -131,6 +195,7 @@ def test_restart_forgets_everything(kernel) -> None:
 def test_the_reply_may_overtake_the_messages(kernel) -> None:
     request = kernel.send(early_reply=True)
     kernel.run("df = df.old()")  # ran before the table arrived, its messages came late
+    assert kernel.log.step_code() == ""
     kernel._feed(request, "status", execution_state="busy")
     kernel.run("df = df.new()")
     assert kernel.log.step_code() == "df = df.new()"

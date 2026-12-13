@@ -119,9 +119,14 @@ class ConsoleView(RichJupyterWidget):
             autorestart=False,  # `_handle_kernel_died`: one way to start a kernel
             **options,
         )
-        manager.start_kernel()
-        client = manager.client()
-        client.start_channels()
+        try:
+            manager.start_kernel()
+            client = manager.client()
+            client.start_channels()
+        except BaseException:
+            manager.shutdown_kernel(now=True)
+            self._remove_dir()
+            raise
         client.iopub_channel.message_received.connect(self._on_iopub)
         client.shell_channel.message_received.connect(self._on_shell)
         self.kernel_manager = manager
@@ -138,10 +143,13 @@ class ConsoleView(RichJupyterWidget):
         self.kernel_manager = None
         client.stop_channels()
         manager.shutdown_kernel(now=True)
+        self._remove_dir()
+        self._on_kernel_lost()
+
+    def _remove_dir(self) -> None:
         if self._dir is not None:
             shutil.rmtree(self._dir, ignore_errors=True)
             self._dir = None
-        self._on_kernel_lost()
 
     def restart(self, *_args: object) -> None:
         self.stop()
@@ -152,8 +160,16 @@ class ConsoleView(RichJupyterWidget):
         self.restart()
 
     def _handle_kernel_died(self, since_last_heartbeat: float) -> None:
-        """No heartbeat: start a new kernel if the process is gone, below the old output."""
+        """No heartbeat: start a new kernel if the process is gone, below the old output.
+
+        Not if it never came up (broken environment, startup script): the next one would not
+        either. "Restart" or sending a table tries again.
+        """
         if self.kernel_manager is None or self.kernel_manager.is_alive():
+            return
+        if not self._ready:
+            self.stop()
+            self.append_stream(str(_("The console process ended while starting.")) + "\n")
             return
         self._keep_text = True
         try:
@@ -175,7 +191,7 @@ class ConsoleView(RichJupyterWidget):
         for path in lost:
             frameshare.discard(path)
         if lost:
-            self.table_loaded.emit(str(_("the console was restarted")))
+            self.table_loaded.emit(str(_("the console process ended")))
         self.kernel_lost.emit()
 
     # --- tables ------------------------------------------------------------------------

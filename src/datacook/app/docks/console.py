@@ -128,8 +128,8 @@ class ConsoleDock(QtWidgets.QWidget):
             self.start()
 
     def restart(self) -> None:
-        """A fresh console: variables and the sent table are gone."""
-        if self.view is not None:
+        """A fresh console: its variables are gone (a table being written still arrives)."""
+        if self.view is not None and not self._closed:
             self.view.restart()
 
     def _on_lost(self) -> None:
