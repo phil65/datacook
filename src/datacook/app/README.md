@@ -7,7 +7,7 @@ and the view slots, write `AppState` and call controllers. They never call
 
 ## Registering a dock (no shared file to edit)
 
-`uimodules.UI_MODULES` already lists every planned module (`docks.dataview`,
+`uimodules.UI_MODULES` already lists every planned module (`docks.dataview`, `docks.tables`,
 `docks.nodetree`, `docks.code`, `widgets.memoryindicator`, `docks.params`, `actions`,
 `controllers.project`, `docks.schema`, `docks.messages`, `docks.recipes`, `docks.plots`, `docks.console`). Missing modules are skipped, so a
 work package only creates its module. A module may define:
@@ -21,7 +21,8 @@ def create(app: AppController, window: MainWindow) -> QWidget: ...
 
 
 DOCKS = (DockSpec("nodetree", _("Steps"), "left", create),)
-# area: "left" | "right" | "bottom" | "central" | "status"; tabify_with="<dock id>"
+# area: "left" | "right" | "bottom" | "central" | "status"; tabify_with="<dock id>";
+# stretch=<n>: share of the height among the docks stacked in the left / right area
 
 
 def install(app: AppController, window: MainWindow) -> None:
@@ -38,12 +39,13 @@ texts connects to that signal itself (`retranslate()`).
 | Module | What | Hooks / API for tests and other docks |
 |---|---|---|
 | `docks/nodetree.py` | Steps tree (`NodeTreeModel`: ids + structure only; badges, shape, size); rename (F2), comment, branch, delete (Del), delete one step keeping the following steps (Shift+Del) | `widget.model.index_of(id)`, `widget.view`, `widget.remove_step(id)`, `widget.extra_actions` (more context menu entries) |
+| `docks/tables.py` | Tables dock (above Steps): the end of every line of steps (`engine/tables.py`: `table_ids`, `table_name`), rows touched only where they changed; rename (F2); no selection while the current step is a middle step; never computes a frame | `widget.model.ids()`, `widget.model.index_of(id)`, `widget.view`, `widget.edit_name()` |
 | `docks/dataview.py` | central data view: one `DataFrameViewer` per slot ("node", "preview"), overlays for slot states, display-only sort (permutation on the view pool), "Add as sort step" | `view.page`, `view.viewer`, `view.is_sorting()`, `view.add_sort_step()` |
 | `docks/code.py` | code pane (`CodeController`: one render per event-loop turn, span of the current step highlighted, error markers) | `pane.editor` |
 | `widgets/memoryindicator.py` | status bar: cache / budget / RSS, menu of cached steps, "Free memory" | — |
 | `widgets/opbrowser.py` | the ops as prettyqt `FilterTree` groups (one closed group per category; `search_text(op)` = keywords: English texts, id, pandas call) | `op_groups(ops)`, `op_item(op)`, `search_text(op)` |
 | `docks/params.py` | `ParamsPanel`, the "Operations" dock (id `params`): browse state (prettyqt `FilterTree`, groups from `widgets/opbrowser.py`: search field + category tree of every op, "Recently used", ops that cannot start greyed with the reason; one click / Enter starts) and edit state (`PydanticForm` of the open preview, column editors from `widgets/columnchooser.py`, live preview, Apply / Discard, "← Operations" back link) | `panel.browser` (`FilterTree`: `set_filter()`, `visible_ids(group)`, `item_row(id, group)`, `get_item(id)`, `activate(id)`), `panel.is_browsing()`, `panel.start_op(id)`, `panel.back()`, `panel.confirm_back`, `panel.form.set_value()`, `panel.apply()`, `panel.cancel()` |
-| `actions.py` | `OpActions` (object name `op-actions`, `window.op_actions`): one `QAction` per op (`op-<id>`), Steps menu by category, command palette (Ctrl+Shift+P), Edit step (Ctrl+E), Discard preview (Enter / Esc: the params dock and the preview table); `column_menu(column)` = "Transform '<column>'" of the data view header and the Columns list (ops by `engine.ops.base.column_target` and the column's dtype kind, column filled in); `blocker(app, op)` = why an op cannot start; records added ops in `AppSettings.recent_ops` | `ops.start(op_id, prefill=)`, `ops.choose_input` (second input of a merge), `ops.record_recent(id)` |
+| `actions.py` | `OpActions` (object name `op-actions`, `window.op_actions`): one `QAction` per op (`op-<id>`), Steps menu by category, command palette (Ctrl+Shift+P), Edit step (Ctrl+E), Discard preview (Enter / Esc: the params dock and the preview table); `column_menu(column)` = "Transform '<column>'" of the data view header and the Columns list (ops by `engine.ops.base.column_target` and the column's dtype kind, column filled in); `blocker(app, op)` = why an op cannot start; records added ops in `AppSettings.recent_ops` | `ops.start(op_id, prefill=)`, `ops.choose_input` / `choose_inputs` (other inputs of a merge / concat; default: `widgets/tablechooser.py`, tables first, "Show all steps"), `ops.record_recent(id)` |
 | `controllers/project.py` | `ProjectController` (`window.project`): New / Open / Save (As), recent files, Open data (`widgets/readerdialog.py`), exports (CSV / Parquet / Excel / script), unsaved-changes prompt on close, window title | dialog hooks: `ask_open_path`, `ask_save_path`, `confirm_discard`, `ask_save_changes`, `exec_dialog`, `ask_writer_params` |
 | `docks/schema.py` | Columns dock: `SchemaModel` of the displayed slot, column statistics on the view pool, categories; a hint while no column is selected; a column row's context menu = "Transform '<column>'" (`OpActions.column_menu`, current step only) | `widget.profile`, `widget.hint`, `widget.column_menu(column)` |
 | `docks/messages.py` | Messages dock: `app.notify()`, failing steps, `datacook` log records; View > Language (`application.LanguageMenu`) | — |

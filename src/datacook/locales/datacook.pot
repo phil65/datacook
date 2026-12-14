@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: DataCook\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-13 22:22+0100\n"
+"POT-Creation-Date: 2026-12-14 04:13+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,55 +17,55 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: datacook/app/actions.py:73 datacook/app/controllers/project.py:243
+#: datacook/app/actions.py:74 datacook/app/controllers/project.py:243
 #: datacook/app/controllers/project.py:263
 #: datacook/app/controllers/project.py:305
 msgid "{title} needs the extra {extra!r}"
 msgstr ""
 
-#: datacook/app/actions.py:78
+#: datacook/app/actions.py:79
 msgid "Select a step first: the new step is added after it."
 msgstr ""
 
-#: datacook/app/actions.py:80
+#: datacook/app/actions.py:81
 #, python-brace-format
 msgid "{title} needs a second table."
 msgstr ""
 
-#: datacook/app/actions.py:82
+#: datacook/app/actions.py:83
 msgid "Ops with more than two inputs are not supported yet."
 msgstr ""
 
-#: datacook/app/actions.py:191
+#: datacook/app/actions.py:192
 msgid "needs the extra {extra!r}"
 msgstr ""
 
-#: datacook/app/actions.py:198
+#: datacook/app/actions.py:199
 msgid "Command palette…"
 msgstr ""
 
-#: datacook/app/actions.py:199
+#: datacook/app/actions.py:200
 msgid "Edit step…"
 msgstr ""
 
-#: datacook/app/actions.py:200
+#: datacook/app/actions.py:201
 msgid "Discard preview"
 msgstr ""
 
-#: datacook/app/actions.py:201 datacook/app/docks/params.py:330
+#: datacook/app/actions.py:202 datacook/app/docks/params.py:330
 msgid "Search operations…"
 msgstr ""
 
-#: datacook/app/actions.py:252
+#: datacook/app/actions.py:253
 #, python-brace-format
 msgid "Transform '{column}'"
 msgstr ""
 
-#: datacook/app/actions.py:311
+#: datacook/app/actions.py:307
 msgid "Second table (right side):"
 msgstr ""
 
-#: datacook/app/actions.py:326
+#: datacook/app/actions.py:312
 msgid "Tables to add after the current one:"
 msgstr ""
 
@@ -81,13 +81,13 @@ msgstr ""
 msgid "Add step"
 msgstr ""
 
-#: datacook/app/commands.py:94 datacook/app/docks/nodetree.py:614
-#: datacook/app/docks/nodetree.py:622
+#: datacook/app/commands.py:94 datacook/app/docks/nodetree.py:640
+#: datacook/app/docks/nodetree.py:648
 msgid "Delete step"
 msgstr ""
 
-#: datacook/app/commands.py:126 datacook/app/docks/nodetree.py:616
-#: datacook/app/docks/nodetree.py:623
+#: datacook/app/commands.py:126 datacook/app/docks/nodetree.py:642
+#: datacook/app/docks/nodetree.py:649
 msgid "Delete step (keep following steps)"
 msgstr ""
 
@@ -457,7 +457,7 @@ msgstr ""
 msgid "Warning"
 msgstr ""
 
-#: datacook/app/docks/messages.py:45 datacook/app/docks/nodetree.py:51
+#: datacook/app/docks/messages.py:45 datacook/app/docks/nodetree.py:53
 msgid "Error"
 msgstr ""
 
@@ -481,84 +481,85 @@ msgstr ""
 msgid "Messages"
 msgstr ""
 
-#: datacook/app/docks/nodetree.py:52
+#: datacook/app/docks/nodetree.py:54
 msgid "Computing"
 msgstr ""
 
-#: datacook/app/docks/nodetree.py:53
+#: datacook/app/docks/nodetree.py:55
 msgid "Pinned (in use)"
 msgstr ""
 
-#: datacook/app/docks/nodetree.py:54
+#: datacook/app/docks/nodetree.py:56
 msgid "In memory"
 msgstr ""
 
-#: datacook/app/docks/nodetree.py:55
+#: datacook/app/docks/nodetree.py:57
 msgid "Not computed"
 msgstr ""
 
-#: datacook/app/docks/nodetree.py:71
+#: datacook/app/docks/nodetree.py:73 datacook/app/docks/tables.py:35
 msgid "Shape"
 msgstr ""
 
-#: datacook/app/docks/nodetree.py:71 datacook/app/docks/schema.py:58
+#: datacook/app/docks/nodetree.py:73 datacook/app/docks/schema.py:58
 msgid "Size"
 msgstr ""
 
-#: datacook/app/docks/nodetree.py:71 datacook/engine/ops/strings.py:94
+#: datacook/app/docks/nodetree.py:73 datacook/engine/ops/strings.py:94
 msgid "Step"
 msgstr ""
 
-#: datacook/app/docks/nodetree.py:235
-#, python-brace-format
-msgid "New: {title}"
-msgstr ""
-
-#: datacook/app/docks/nodetree.py:415
+#: datacook/app/docks/nodetree.py:126
 #, python-brace-format
 msgid "Upstream error in step {name}"
 msgstr ""
 
-#: datacook/app/docks/nodetree.py:515
+#: datacook/app/docks/nodetree.py:272
+#, python-brace-format
+msgid "New: {title}"
+msgstr ""
+
+#: datacook/app/docks/nodetree.py:527
 msgid "New step, not applied yet: set its options, then Apply"
 msgstr ""
 
-#: datacook/app/docks/nodetree.py:530
+#: datacook/app/docks/nodetree.py:542
 #, python-brace-format
 msgid "{name} (editing)"
 msgstr ""
 
-#: datacook/app/docks/nodetree.py:534
+#: datacook/app/docks/nodetree.py:546
 msgid "Being edited, not applied yet: change its options, then Apply"
 msgstr ""
 
-#: datacook/app/docks/nodetree.py:556
+#: datacook/app/docks/nodetree.py:568 datacook/app/docks/tables.py:192
 #, python-brace-format
 msgid "Rename failed: {error}"
 msgstr ""
 
-#: datacook/app/docks/nodetree.py:611 datacook/app/docks/nodetree.py:619
+#: datacook/app/docks/nodetree.py:637 datacook/app/docks/nodetree.py:645
+#: datacook/app/docks/tables.py:221 datacook/app/docks/tables.py:235
 msgid "Rename"
 msgstr ""
 
-#: datacook/app/docks/nodetree.py:612 datacook/app/docks/nodetree.py:620
+#: datacook/app/docks/nodetree.py:638 datacook/app/docks/nodetree.py:646
 msgid "Comment…"
 msgstr ""
 
-#: datacook/app/docks/nodetree.py:613 datacook/app/docks/nodetree.py:621
+#: datacook/app/docks/nodetree.py:639 datacook/app/docks/nodetree.py:647
 msgid "Branch from here"
 msgstr ""
 
-#: datacook/app/docks/nodetree.py:670
+#: datacook/app/docks/nodetree.py:696
 #, python-brace-format
 msgid "Add a step to branch from {name}"
 msgstr ""
 
-#: datacook/app/docks/nodetree.py:685
+#: datacook/app/docks/nodetree.py:711
 msgid "Comment"
 msgstr ""
 
-#: datacook/app/docks/nodetree.py:745
+#: datacook/app/docks/nodetree.py:771
 msgid "Steps"
 msgstr ""
 
@@ -711,7 +712,7 @@ msgid "DataCook recipe"
 msgstr ""
 
 #: datacook/app/docks/recipes.py:101 datacook/app/docks/recipes.py:252
-#: datacook/app/docks/schema.py:55
+#: datacook/app/docks/schema.py:55 datacook/app/docks/tables.py:35
 msgid "Name"
 msgstr ""
 
@@ -937,6 +938,14 @@ msgstr ""
 msgid "Columns"
 msgstr ""
 
+#: datacook/app/docks/tables.py:35
+msgid "Last step"
+msgstr ""
+
+#: datacook/app/docks/tables.py:272
+msgid "Tables"
+msgstr ""
+
 #: datacook/app/mainwindow.py:35
 msgid "&File"
 msgstr ""
@@ -961,15 +970,15 @@ msgstr ""
 msgid "No data view installed"
 msgstr ""
 
-#: datacook/app/mainwindow.py:190
+#: datacook/app/mainwindow.py:195
 msgid "Undo"
 msgstr ""
 
-#: datacook/app/mainwindow.py:191
+#: datacook/app/mainwindow.py:196
 msgid "Redo"
 msgstr ""
 
-#: datacook/app/mainwindow.py:212
+#: datacook/app/mainwindow.py:217
 msgid "Untitled"
 msgstr ""
 
@@ -1202,6 +1211,10 @@ msgstr ""
 
 #: datacook/app/widgets/sampledialog.py:215
 msgid "Online sample dataset (fetched on demand)."
+msgstr ""
+
+#: datacook/app/widgets/tablechooser.py:75
+msgid "Show all steps"
 msgstr ""
 
 #: datacook/engine/categories.py:16

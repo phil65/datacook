@@ -134,7 +134,7 @@ ported, its open part is in the list below. The old op catalogue (95 method clas
 
 | Feature | Old | Status |
 |---|---|---|
-| Dataset list (Title, Rows, Features, Last operation, Index) | `models/datasetmanagermodel.py`, `gui/trees/datasettree.py` | ported: Steps tree (Step, Shape, Size, badges) `docks/nodetree.py` |
+| Dataset list (Title, Rows, Features, Last operation, Index) | `models/datasetmanagermodel.py`, `gui/trees/datasettree.py` | ported: Tables dock (Name, Last step, Shape; size in the tooltip): the end of every line of steps (`docks/tables.py`, `engine/tables.py`, `docs/design/tables-dock.md`); Index dropped (no index) |
 | Sort the dataset list by column, reorder by drag | `gui/trees/basehistoryitemtree.py` | open (O5, minor) |
 | Add dataset > From file (format by extension) | `gui/datasetwidget.py`, `gui/guihelpers.py` | ported: File > Open data file + reader dialog with preview (`controllers/project.py`, `widgets/readerdialog.py`, `engine/formats.py`) |
 | Import several files / a folder at once | `gui/trees/basehistoryitemtree.py` | open (O2) |
@@ -144,7 +144,7 @@ ported, its open part is in the list below. The old op catalogue (95 method clas
 | Load / Save project (Ctrl+L / Ctrl+S; YAML of histories, replayed) | `gui/pages/datasetspage.py` | ported: File > New / Open / Save (As) project, Open recent (JSON node records, `engine/project.py`) |
 | Auto-save of all datasets on exit | `gui/pages/datasetspage.py` | open (O10) |
 | Open dataset as read-only tab (Shift+Return), detachable tabs, Ctrl+W | `actions/datasetactions.py`, `gui/pages/datasetspage.py` | open (O7) |
-| Rename dataset (`{i}` / `{name}` templates) | `actions/datasetactions.py` | ported: Rename step (F2); templates open (O8) |
+| Rename dataset (`{i}` / `{name}` templates) | `actions/datasetactions.py` | ported: Rename (F2) in the Tables dock or the Steps tree; templates open (O8) |
 | Apply an action to several selected datasets | `gui/baseitemview.py` | open (O8) |
 | Duplicate dataset (Ctrl+D) | `actions/datasetactions.py` | ported differently: "Branch from here" (no copy) |
 | Remove dataset (Del) | `actions/datasetactions.py` | ported: Delete step (Del, subtree, undoable) |

@@ -140,13 +140,18 @@ class MainWindow(QtWidgets.QMainWindow):
             ("right", DOCK_SIZES["right"], horizontal),
             ("bottom", DOCK_SIZES["bottom"], vertical),
         ):
-            docks = [
-                self.docks[spec.id]
+            specs = [
+                spec
                 for spec in self.specs.values()
                 if spec.area == area and spec.id in self.docks and not spec.tabify_with
             ]
+            docks = [self.docks[spec.id] for spec in specs]
             if docks:
                 self.resizeDocks(docks, [size] * len(docks), orientation)
+            if len(docks) > 1 and area != "bottom":  # stacked
+                total = sum(spec.stretch for spec in specs)
+                heights = [self.height() * spec.stretch // total for spec in specs]
+                self.resizeDocks(docks, heights, vertical)
 
     def menu(self, key: str, title: object = None) -> QtWidgets.QMenu:
         """The menu `key` ("file", "edit", "view", "steps", "help" or a new one)."""
