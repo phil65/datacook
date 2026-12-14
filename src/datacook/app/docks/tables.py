@@ -83,12 +83,16 @@ class TablesModel(QtCore.QAbstractTableModel):
         common = min(old_end, new_end)
         self.syncing = True
         try:
-            old[start:common] = new[start:common]
+            # remove first, then replace: no id is ever in two rows
             if old_end > common:
                 self.beginRemoveRows(_ROOT, common, old_end - 1)
                 del old[common:old_end]
                 self.endRemoveRows()
-            elif new_end > common:
+            if common > start:
+                old[start:common] = new[start:common]
+                last = self.index(common - 1, len(HEADERS) - 1)
+                self.dataChanged.emit(self.index(start, 0), last)
+            if new_end > common:
                 self.beginInsertRows(_ROOT, common, new_end - 1)
                 old[common:common] = new[common:new_end]
                 self.endInsertRows()

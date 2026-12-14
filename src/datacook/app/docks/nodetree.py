@@ -571,16 +571,23 @@ class NodeTreeModel(QtCore.QAbstractItemModel):
 
 
 class RenameDelegate(QtWidgets.QStyledItemDelegate):
-    """Fills an open editor once.
+    """Binds an open name editor to its node: filled once, committed only to that node.
 
     A background result repaints its row (`dataChanged`), and Qt then sets the editor's text
-    again: without this, a rename being typed would be lost.
+    again: a rename being typed would be lost. And when the tree changes while an editor is
+    open, its row can show another node by the time Qt commits it: that rename is dropped.
     """
 
     def setEditorData(self, editor: QtWidgets.QWidget, index: Index) -> None:  # noqa: N802
-        if not editor.property("filled"):
+        if editor.property("node") is None:
             super().setEditorData(editor, index)
-            editor.setProperty("filled", True)
+            editor.setProperty("node", index.data(NODE_ID_ROLE))
+
+    def setModelData(  # noqa: N802
+        self, editor: QtWidgets.QWidget, model: QtCore.QAbstractItemModel, index: Index
+    ) -> None:
+        if editor.property("node") == index.data(NODE_ID_ROLE):
+            super().setModelData(editor, model, index)
 
 
 class NodeTreeWidget(QtWidgets.QWidget):

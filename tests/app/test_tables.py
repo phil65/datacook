@@ -245,6 +245,35 @@ def test_background_result_keeps_the_typed_name(
     assert editor.text() == "Revenue"
 
 
+def test_open_rename_never_lands_on_another_table(app: AppController, tables: TablesWidget) -> None:
+    root = _source(app, "root")
+    x = _head(app, root, "x")
+    a = _head(app, x, "a")
+    b = _head(app, root, "b")
+    drain(app)
+    app.state.current = a
+    tables.edit_name()
+    _editor(tables.view).setText("typed")
+    app.commands.remove_step(x)  # e.g. from the menu: the rows swap, the editor stays open
+    drain(app)
+    assert tables.model.ids() == [b, a]
+    assert [row[0] for row in _rows(tables)] == ["b", "a"]
+    assert _selected(tables) == a
+
+
+def test_rows_are_consistent_during_removal(app: AppController, tables: TablesWidget) -> None:
+    a, b, c = _source(app), _source(app), _source(app)
+    drain(app)
+    seen: list[list[str]] = []
+    tables.model.rowsAboutToBeRemoved.connect(lambda *_: seen.append(tables.model.ids()))
+    app.commands.remove_subtree(a)
+    app.commands.remove_subtree(b)
+    d = _source(app)
+    drain(app)
+    assert tables.model.ids() == [c, d]
+    assert all(len(set(ids)) == len(ids) for ids in seen)
+
+
 # --- main window ----------------------------------------------------------------------------
 def test_dock_sits_above_the_steps(qtbot, app: AppController) -> None:
     modules = (

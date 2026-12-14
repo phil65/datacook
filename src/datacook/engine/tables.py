@@ -77,9 +77,10 @@ def table_name(session: TreeReader, node_id: str) -> str:
 def _source_name(params: Params) -> str:
     """File name (and sheet) or dataset name of a reader's params ("" if it has none)."""
     name = sheet = ""
+    values = dict(params)  # no copies: called for every repaint of an unnamed table
     for field, info in type(params).model_fields.items():
         extra = info.json_schema_extra if isinstance(info.json_schema_extra, dict) else {}
-        value = params.model_dump(include={field})[field]
+        value = values[field]
         match extra.get("widget"):
             case "file" | "vega_dataset" if isinstance(value, str):
                 # reads both separators: projects move between Windows and the rest

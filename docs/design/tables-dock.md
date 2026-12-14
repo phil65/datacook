@@ -46,7 +46,8 @@ never computes anything: the shape is empty until a table was computed once.
 - F2 renames the table's last step (`commands.rename`, undoable). No delete: deleting the last
   step would turn the table into the one before it, not remove it.
 - `RenameDelegate` (shared with the Steps tree): Qt sets an open editor's text again on every
-  `dataChanged`, so a background result used to wipe a rename being typed.
+  `dataChanged`, so a background result used to wipe a rename being typed. It also drops a
+  rename whose row shows another table by the time Qt commits it.
 
 ## Merge / concat: `app/widgets/tablechooser.py`
 
