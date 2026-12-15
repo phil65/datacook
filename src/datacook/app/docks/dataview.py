@@ -373,6 +373,7 @@ class DataView(QtWidgets.QWidget):
             value=value,
             selected=selected,
             missing_count=frames.known_null_count(frame, column),
+            missing=frames.cell_missing(frame, column, value),
         )
 
     def cell_menu(self, row: int, column: int) -> QtWidgets.QMenu | None:
@@ -395,17 +396,20 @@ class DataView(QtWidgets.QWidget):
                 if entry is None:
                     menu.addSeparator()
                 elif entry.record is not None or op_actions is not None:
-                    action = menu.addAction(_icon(entry.icon), entry.text)
+                    text = entry.text.replace("&", "&&")  # not a mnemonic: "R&D"
+                    action = menu.addAction(_icon(entry.icon), text)
                     action.setObjectName(f"cell-{entry.key}")
                     action.triggered.connect(
-                        lambda _checked=False, e=entry: self.run_cell_action(e)
+                        lambda _checked=False, e=entry, n=page.slot.node_id: self.run_cell_action(
+                            e, n
+                        )
                     )
             if menu.actions():
                 menu.addSeparator()
         value = frames.cell(frame, page.model.source_row(row), column)
         copy = menu.addAction(_icon("mdi.content-copy"), str(_("Copy value")))
         copy.setObjectName("cell-copy")
-        copy.setEnabled(not frames.is_missing(value))
+        copy.setEnabled(not frames.cell_missing(frame, column, value))
         copy.triggered.connect(lambda: _set_clipboard(str(value)))
         if page.selected_cell_count() > 1:
             copy_all = menu.addAction(str(_("Copy selection")))
@@ -418,13 +422,19 @@ class DataView(QtWidgets.QWidget):
             menu.addMenu(op_actions.column_menu(str(label), menu))
         return menu
 
-    def run_cell_action(self, entry: cellactions.CellAction) -> str | None:
+    def run_cell_action(
+        self, entry: cellactions.CellAction, node_id: str | None = None
+    ) -> str | None:
         """Add the entry's step after the current one (selected), or start its op form.
 
-        Returns the new step's id (None: a form was opened, or it failed).
+        `node_id`: the step the menu was built for; nothing happens if another one is
+        current by now (e.g. an agent changed the selection while the menu was open).
+        Returns the new step's id (None: a form was opened, or nothing was added).
         """
         current = self.app.state.current
         if current is None or current not in self.app.session:
+            return None
+        if node_id is not None and node_id != current:
             return None
         if entry.record is None:
             op_actions = getattr(self.window(), "op_actions", None)

@@ -49,6 +49,8 @@ class CellInfo:
     """Values of the selected cells in the same column (empty: only the clicked one)."""
     missing_count: int | None = None
     """Missing values in the column (None: not known without a scan)."""
+    missing: bool | None = None
+    """The clicked cell is missing (None: `frames.is_missing(value)`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,7 +74,8 @@ type Entry = CellAction | None
 
 def cell_actions(cell: CellInfo) -> list[Entry]:
     """The step actions for a cell (separators between groups, none at the ends)."""
-    if frames.is_missing(cell.value):
+    missing_ = frames.is_missing(cell.value) if cell.missing is None else cell.missing
+    if missing_:
         groups = [_missing_actions(cell)]
     else:
         typed = scalars.from_python(cell.value)
@@ -192,6 +195,8 @@ def _compared(cell: CellInfo, typed: tuple[Scalar, ValueType]) -> bool:
     value, value_type = typed
     if not scalars.is_ordered(value, value_type):
         return False
+    if cell.kind == "category":  # unordered categories compare only for equality
+        return False
     return cell.kind in COMPARED_KINDS or value_type == "time"
 
 
@@ -258,7 +263,7 @@ def _compare_actions(
 
 def _day_actions(cell: CellInfo) -> list[Entry]:
     """Timestamps: rows of the same day, from that day, until that day (calendar days)."""
-    bounds = scalars.day_bounds(cell.value)
+    bounds = None if cell.kind == "category" else scalars.day_bounds(cell.value)
     if bounds is None:
         return []
     start, end = bounds

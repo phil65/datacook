@@ -510,11 +510,24 @@ def cells(frame: Frame, rows: Sequence[int], column: int) -> list[Any]:
 
 
 def is_missing(value: Any) -> bool:
-    """Whether a cell value (`cell()`) is a missing value."""
+    """Whether a cell value (`cell()`) is a missing value as pandas sees it (also NaN).
+
+    See `cell_missing()` for a cell of an Arrow column (NaN is a value there).
+    """
     try:
         return bool(pd.isna(value))
     except TypeError, ValueError:  # list-like values: not one missing value
         return False
+
+
+def cell_missing(frame: Frame, column: int, value: Any) -> bool:
+    """Whether `value` from the column at `column` is missing.
+
+    Arrow columns: only a null (NaN is a value there, `ops/missing.py`); else `is_missing()`.
+    """
+    if isinstance(frame.dtypes.iloc[column], pd.ArrowDtype):
+        return value is None or value is pd.NA
+    return is_missing(value)
 
 
 def known_null_count(frame: Frame, column: int) -> int | None:

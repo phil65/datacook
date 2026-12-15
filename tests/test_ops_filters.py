@@ -9,6 +9,7 @@ import datetime as dt
 
 import pandas as pd
 import pyarrow as pa
+import pydantic
 import pytest
 
 from datacook.engine import default_ops, parser
@@ -199,3 +200,25 @@ def test_day_bounds_follow_the_time_zone() -> None:
     assert scalars.day_bounds(stamp) == ("2024-03-31 00:00:00+01:00", "2024-04-01 00:00:00+02:00")
     assert scalars.day_bounds(dt.date(2024, 3, 1)) is None
     assert scalars.day_bounds(pd.NaT) is None
+
+
+def test_day_bounds_with_dst_at_midnight() -> None:
+    """Havana: 2024-03-10 00:00 does not exist, 2024-11-03 00:00 exists twice."""
+    spring = pd.Timestamp("2024-03-10 10:00", tz="America/Havana")
+    assert scalars.day_bounds(spring) == ("2024-03-10 01:00:00-04:00", "2024-03-11 00:00:00-04:00")
+    before = pd.Timestamp("2024-03-09 10:00", tz="America/Havana")
+    assert scalars.day_bounds(before)[1] == "2024-03-10 01:00:00-04:00"
+    autumn = pd.Timestamp("2024-11-03 10:00", tz="America/Havana")
+    assert scalars.day_bounds(autumn)[0] == "2024-11-03 00:00:00-04:00"  # the first midnight
+
+
+def test_unknown_value_type_and_tuples() -> None:
+    with pytest.raises(pydantic.ValidationError):
+        rows.FilterCompare.Params(column="t", value="2024-03-01", value_type="datetime")
+    params = rows.FilterIsIn.Params(column="d", values=("2024-03-01",), value_type="date")
+    assert params.values == ["2024-03-01"]
+
+
+def test_non_finite_floats_are_no_typed_values() -> None:
+    assert scalars.from_python(float("inf")) is None
+    assert scalars.from_python(float("nan")) is None

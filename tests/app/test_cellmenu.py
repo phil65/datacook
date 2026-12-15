@@ -302,3 +302,36 @@ def test_german_texts(view: DataView, app: AppController, step: str) -> None:
         assert menu["keep-value"].text() != "Keep rows with this value"
     finally:
         i18n.set_language(None)
+
+
+def test_category_values_only_compare_for_equality() -> None:
+    stamp = pd.Timestamp("2024-03-01 10:00")
+    keys = {a.key for a in cell_actions(CellInfo("c", "category", stamp)) if a is not None}
+    assert {"keep-value", "remove-value"} <= keys
+    assert not keys & {"min", "max", "same-day", "from-day", "until-day"}
+    keys = {a.key for a in cell_actions(CellInfo("c", "category", dt.time(8))) if a is not None}
+    assert "min" not in keys
+
+
+def test_nan_in_an_arrow_column_is_no_missing_value() -> None:
+    nan = float("nan")
+    assert cell_actions(CellInfo("x", "number", nan, missing=False)) == []  # Copy only
+    keys = {a.key for a in cell_actions(CellInfo("x", "number", nan)) if a is not None}
+    assert keys == {"keep-missing", "remove-missing"}  # NumPy column: NaN is missing
+
+
+def test_ampersands_and_a_changed_selection(
+    view: DataView, app: AppController, fake: FakeSession, step: str
+) -> None:
+    other = app.commands.add_node(rows.Head.record(n=2), [step])
+    fake.put(other, pd.DataFrame({"R&D": pd.Series([1, 2], dtype="int64[pyarrow]")}))
+    drain(app)
+    app.state.current = other
+    menu = _menu(view, 0, "R&D")
+    assert menu["min"].text() == "Keep rows where R&&D ≥ 1 (as minimum)"  # shown as "R&D"
+    app.state.current = step  # changed while the menu was open (e.g. by an agent)
+    drain(app)
+    menu["min"].trigger()
+    drain(app)
+    assert app.state.current == step
+    assert len(app.session.nodes()) == 2  # nothing added

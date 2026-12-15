@@ -32,6 +32,9 @@ if TYPE_CHECKING:
 type Scalar = bool | int | float | str
 type ValueType = Literal["value", "timestamp", "date", "time", "timedelta"]
 
+TYPED: tuple[ValueType, ...] = ("timestamp", "date", "time", "timedelta")
+"""Value types written as text in the params."""
+
 _ERRORS = {
     "timestamp": _("Enter a date and time, e.g. 2024-03-01 12:00."),
     "date": _("Enter a date, e.g. 2024-03-01."),
@@ -194,7 +197,8 @@ def from_nodes(nodes: Sequence[ast.expr]) -> tuple[list[Scalar], ValueType]:
 def from_python(value: Any) -> tuple[Scalar, ValueType] | None:  # noqa: PLR0911
     """A cell value (pandas / NumPy / Python scalar) as `(param value, value type)`.
 
-    None for missing values and types without a typed form (`Decimal`, lists, bytes, ...).
+    None for missing values, NaN / infinite floats and types without a typed form
+    (`Decimal`, lists, bytes, ...).
     """
     if value is None or value is pd.NA or value is pd.NaT:
         return None
@@ -208,8 +212,8 @@ def from_python(value: Any) -> tuple[Scalar, ValueType] | None:  # noqa: PLR0911
     match value:
         case bool() | int() | str():
             return value, "value"
-        case float():
-            return value, "value"
+        case float():  # NaN / inf: not in JSON params (pydantic writes null)
+            return (value, "value") if math.isfinite(value) else None
         case dt.datetime():  # pd.Timestamp too
             return str(pd.Timestamp(value)), "timestamp"
         case dt.date():
@@ -249,9 +253,13 @@ def day_bounds(value: Any) -> tuple[str, str] | None:
     stamp = pd.Timestamp(value) if isinstance(value, dt.datetime) else None
     if not isinstance(stamp, pd.Timestamp):  # NaT is no Timestamp
         return None
-    start = stamp.normalize()
-    end = (start + pd.DateOffset(days=1)).normalize()
-    return str(start), str(end)
+    day = stamp.tz_localize(None).normalize() if stamp.tz is not None else stamp.normalize()
+    bounds = [day, day + pd.DateOffset(days=1)]
+    if stamp.tz is not None:  # a midnight that does not exist / exists twice (DST at 00:00)
+        bounds = [
+            b.tz_localize(stamp.tz, nonexistent="shift_forward", ambiguous=True) for b in bounds
+        ]
+    return str(bounds[0]), str(bounds[1])
 
 
 def display(value: Scalar, value_type: ValueType, width: int = 32) -> str:

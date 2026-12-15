@@ -499,14 +499,15 @@ class _TypedValues(base.Params):
     @classmethod
     def _normalize(cls, data: Any) -> Any:
         """Dates, times and durations in their canonical text (the code reads back the same)."""
-        if not isinstance(data, dict) or data.get("value_type", "value") == "value":
-            return data
-        value_type = data["value_type"]
+        value_type = data.get("value_type", "value") if isinstance(data, dict) else "value"
+        if value_type not in scalars.TYPED:
+            return data  # plain values, or an unknown type: pydantic's own error
+        assert isinstance(data, dict)
         fields = [f for f in _VALUE_FIELDS if f in data]
         updates: dict[str, Any] = {}
         for name in fields:
             value = data[name]
-            if isinstance(value, list):
+            if isinstance(value, (list, tuple)):
                 updates[name] = scalars.normalize_all(value, value_type)
             else:
                 updates[name] = scalars.normalize(value, value_type)
