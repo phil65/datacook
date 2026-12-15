@@ -3,13 +3,14 @@
 import ast
 from typing import TYPE_CHECKING, Any, Literal
 
+import pydantic
 from pydantic import Field
 lazy import numpy as np
 lazy import pandas as pd
 lazy import pyarrow as pa
 
 from datacook.engine import categories, frames
-from datacook.engine.ops import base
+from datacook.engine.ops import base, expressions
 from datacook.i18n import N_, _
 
 
@@ -31,12 +32,28 @@ class FilterRows(base.CallOp):
     class Params(base.Params):
         expr: str = Field(title=N_("Expression"), min_length=1, examples=["a > 0 and b == 'x'"])
 
+        @pydantic.field_validator("expr")
+        @classmethod
+        def _only_table_values(cls, value: str) -> str:
+            expressions.check(value)
+            return value
+
+    @classmethod
+    def params_from_call(cls, args: list[Any], kwargs: dict[str, Any]) -> base.Params | None:
+        if not expressions.is_safe(args[0] if args else kwargs.get("expr")):
+            return None  # more than a filter on the table: kept as custom code
+        return super().params_from_call(args, kwargs)
+
+    @classmethod
+    def apply_kwargs(cls, params: Params) -> dict[str, Any]:
+        return expressions.empty_scope()
+
     @classmethod
     def _mask(cls, params: Params, frame: Frame) -> Any:
         """The `eval` result `query` selects with; None: leave it to `query` itself."""
-        if frame.columns.has_duplicates or "@" in params.expr:  # query's own resolution
+        if frame.columns.has_duplicates:  # query's own resolution
             return None
-        return frame.eval(params.expr, target=None)
+        return frame.eval(params.expr, target=None, **cls.apply_kwargs(params))
 
     @classmethod
     def apply(cls, params: Params, *inputs: Frame) -> Frame:

@@ -11,9 +11,15 @@
 - **Import recipe**: run it as saved, or once per chosen file (the reader's path swapped).
 - **Library**: rename, edit the description, delete, merge (a new recipe: the selected ones
   one after the other), import / export `.datacookrecipe` files.
+- **Code**: the details pane marks steps that run code and shows their code. Applying or
+  running a recipe whose code the user has not approved (`AppSettings.trusted_code`) asks
+  first (`ask_code_trust`, the code dialog of `widgets/codetrust.py`: Run code / Cancel).
+  Recipes made here from steps of the session count as approved, unless the session has
+  steps whose code did not run yet.
 
 Dialogs are replaceable hooks on `RecipeController` (`ask_text`, `ask_paths`,
-`ask_save_path`, `ask_targets`, `confirm`), so tests run without modal dialogs.
+`ask_save_path`, `ask_targets`, `confirm`, `ask_code_trust`), so tests run without modal
+dialogs.
 """
 
 import pathlib
@@ -23,11 +29,13 @@ lazy import html
 from prettyqt.qt import QtCore, QtGui, QtWidgets
 from prettyqt.widgets import activate_dock
 
+from datacook.app import trust as app_trust
 from datacook.app.uimodules import DockSpec
-from datacook.engine import recipes
+from datacook.engine import recipes, trust
 from datacook.engine.recipes import RecipeError, RecipeLibrary
 from datacook.i18n import _
 lazy from datacook.app.docks.nodetree import node_label
+lazy from datacook.app.widgets.codetrust import ask_code_trust
 lazy from datacook.core.application import DATA_DIR
 lazy from datacook.engine.formats import FormatRegistry
 
@@ -38,6 +46,7 @@ if TYPE_CHECKING:
 
     from datacook.app.controllers import AppController
     from datacook.app.mainwindow import MainWindow
+    from datacook.app.widgets.codetrust import TrustChoice
     from datacook.engine.recipes import Recipe
 
 
@@ -73,6 +82,9 @@ class RecipeController(QtCore.QObject):
         self.ask_save_path: Callable[[str, str], str | None] = self._ask_save_path
         self.ask_targets: Callable[[Recipe], list[str] | None] = self._ask_targets
         self.confirm: Callable[[str], bool] = self._confirm
+        self.ask_code_trust: Callable[[list[trust.CodeStep], str, bool], TrustChoice] = (
+            self._ask_code_trust
+        )
 
     def parent_widget(self) -> QtWidgets.QWidget | None:
         parent = self.parent()
@@ -114,10 +126,30 @@ class RecipeController(QtCore.QObject):
         except (RecipeError, OSError) as e:
             self._error(e, nid)
             return None
+        if not self.app.session.blocked_ids():  # code the user ran or wrote: approved
+            self._remember(self.code_steps(recipe))
         self.library_changed.emit()
         msg = _("Recipe {name!r} saved ({n} steps)")
         self.app.notify(str(msg).format(name=recipe.name, n=len(recipe.steps)), "info", nid)
         return path
+
+    # --- code --------------------------------------------------------------------------
+    def code_steps(self, recipe: Recipe) -> list[trust.CodeStep]:
+        return trust.recipe_code_steps(recipe, self.app.session.registry)
+
+    def _remember(self, steps: list[trust.CodeStep]) -> None:
+        settings = self.app.state.settings
+        self.app.state.update_settings(trusted_code=app_trust.remembered(settings, steps))
+
+    def allow_code(self, recipe: Recipe) -> bool:
+        """True if the recipe has no code, approved code, or the user approves it now."""
+        steps = self.code_steps(recipe)
+        if app_trust.is_trusted(self.app.state.settings, steps):
+            return True
+        if self.ask_code_trust(steps, recipe.name, False) != "run":
+            return False
+        self._remember(steps)
+        return True
 
     # --- applying ----------------------------------------------------------------------
     def apply(self, recipe: Recipe, targets: Sequence[str] | None = None) -> list[str] | None:
@@ -126,6 +158,8 @@ class RecipeController(QtCore.QObject):
         Targets whose columns are unknown (never computed) are computed first on the view
         pool; the recipe is then applied when they are done (`applied` signal).
         """
+        if not self.allow_code(recipe):
+            return None
         if recipe.is_import:
             return self.run_import(recipe)
         if targets is None:
@@ -174,7 +208,11 @@ class RecipeController(QtCore.QObject):
             return None
         return self._add(recipe, plans)
 
-    def _add(self, recipe: Recipe, plans: Sequence[Sequence[recipes.PlannedNode]]) -> list[str]:
+    def _add(
+        self, recipe: Recipe, plans: Sequence[Sequence[recipes.PlannedNode]]
+    ) -> list[str] | None:
+        if not self.allow_code(recipe):  # every apply ends here (asked before: approved)
+            return None
         ids: list[str] = []
         text = str(_("Apply recipe {name}")).format(name=recipe.name)
         with self.app.commands.macro(text):
@@ -193,6 +231,8 @@ class RecipeController(QtCore.QObject):
 
     def apply_to_chosen(self, recipe: Recipe) -> list[str] | None:
         """Ask for the steps to apply to (several at once)."""
+        if not self.allow_code(recipe):
+            return None
         if recipe.is_import:
             return self.import_files(recipe)
         targets = self.ask_targets(recipe)
@@ -213,6 +253,8 @@ class RecipeController(QtCore.QObject):
         self, recipe: Recipe, paths: Sequence[str | pathlib.Path] | None = None
     ) -> list[str] | None:
         """An import recipe once per file: one new root (+ the recipe's steps) each."""
+        if not self.allow_code(recipe):
+            return None
         if paths is None:
             exts = sorted({
                 e
@@ -331,6 +373,11 @@ class RecipeController(QtCore.QObject):
         )
         return path or None
 
+    def _ask_code_trust(
+        self, steps: list[trust.CodeStep], source: str, allow_hold: bool
+    ) -> TrustChoice:
+        return ask_code_trust(self.parent_widget(), steps, source, allow_hold=allow_hold)
+
     def _confirm(self, text: str) -> bool:
         buttons = QtWidgets.QMessageBox.StandardButton
         answer = QtWidgets.QMessageBox.question(
@@ -388,6 +435,10 @@ class TargetDialog(QtWidgets.QDialog):
 # --- dock ----------------------------------------------------------------------------------
 
 
+CODE_COLOR = "#cb4b16"
+CODE_BACKGROUND = "rgba(128, 128, 128, 40)"
+
+
 def describe(recipe: Recipe, registry: Any) -> str:
     """HTML summary of a recipe (details pane)."""
 
@@ -414,14 +465,31 @@ def describe(recipe: Recipe, registry: Any) -> str:
         cols = ", ".join(f"<code>{html.escape(c)}</code>" for c in recipe.required_columns)
         label = str(_("Required columns"))
         parts.append(f"<p style='margin:0 0 8px 0;'><b>{label}:</b> {cols}</p>")
+    code = {int(s.key) - 1: s.code for s in trust.recipe_code_steps(recipe, registry)}
+    if code:
+        warning = _("Contains Python code. Check it before you apply the recipe.")
+        parts.append(
+            f"<p style='color:{CODE_COLOR}; font-weight:600; margin:0 0 8px 0;'>"
+            f"{html.escape(str(warning))}</p>"
+        )
     items = []
-    for step in recipe.steps:
-        text = html.escape(step.name or title(step.record.op_id))
+    for i, step in enumerate(recipe.steps):
+        op_title = title(step.record.op_id)
+        text = html.escape(step.name or op_title)
+        if step.name and step.name != op_title:  # the op, not only a free-text name
+            text += f" <span style='color:gray'>({html.escape(op_title)})</span>"
         sources = [
             str(_("input")) if ref == recipes.INPUT else str(int(ref) + 1) for ref in step.inputs
         ]
         suffix = f" <span style='color:gray'>← {', '.join(sources)}</span>" if sources else ""
-        items.append(f"<li style='margin-bottom:2px;'>{text}{suffix}</li>")
+        line = f"{text}{suffix}"
+        if i in code:  # marked in the warning colour, its code below
+            line = (
+                f"<span style='color:{CODE_COLOR}; font-weight:600;'>{line}</span>"
+                f"<pre style='white-space:pre-wrap; margin:2px 0 6px 0; "
+                f"background-color:{CODE_BACKGROUND};'>{html.escape(code[i].strip())}</pre>"
+            )
+        items.append(f"<li style='margin-bottom:2px;'>{line}</li>")
     parts.append(f"<ol style='margin:4px 0 8px 0; padding-left:20px;'>{''.join(items)}</ol>")
     if recipe.created:
         label = str(_("Created"))

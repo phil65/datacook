@@ -27,6 +27,10 @@ Event and threading contract (the app's views build on this):
   `request(node_id)` runs it on the session's executor and returns a `Request` (a future
   with cooperative cancellation: checked between steps of a chain, an op that already runs
   finishes first).
+- **Code from files.** `block_code(ids)` keeps steps whose code the user has not approved
+  from running (`engine.trust`): computing them, the steps after them or a preview of the
+  same record raises `trust.CodeBlocked` (an `OpError`, recorded and sent as ERROR like any
+  failure) until `unblock_code()`, which invalidates them.
 - **Lock scope.** The lock is held only for dict / cache bookkeeping, never while an op
   runs, a reader does IO, a frame is measured or code is generated, so getters (`get`,
   `summary`, `error`, `memory`, ...) stay O(1)-ish for a GUI thread while workers compute.
@@ -57,7 +61,7 @@ from typing import TYPE_CHECKING, Any, Self
 lazy import concurrent.futures
 
 from datacook.engine.events import Event, EventKind
-lazy from datacook.engine import codegen, frames, node as node_mod, parser, restructure
+lazy from datacook.engine import codegen, frames, node as node_mod, parser, restructure, trust
 lazy from datacook.engine.cache import FrameCache
 lazy from datacook.engine.ops import OpError, default_ops
 
@@ -204,6 +208,7 @@ class Session:
         self._errors: dict[str, tuple[int, BaseException]] = {}
         self._inflight: dict[str, _Inflight] = {}
         self._evaluated: _Evaluated | None = None
+        self._blocked: dict[str, OpRecord] = {}  # node id -> the record whose code waits
         self._generation = 0  # session-wide counter, see `_next_generation`
         self._callbacks: tuple[Callback, ...] = ()
         self._executor = executor
@@ -409,12 +414,7 @@ class Session:
                 invalidated = [node_id, *self._descendants(node_id)]
             if not changes:
                 return node
-            for nid in invalidated:
-                n = self._nodes[nid]
-                self._nodes[nid] = n.evolve(generation=self._next_generation())
-                self._cache.discard(nid)
-                self._summaries.pop(nid, None)
-                self._errors.pop(nid, None)
+            self._invalidate(invalidated)
             node = self._nodes[node_id].evolve(**changes)
             self._nodes[node_id] = node
             events.append(Event(EventKind.CHANGED, (node_id,), node.generation))
@@ -422,6 +422,15 @@ class Session:
                 events.append(Event(EventKind.INVALIDATED, tuple(invalidated), node.generation))
         self._emit(*events)
         return node
+
+    def _invalidate(self, node_ids: Iterable[str]) -> None:
+        """New generations, nothing cached (lock held; the caller emits INVALIDATED)."""
+        for nid in node_ids:
+            n = self._nodes[nid]
+            self._nodes[nid] = n.evolve(generation=self._next_generation())
+            self._cache.discard(nid)
+            self._summaries.pop(nid, None)
+            self._errors.pop(nid, None)
 
     def remove(self, node_id: str) -> tuple[str, ...]:
         """Remove a node and all its descendants; returns the removed ids."""
@@ -506,6 +515,60 @@ class Session:
         for root in self.roots():
             if root.id in self:
                 self.remove(root.id)
+        self.unblock_code()
+
+    # --- code from files (`engine.trust`) ----------------------------------------------
+    def block_code(self, node_ids: Iterable[str]) -> None:
+        """Do not compute these steps with their current records until `unblock_code`.
+
+        Computing a blocked step (or a step after it) raises `trust.CodeBlocked`; so does
+        `evaluate` of the same record (an edit preview). A step edited to another record
+        runs (the user wrote that code); undoing the edit blocks it again, and so does
+        re-adding a removed step (undo). Ids not in the tree are ignored.
+        """
+        with self._lock:
+            for nid in node_ids:
+                if (node := self._nodes.get(nid)) is not None:
+                    self._blocked[nid] = node.record
+
+    def unblock_code(self, node_ids: Iterable[str] | None = None) -> tuple[str, ...]:
+        """Allow blocked steps (default: all); they and the steps after them recompute.
+
+        Returns the ids of the steps in the tree that were blocked.
+        """
+        with self._lock:
+            ids = list(self._blocked) if node_ids is None else list(node_ids)
+            released = [nid for nid in ids if self._is_blocked(nid)]
+            for nid in ids:
+                self._blocked.pop(nid, None)
+            invalidated = list(
+                dict.fromkeys(i for nid in released for i in (nid, *self._descendants(nid)))
+            )
+            self._invalidate(invalidated)
+            generation = self._generation
+        if invalidated:
+            self._emit(Event(EventKind.INVALIDATED, tuple(invalidated), generation))
+        return tuple(released)
+
+    def blocked_ids(self) -> tuple[str, ...]:
+        """Steps in the tree whose code waits for `unblock_code` (tree order)."""
+        with self._lock:
+            return tuple(nid for nid in self._nodes if self._is_blocked(nid))
+
+    def _is_blocked(self, node_id: str) -> bool:
+        node = self._nodes.get(node_id)
+        return node is not None and self._blocked.get(node_id) == node.record
+
+    def _check_blocked(self, node: Node | None, record: OpRecord) -> None:
+        with self._lock:
+            blocked = (
+                self._blocked.get(node.id) == record
+                if node is not None
+                else record in self._blocked.values()
+            )
+        if blocked:
+            msg = f"{record.op_id}: the code of this step from a file was not run yet"
+            raise trust.CodeBlocked(msg)
 
     # --- cache -------------------------------------------------------------------------
     @property
@@ -619,7 +682,7 @@ class Session:
                 return inflight.frame
             if isinstance(inflight.error, OpError):
                 # a new exception per waiter: tracebacks are not shared between threads
-                raise OpError(*inflight.error.args) from inflight.error
+                raise type(inflight.error)(*inflight.error.args) from inflight.error
             if inflight.error is not None:
                 raise inflight.error
             # the computing thread was cancelled: look again (and maybe compute ourselves)
@@ -672,6 +735,7 @@ class Session:
                 self._abandon(node_id, inflight)
 
     def _compute(self, node: Node, token: _Token | None) -> Frame:
+        self._check_blocked(node, node.record)
         if (kept := self._take_evaluated(node)) is not None:
             return kept
         inputs = [self._materialize(p, token) for p in node.parents]
@@ -775,6 +839,7 @@ class Session:
         token: _Token | None,
     ) -> Frame:
         ids = [p if isinstance(p, str) else p.id for p in parents]
+        self._check_blocked(None, record)
         generations = self.generations(ids)  # before the inputs: see `_keep_evaluated`
         inputs = [self._materialize(p, token) for p in ids]
         if token is not None:

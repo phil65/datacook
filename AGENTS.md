@@ -71,6 +71,12 @@ feature without a row saying where it went or which owner decision dropped it. O
   - `tables.py`: the tables of a session = the ends of its lines of steps (first parents, like
     the Steps tree): `table_ids`, `table_name` (the last name given on the line, else the file
     name), `tree_order`. Derived, nothing stored. Design: `docs/design/tables-dock.md`.
+  - `trust.py`: code in project / recipe files (`code_steps` from `Op.user_code`, a
+    `fingerprint` of the code); `Session.block_code` / `unblock_code` keep steps whose code
+    the user has not approved from running (`CodeBlocked`). `ops/expressions.py`: the check
+    that `query` / `eval` expressions (filter rows, calculate columns) only compute on the
+    table (no `@`, attributes from an allowlist): they cannot run code, so they are not
+    listed as code.
   - `recipes.py`: recipes (op records with relative inputs, `.datacookrecipe` JSON, versioned),
     create from a path / subtree, `plan` / `apply` / `apply_many` / `import_files`, merge,
     `RecipeLibrary` (folder of recipe files). Required columns come from
@@ -94,7 +100,7 @@ feature without a row saying where it went or which owner decision dropped it. O
   `PinBook` (`pins.py`), `CommandController` (`QUndoStack`, `commands.py`), `NodeController`
   / `PreviewController` (the "current" / "preview" `ViewSlot`s, `slots.py`). Docks register
   through `uimodules.py` (`DOCKS` / `install()` in their own module, nothing shared to
-  edit); `mainwindow.py` is the shell. Qt-free: `protocols`, `settings`, `pins`,
+  edit); `mainwindow.py` is the shell. Qt-free: `protocols`, `settings`, `trust`, `pins`,
   `eventqueue`, `jobs`, `testing` (`FakeSession`). Memory invariant: views hold full frames
   only of pinned nodes (`app.held_ids() <= app.pins.pinned_ids()`). Docks in `docks/`
   (`tables`, `nodetree`, `dataview`, `params`, `schema`, `code`, `messages`, `recipes`, `plots`: pyqtgraph from

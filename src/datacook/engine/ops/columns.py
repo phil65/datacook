@@ -11,7 +11,7 @@ lazy import pyarrow as pa
 lazy import pyarrow.compute as pc
 
 from datacook.engine import categories
-from datacook.engine.ops import base, series
+from datacook.engine.ops import base, expressions, series
 from datacook.i18n import N_, _
 
 
@@ -529,3 +529,19 @@ class CalculateColumns(base.CallOp):
                 msg = "each line must assign a column: 'name = expression'"
                 raise ValueError(msg)
             return value
+
+        @pydantic.field_validator("expr")
+        @classmethod
+        def _only_table_values(cls, value: str) -> str:
+            expressions.check(value)
+            return value
+
+    @classmethod
+    def params_from_call(cls, args: list[Any], kwargs: dict[str, Any]) -> base.Params | None:
+        if not expressions.is_safe(args[0] if args else kwargs.get("expr")):
+            return None  # more than formulas on the table: kept as custom code
+        return super().params_from_call(args, kwargs)
+
+    @classmethod
+    def apply_kwargs(cls, params: Params) -> dict[str, Any]:
+        return expressions.empty_scope()

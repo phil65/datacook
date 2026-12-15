@@ -99,6 +99,15 @@ class Op:
         """
         return None
 
+    @classmethod
+    def user_code(cls, params: Any) -> str | None:
+        """Python code from `params` that the step runs; None: only the op's own code.
+
+        `engine.trust` lists it before steps from a file run (`CustomCode`: its code). An op
+        that runs code or expressions it does not check itself must return them.
+        """
+        return None
+
     # --- code ------------------------------------------------------------------------
     @classmethod
     def to_code(cls, params: Any, inputs: Sequence[str], output: str) -> str:
@@ -508,8 +517,18 @@ class CallOp(Op):
         return getattr(obj, name)
 
     @classmethod
+    def apply_kwargs(cls, params: Any) -> dict[str, Any]:
+        """Keywords `apply` passes but the generated code leaves out.
+
+        Only for keywords that cannot change the result for valid params, e.g. an empty
+        variable scope for `query` / `eval` (their expressions cannot use variables anyway).
+        """
+        return {}
+
+    @classmethod
     def apply(cls, params: Any, *inputs: Frame) -> Frame:
         args, kwargs = cls.call_args(params)
+        kwargs |= cls.apply_kwargs(params)
         frame_args = inputs[1:] if cls.method is not None else inputs
         result = cls.finish(params, cls._callable(inputs)(*frame_args, *args, **kwargs))
         if not frames.is_frame(result):

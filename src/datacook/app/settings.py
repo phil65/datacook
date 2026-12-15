@@ -55,6 +55,9 @@ class AppSettings(BaseModel):
     """Op ids of the last added steps, newest first (operations panel: "Recently used")."""
     recipe_folder: str | None = None
     """Recipe library folder (`None`: `recipes` in the user data dir)."""
+    trusted_code: tuple[str, ...] = ()
+    """Fingerprints (`engine.trust.fingerprint`) of file code the user ran or saved, newest
+    first: opening a project / applying a recipe with this code does not ask again."""
 
     @classmethod
     def load(cls, path: pathlib.Path | None = None) -> AppSettings:

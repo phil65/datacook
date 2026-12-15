@@ -1,0 +1,164 @@
+"""#1: filter / formula expressions cannot run code (`engine.ops.expressions`)."""
+
+from typing import TYPE_CHECKING
+
+import pandas as pd
+import pydantic
+import pytest
+
+from datacook.engine import Session, parser, project
+from datacook.engine.ops import code, columns, default_ops, rows
+from datacook.engine.ops.expressions import ALLOWED_ATTRIBUTES, UnsafeExpression, check
+
+
+if TYPE_CHECKING:
+    import pathlib
+
+
+def _exploits(marker: pathlib.Path) -> list[str]:
+    """The expressions of issue #1, each creating `marker` when pandas evaluates it."""
+    system = f'system("touch {marker}")'
+    return [
+        f"b = @frames.pd.io.common.os.{system}",  # `@` reaches the caller's globals
+        f"@frames.pd.io.common.os.{system} == 0",
+        # no `@` needed: attributes of a column reach any module
+        f"b = a.to_csv.__globals__['sys'].modules['os'].{system}",
+        f"a.to_csv.__globals__['sys'].modules['os'].{system} == 0",
+        f"b = `__pd_eval_local_frames`.pd.io.common.os.{system}",  # `@` spelled out
+        f'b = a.to_csv("{marker}")',  # a column method writing a file
+        f'b = a.to_numpy().tofile("{marker}")',
+    ]
+
+
+def test_pandas_runs_the_exploits(tmp_path: pathlib.Path) -> None:
+    """The reason for the check: pandas itself evaluates them (no sandbox)."""
+    marker = tmp_path / "m"
+    pd.DataFrame({"a": [1]}).eval(_exploits(marker)[2], local_dict={}, global_dict={})
+    assert marker.exists()
+
+
+@pytest.mark.parametrize("op", [rows.FilterRows, columns.CalculateColumns])
+def test_exploits_are_rejected(op, tmp_path: pathlib.Path) -> None:
+    marker = tmp_path / "m"
+    for expr in _exploits(marker):
+        with pytest.raises(pydantic.ValidationError, match="not allowed"):
+            op.Params(expr=expr)
+    assert not marker.exists()
+
+
+def test_exploit_in_a_project_file_is_rejected(tmp_path: pathlib.Path) -> None:
+    marker = tmp_path / "m"
+    data = {
+        "format": "datacook-project",
+        "version": 1,
+        "nodes": [
+            {"id": "n1", "op": "inline_data", "params": {"data": {"a": [1]}}, "parents": []},
+            {
+                "id": "n2",
+                "op": "calculate_columns",
+                "params": {"expr": _exploits(marker)[2]},
+                "parents": ["n1"],
+            },
+        ],
+    }
+    with Session() as session, pytest.raises(project.ProjectError, match="not allowed"):
+        project.from_dict(session, data)
+    assert not marker.exists()
+
+
+def test_apply_uses_no_variables_of_the_caller(tmp_path: pathlib.Path) -> None:
+    """Even params that skipped validation cannot reach `@` variables in `apply`."""
+    marker = tmp_path / "m"
+    df = pd.DataFrame({"a": [1, 2, 3]})
+    params = columns.CalculateColumns.Params.model_construct(expr=_exploits(marker)[0])
+    with pytest.raises(Exception, match="frames"):
+        columns.CalculateColumns.apply(params, df)
+    params = rows.FilterRows.Params.model_construct(expr=_exploits(marker)[1])
+    with pytest.raises(Exception, match="frames"):
+        rows.FilterRows.apply(params, df)
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        "a > 1 and b == 'x'",
+        "a > 1 & (b != 'y') | ~(a == 2)",
+        "a in [1, 2] and b not in ('z',)",
+        "`my col` > 0",
+        "b.str.contains('x') and b.str.len() == 1",
+        "b.str.upper().str.startswith('X')",
+        "b.str[0] == 'x'",
+        "d.dt.year == 2020 and d.dt.month > 1",
+        "d > '2020-01-15'",
+        "a.isin([1, 3]) and a.between(1, 3)",
+        "a.rolling(2).mean() > 1 or a.isna()",
+        "sin(a) > 0 and abs(a) < 10",
+        "a.astype('float64') / 2 > 0.5",
+        "email.str.contains('@')",  # `@` inside a string
+    ],
+)
+def test_ordinary_filters_are_allowed(expr: str) -> None:
+    df = pd.DataFrame({
+        "a": [1, 2, 3],
+        "b": ["x", "y", "z"],
+        "my col": [1, -1, 2],
+        "d": pd.to_datetime(["2020-01-01", "2020-02-01", "2021-03-01"]),
+        "email": ["a@b", "c", "d@e"],
+    })
+    params = rows.FilterRows.Params(expr=expr)
+    pd.testing.assert_frame_equal(rows.FilterRows.apply(params, df), df.query(expr))
+
+
+def test_formulas_are_allowed() -> None:
+    df = pd.DataFrame({"price": [1.0, 2.0], "name": ["ab", "c"]})
+    expr = "total = price * 2\nn = name.str.len()\nr = price.round(0)"
+    result = columns.CalculateColumns.apply(columns.CalculateColumns.Params(expr=expr), df)
+    pd.testing.assert_frame_equal(result, df.eval(expr))
+
+
+@pytest.mark.parametrize(
+    ("expr", "match"),
+    [
+        ("@x > 1", r"@x"),
+        ("a.apply(print) > 0", r"\.apply"),
+        ("a.map(len) > 0", r"\.map"),
+        ("a.pipe(len) > 0", r"\.pipe"),
+        ("a.__class__ > 0", r"\.__class__"),
+        ("__builtins__ > 0", "__builtins__"),
+        ("(x := a) > 0", "NamedExpr"),
+        ("[x for x in a]", "ListComp"),
+        ("lambda: 1", "Lambda"),
+        ("f'{a}'", "JoinedStr"),
+        ("a.str.format('{0.__class__}')", r"\.format"),
+    ],
+)
+def test_check_names_the_problem(expr: str, match: str) -> None:
+    with pytest.raises(UnsafeExpression, match=match):
+        check(expr)
+
+
+def test_syntax_errors_are_left_to_pandas() -> None:
+    check("a >")  # pandas raises before evaluating anything
+    with pytest.raises(Exception):  # noqa: B017, PT011
+        rows.FilterRows.apply(rows.FilterRows.Params(expr="a >"), pd.DataFrame({"a": [1]}))
+
+
+def test_allowed_attributes_have_no_io_or_callables() -> None:
+    bad = {a for a in ALLOWED_ATTRIBUTES if a.startswith(("_", "to_", "read"))}
+    bad |= ALLOWED_ATTRIBUTES & {"apply", "map", "pipe", "agg", "aggregate", "transform", "eval"}
+    bad |= ALLOWED_ATTRIBUTES & {"query", "plot", "values", "array", "tofile", "dump", "format"}
+    assert not bad
+
+
+def test_unsafe_query_in_a_script_becomes_custom_code() -> None:
+    registry = default_ops()
+    script = (
+        'import pandas as pd\n\ndf = pd.read_csv("data.csv")\n\n'
+        'df = df.query("a > 0")\n\n'
+        "df = df.query(\"a.to_csv('x') == 0\")\n\n"
+        "df = df.eval(\"b = a.to_csv('x')\")\n"
+    )
+    steps = parser.parse(script, registry).steps
+    ops = [s.record.op_id for s in steps]
+    assert ops[-3:] == [rows.FilterRows.id, code.CustomCode.id, code.CustomCode.id]

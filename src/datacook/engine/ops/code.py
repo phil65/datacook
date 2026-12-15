@@ -114,6 +114,10 @@ class CustomCode(base.Op):
         return result
 
     @classmethod
+    def user_code(cls, params: Params) -> str:
+        return params.code
+
+    @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
         code = params.code.strip("\n")
         if inputs[0] == VAR == output and not needs_function(code):

@@ -315,3 +315,24 @@ def test_settings_roundtrip(tmp_path: pathlib.Path) -> None:
     assert AppSettings.load(path) == AppSettings()
     with pytest.raises(ValueError, match="preview_rows"):
         AppSettings(preview_rows=0)
+
+
+def test_trusted_code_fingerprints_newest_first_and_capped() -> None:
+    from datacook.app import trust as app_trust
+    from datacook.app.settings import AppSettings
+    from datacook.engine.trust import CodeStep, fingerprint
+
+    def steps(code: str) -> list[CodeStep]:
+        return [CodeStep("1", "custom_code", "Custom code", None, code)]
+
+    settings = AppSettings()
+    assert app_trust.is_trusted(settings, [])
+    assert not app_trust.is_trusted(settings, steps("a"))
+    settings = AppSettings(trusted_code=app_trust.remembered(settings, steps("a"), []))
+    settings = AppSettings(trusted_code=app_trust.remembered(settings, steps("b")))
+    assert settings.trusted_code == (fingerprint(steps("b")), fingerprint(steps("a")))
+    assert app_trust.is_trusted(settings, steps("a"))
+    settings = AppSettings(trusted_code=app_trust.remembered(settings, steps("a")))
+    assert settings.trusted_code[0] == fingerprint(steps("a"))
+    many = AppSettings(trusted_code=tuple(str(i) for i in range(app_trust.MAX_TRUSTED)))
+    assert len(app_trust.remembered(many, steps("c"))) == app_trust.MAX_TRUSTED

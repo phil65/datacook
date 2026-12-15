@@ -114,6 +114,7 @@ class AppController(QtCore.QObject):
         for root in self.session.roots():
             if root.id in self.session:
                 self.session.remove(root.id)
+        self.session.unblock_code()  # blocked ids of the old project (kept for undo)
         self.commands.clear()
         self.commands.set_clean()
         # Deliver the removals now: a project load right after re-adds the same ids, and a

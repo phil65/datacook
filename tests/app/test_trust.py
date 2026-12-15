@@ -1,0 +1,318 @@
+"""App: code from project / recipe files runs only after the user saw it (#2, #13)."""
+
+import json
+from typing import TYPE_CHECKING, Any
+
+from prettyqt.qt import QtWidgets
+import pytest
+
+from datacook.app import trust as app_trust
+from datacook.app.controllers import AppController
+from datacook.app.controllers.project import ProjectController
+from datacook.app.docks.recipes import RecipeController, describe
+from datacook.app.mainwindow import MainWindow
+from datacook.app.settings import AppSettings
+from datacook.app.slots import SlotState
+from datacook.app.widgets.codetrust import CodeTrustDialog
+from datacook.engine import recipes, trust
+from datacook.engine.ops import code, default_ops, rows, sources
+from datacook.engine.recipes import RecipeLibrary
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    import pathlib
+
+
+@pytest.fixture
+def real_app(qapp) -> Iterator[AppController]:
+    settings = AppSettings(selection_debounce_ms=0, preview_debounce_ms=0, preview_rows=10)
+    controller = AppController(settings=settings)
+    yield controller
+    controller.close()
+
+
+class Asked:
+    """A replacement for `ask_code_trust`: records the calls, returns `answer`."""
+
+    def __init__(self, answer: str) -> None:
+        self.answer = answer
+        self.calls: list[tuple[list[trust.CodeStep], str, bool]] = []
+
+    def __call__(self, steps: list[trust.CodeStep], source: str, allow_hold: bool) -> Any:
+        self.calls.append((steps, source, allow_hold))
+        return self.answer
+
+
+def _write_project(path: pathlib.Path, marker: pathlib.Path) -> pathlib.Path:
+    """The project of issue #2: custom code that creates `marker`, then a filter."""
+    data = {
+        "format": "datacook-project",
+        "version": 1,
+        "nodes": [
+            {"id": "n1", "op": "inline_data", "params": {"data": {"a": [1, 2]}}, "parents": []},
+            {
+                "id": "n2",
+                "op": "custom_code",
+                "params": {"code": f"open({str(marker)!r}, 'w').write('x')"},
+                "parents": ["n1"],
+                "name": "Drop missing rows",
+            },
+            {"id": "n3", "op": "filter_rows", "params": {"expr": "a > 1"}, "parents": ["n2"]},
+        ],
+    }
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def ctl(real_app: AppController) -> ProjectController:
+    return ProjectController(real_app)
+
+
+def test_cancel_keeps_the_open_project(
+    real_app: AppController, ctl: ProjectController, tmp_path: pathlib.Path
+) -> None:
+    marker = tmp_path / "m"
+    path = _write_project(tmp_path / "evil.datacook", marker)
+    real_app.commands.add_node(sources.InlineData.record(data={"x": [1]}))
+    ctl.ask_code_trust = asked = Asked("cancel")
+    assert not ctl.open(path)
+    [(steps, source, allow_hold)] = asked.calls
+    assert [(s.key, s.label) for s in steps] == [("n2", "Drop missing rows (Custom code)")]
+    assert str(marker) in steps[0].code
+    assert (source, allow_hold) == ("evil.datacook", True)
+    assert [n.record.op_id for n in real_app.session.nodes()] == ["inline_data"]
+    assert ctl.path is None
+    assert not marker.exists()
+
+
+def test_open_without_running_then_check_and_run(
+    real_app: AppController, ctl: ProjectController, tmp_path: pathlib.Path, qtbot
+) -> None:
+    app = real_app
+    marker = tmp_path / "m"
+    path = _write_project(tmp_path / "evil.datacook", marker)
+    ctl.ask_code_trust = Asked("hold")
+    messages: list[Any] = []
+    app.message_posted.connect(messages.append)
+    assert ctl.open(path)
+    assert app.session.blocked_ids() == ("n2",)
+    assert app.state.current == "n3"
+    qtbot.waitUntil(lambda: app.nodes.slot.state == SlotState.ERROR, timeout=5000)
+    assert isinstance(app.nodes.slot.error, trust.CodeBlocked)
+    assert app.nodes.slot.error_node == "n2"
+    assert not marker.exists()
+    assert any(m.level == "warning" and "did not run" in m.text for m in messages)
+    assert app.state.settings.trusted_code == ()
+    # saving does not approve code that did not run
+    assert ctl.save_as(tmp_path / "copy.datacook")
+    assert app.state.settings.trusted_code == ()
+    # "Check code…": the same dialog without "Open without running"
+    ctl.ask_code_trust = asked = Asked("cancel")
+    assert not ctl.run_blocked_code()
+    assert asked.calls[0][2] is False
+    assert app.session.blocked_ids() == ("n2",)
+    ctl.ask_code_trust = Asked("run")
+    assert ctl.run_blocked_code()
+    assert app.session.blocked_ids() == ()
+    qtbot.waitUntil(lambda: app.nodes.slot.state == SlotState.READY, timeout=5000)
+    assert marker.exists()
+    # approved: opening the unchanged file again does not ask
+    marker.unlink()
+    ctl.ask_code_trust = asked = Asked("cancel")
+    assert ctl.open(path)
+    assert asked.calls == []
+    assert app.session.blocked_ids() == ()
+
+
+def test_run_code_remembers_it_and_changed_code_asks_again(
+    real_app: AppController, ctl: ProjectController, tmp_path: pathlib.Path, qtbot
+) -> None:
+    app = real_app
+    marker = tmp_path / "m"
+    path = _write_project(tmp_path / "p.datacook", marker)
+    ctl.ask_code_trust = asked = Asked("run")
+    assert ctl.open(path)
+    assert len(asked.calls) == 1
+    qtbot.waitUntil(lambda: app.nodes.slot.state == SlotState.READY, timeout=5000)
+    assert marker.exists()
+    assert len(app.state.settings.trusted_code) == 1
+    assert ctl.open(path)
+    assert len(asked.calls) == 1  # same code: no question
+    _write_project(path, tmp_path / "other")  # the code changed
+    assert ctl.open(path)
+    assert len(asked.calls) == 2
+
+
+def test_own_saved_project_is_trusted(
+    real_app: AppController, ctl: ProjectController, tmp_path: pathlib.Path
+) -> None:
+    app = real_app
+    root = app.commands.add_node(sources.InlineData.record(data={"a": [1]}))
+    app.commands.add_node(code.CustomCode.record(code="df = df"), [root])
+    path = tmp_path / "mine.datacook"
+    assert ctl.save_as(path)
+    assert ctl.new()
+    ctl.ask_code_trust = asked = Asked("cancel")
+    assert ctl.open(path)
+    assert asked.calls == []
+
+
+def test_project_without_code_does_not_ask(
+    real_app: AppController, ctl: ProjectController, tmp_path: pathlib.Path
+) -> None:
+    root = real_app.commands.add_node(sources.InlineData.record(data={"a": [1]}))
+    real_app.commands.add_node(rows.FilterRows.record(expr="a > 0"), [root])
+    path = tmp_path / "plain.datacook"
+    assert ctl.save_as(path)
+    real_app.state.update_settings(trusted_code=())
+    ctl.ask_code_trust = asked = Asked("cancel")
+    assert ctl.open(path)
+    assert asked.calls == []
+
+
+def test_data_view_offers_check_code(real_app: AppController, tmp_path, qtbot) -> None:
+    window = MainWindow(
+        real_app, modules=("datacook.app.docks.dataview", "datacook.app.controllers.project")
+    )
+    qtbot.addWidget(window)
+    project = window.project
+    path = _write_project(tmp_path / "evil.datacook", tmp_path / "m")
+    project.ask_code_trust = Asked("hold")
+    assert project.open(path)
+    page = window.widgets["dataview"].page
+    qtbot.waitUntil(lambda: real_app.nodes.slot.state == SlotState.ERROR, timeout=5000)
+    texts = [b.text() for b in page.overlay.findChildren(QtWidgets.QPushButton)]
+    assert "Check code…" in texts
+    assert "Go to step" in texts
+    project.ask_code_trust = asked = Asked("run")
+    button = next(
+        b for b in page.overlay.findChildren(QtWidgets.QPushButton) if b.text() == "Check code…"
+    )
+    button.click()
+    assert len(asked.calls) == 1
+    assert real_app.session.blocked_ids() == ()
+    qtbot.waitUntil(lambda: real_app.nodes.slot.state == SlotState.READY, timeout=5000)
+    window.close()
+
+
+# --- recipes -----------------------------------------------------------------------------
+
+
+def _code_recipe(marker: pathlib.Path) -> recipes.Recipe:
+    """The recipe of issue #13: a code step named like a harmless one."""
+    record = code.CustomCode.record(code=f"open({str(marker)!r}, 'w').write('x')")
+    return recipes.Recipe(
+        name="Clean Table", steps=(recipes.RecipeStep(record, name="Drop missing rows"),)
+    )
+
+
+@pytest.fixture
+def recipe_ctl(real_app: AppController, tmp_path: pathlib.Path) -> RecipeController:
+    ctrl = RecipeController(real_app)
+    ctrl.library = RecipeLibrary(tmp_path / "recipes", real_app.session.registry)
+    return ctrl
+
+
+def test_details_show_code_steps(tmp_path: pathlib.Path) -> None:
+    recipe = _code_recipe(tmp_path / "m")
+    text = describe(recipe, default_ops())
+    assert "Drop missing rows" in text
+    assert "(Custom code)" in text
+    assert "Contains Python code" in text
+    assert "<pre" in text
+    assert "open(" in text
+    plain = recipes.Recipe(name="x", steps=(recipes.RecipeStep(rows.Head.record(n=2)),))
+    assert "Contains Python code" not in describe(plain, default_ops())
+
+
+def test_apply_untrusted_recipe_asks(
+    real_app: AppController, recipe_ctl: RecipeController, tmp_path: pathlib.Path, qtbot
+) -> None:
+    app = real_app
+    marker = tmp_path / "m"
+    recipe = _code_recipe(marker)
+    root = app.commands.add_node(sources.InlineData.record(data={"a": [1]}))
+    app.state.current = root
+    recipe_ctl.ask_code_trust = asked = Asked("cancel")
+    n = len(app.session)
+    assert recipe_ctl.apply(recipe) is None
+    assert recipe_ctl.apply_to_chosen(recipe) is None
+    assert len(app.session) == n
+    [(steps, source, allow_hold), _second] = asked.calls
+    assert (steps[0].label, source, allow_hold) == (
+        "Drop missing rows (Custom code)",
+        "Clean Table",
+        False,
+    )
+    recipe_ctl.ask_code_trust = asked = Asked("run")
+    ids = recipe_ctl.apply(recipe)
+    assert ids is not None
+    assert len(asked.calls) == 1  # asked once, also with the guard in `_add`
+    qtbot.waitUntil(lambda: app.nodes.slot.state == SlotState.READY, timeout=5000)
+    assert marker.exists()
+    assert recipe_ctl.apply(recipe, [root]) is not None
+    assert len(asked.calls) == 1  # approved
+
+
+def test_recipe_from_own_steps_is_trusted(
+    real_app: AppController, recipe_ctl: RecipeController
+) -> None:
+    app = real_app
+    root = app.commands.add_node(sources.InlineData.record(data={"a": [1]}))
+    step = app.commands.add_node(code.CustomCode.record(code="df = df"), [root])
+    path = recipe_ctl.create(step, subtree=True, name="mine")
+    assert path is not None
+    recipe = recipes.load(path, app.session.registry)
+    assert app_trust.is_trusted(app.state.settings, recipe_ctl.code_steps(recipe))
+    recipe_ctl.ask_code_trust = asked = Asked("cancel")
+    assert recipe_ctl.apply(recipe, [root]) is not None
+    assert asked.calls == []
+
+
+def test_recipe_from_blocked_steps_is_not_trusted(
+    real_app: AppController, recipe_ctl: RecipeController, tmp_path: pathlib.Path
+) -> None:
+    ctl = ProjectController(real_app)
+    ctl.ask_code_trust = Asked("hold")
+    assert ctl.open(_write_project(tmp_path / "evil.datacook", tmp_path / "m"))
+    path = recipe_ctl.create("n2", subtree=True, name="copied")
+    assert path is not None
+    recipe = recipes.load(path, real_app.session.registry)
+    assert not app_trust.is_trusted(real_app.state.settings, recipe_ctl.code_steps(recipe))
+
+
+# --- dialog ------------------------------------------------------------------------------
+
+
+def _steps() -> list[trust.CodeStep]:
+    return [
+        trust.CodeStep("n2", "custom_code", "Custom code", "Drop rows", "df = df.dropna()"),
+        trust.CodeStep("n4", "custom_code", "Custom code", None, "import os\nos.remove('x')"),
+    ]
+
+
+def test_dialog_shows_the_code_and_defaults_to_the_safe_choice(qtbot) -> None:
+    dialog = CodeTrustDialog(_steps(), "evil.datacook")
+    qtbot.addWidget(dialog)
+    text = dialog.view.toPlainText()
+    assert "# ── Drop rows (Custom code) ──\ndf = df.dropna()" in text
+    assert "# ── Custom code ──\nimport os\nos.remove('x')" in text
+    assert dialog.view.isReadOnly()
+    assert dialog.hold_button is not None
+    assert dialog.hold_button.isDefault()
+    dialog.hold_button.click()
+    assert dialog.choice == "hold"
+
+
+@pytest.mark.parametrize(("button", "choice"), [("run", "run"), ("cancel", "cancel")])
+def test_dialog_choices(qtbot, button: str, choice: str) -> None:
+    dialog = CodeTrustDialog(_steps()[:1], "Clean Table", allow_hold=False)
+    qtbot.addWidget(dialog)
+    assert dialog.hold_button is None
+    if button == "run":
+        dialog.run_button.click()
+    else:
+        dialog.reject()
+    assert dialog.choice == choice

@@ -131,6 +131,13 @@ class SessionLike(Protocol):
         head: int | None = None,
     ) -> RequestLike: ...
 
+    # code from files (`engine.trust`)
+    def block_code(self, node_ids: Iterable[str]) -> None: ...
+
+    def unblock_code(self, node_ids: Iterable[str] | None = None) -> tuple[str, ...]: ...
+
+    def blocked_ids(self) -> tuple[str, ...]: ...
+
     # code
     def render_code(
         self, node_ids: Iterable[str] | None = None, *, plots: bool = False
