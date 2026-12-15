@@ -260,9 +260,7 @@ def test_binned_column_materializes_in_a_session(session: Session) -> None:
     "duplicate", [{"column": "amount"}, {"column": "other", "name": "amount_sum"}]
 )
 def test_aggregation_rejects_duplicate_output_names(op, scope, duplicate) -> None:
-    with pytest.raises(
-        pydantic.ValidationError, match="Duplicate aggregation output name: 'amount_sum'"
-    ):
+    with pytest.raises(pydantic.ValidationError, match="same result name: amount_sum"):
         op.Params(aggregations=[{"column": "amount"}, duplicate], **scope)
 
     params = op.Params(

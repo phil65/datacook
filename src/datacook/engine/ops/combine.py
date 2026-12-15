@@ -244,10 +244,31 @@ class Concat(base.Op):
         return series.confirm(cls, params, inputs, output, stmt)
 
 
+AGG_FUNCTIONS = (
+    "sum",
+    "mean",
+    "median",
+    "min",
+    "max",
+    "count",
+    "nunique",
+    "first",
+    "last",
+    "std",
+    "var",
+)
+"""The functions an aggregation row offers (any other pandas name can be typed)."""
+
+
 class Aggregation(base.Params):
     column: str = Field(title=N_("Column"), json_schema_extra={"widget": "column"})
-    func: str = Field("sum", title=N_("Function"), examples=["sum", "mean", "count", "max"])
-    name: str | None = Field(None, title=N_("Result name"))
+    func: str = Field("sum", title=N_("Function"), examples=list(AGG_FUNCTIONS))
+    name: str | None = Field(
+        None,
+        title=N_("Result name"),
+        description=N_("Empty: <column>_<function>"),
+        json_schema_extra={"placeholder_format": "{column}_{func}"},
+    )
 
     @property
     def output_name(self) -> str:
@@ -259,7 +280,8 @@ def validate_aggregation_names(aggregations: list[Aggregation]) -> list[Aggregat
     for aggregation in aggregations:
         name = aggregation.output_name
         if name in seen:
-            raise ValueError(f"Duplicate aggregation output name: {name!r}")
+            message = _("Two aggregations have the same result name: {name}")
+            raise ValueError(str(message).format(name=name))
         seen.add(name)
     return aggregations
 

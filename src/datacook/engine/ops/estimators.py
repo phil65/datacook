@@ -97,38 +97,69 @@ class _ApplyModelBase(_ColumnsBase):
     estimator: ModelEstimator = Field("StandardScaler", title=N_("Estimator"))
 
 
+def _when(*names: str) -> dict[str, Any]:
+    """UI hint: the field matters only for these transformers / estimators / algorithms.
+
+    `{"when": {field: [values]}}`: the form shows the field while each of these fields
+    that the model has holds one of the values (`transformer` of "Fit and transform",
+    `estimator` of "Apply model", `algorithm` of "Cluster rows").
+    """
+    values = list(names)
+    return {"when": {"transformer": values, "estimator": values, "algorithm": values}}
+
+
 class _TransformerOptions(base.Params):
     suffix: str = Field(
         "",
         title=N_("Suffix for new columns"),
         description=N_("Empty: replace the columns. Otherwise the results are new columns."),
+        json_schema_extra=_when(*TRANSFORMERS),
     )
-    feature_range_min: float = Field(0.0, title=N_("Minimum (MinMaxScaler)"))
-    feature_range_max: float = Field(1.0, title=N_("Maximum (MinMaxScaler)"))
-    norm: NormType = Field("l2", title=N_("Norm (Normalizer)"))
-    power_method: PowerMethod = Field("yeo-johnson", title=N_("Method (PowerTransformer)"))
-    n_quantiles: int = Field(_DEFAULT_QUANTILES, title=N_("Quantiles (QuantileTransformer)"), ge=1)
+    feature_range_min: float = Field(
+        0.0, title=N_("Minimum"), json_schema_extra=_when("MinMaxScaler")
+    )
+    feature_range_max: float = Field(
+        1.0, title=N_("Maximum"), json_schema_extra=_when("MinMaxScaler")
+    )
+    norm: NormType = Field("l2", title=N_("Norm"), json_schema_extra=_when("Normalizer"))
+    power_method: PowerMethod = Field(
+        "yeo-johnson", title=N_("Method"), json_schema_extra=_when("PowerTransformer")
+    )
+    n_quantiles: int = Field(
+        _DEFAULT_QUANTILES,
+        title=N_("Quantiles"),
+        ge=1,
+        json_schema_extra=_when("QuantileTransformer"),
+    )
     output_distribution: QuantileDistribution = Field(
-        "uniform", title=N_("Distribution (QuantileTransformer)")
+        "uniform", title=N_("Distribution"), json_schema_extra=_when("QuantileTransformer")
     )
-    random_state: int = Field(0, title=N_("Random seed (QuantileTransformer)"))
+    random_state: int = Field(
+        0, title=N_("Random seed"), json_schema_extra=_when("QuantileTransformer")
+    )
 
 
 class _PCAOptions(base.Params):
-    n_components: int = Field(2, title=N_("Components"), ge=1)
-    whiten: bool = Field(False, title=N_("Whiten"))
+    n_components: int = Field(2, title=N_("Components"), ge=1, json_schema_extra=_when("PCA"))
+    whiten: bool = Field(False, title=N_("Whiten"), json_schema_extra=_when("PCA"))
     replace: bool = Field(
         False,
         title=N_("Replace selected columns"),
         description=N_("Drop the input columns and keep only the principal components."),
+        json_schema_extra=_when("PCA"),
     )
-    random_state: int = Field(0, title=N_("Random seed (PCA)"))
+    random_state: int = Field(0, title=N_("Random seed"), json_schema_extra=_when("PCA"))
 
 
 class _KMeansOptions(base.Params):
-    name: str = Field("cluster", title=N_("Cluster column"), min_length=1)
-    n_clusters: int = Field(3, title=N_("Clusters (KMeans)"), ge=1)
-    random_state: int = Field(0, title=N_("Random seed (KMeans)"))
+    name: str = Field(
+        "cluster",
+        title=N_("Cluster column"),
+        min_length=1,
+        json_schema_extra={"when": {"estimator": ["KMeans"]}},
+    )
+    n_clusters: int = Field(3, title=N_("Clusters"), ge=1, json_schema_extra=_when("KMeans"))
+    random_state: int = Field(0, title=N_("Random seed"), json_schema_extra=_when("KMeans"))
 
 
 def _check_minmax_range(estimator_name: str, minimum: float, maximum: float) -> None:
@@ -689,8 +720,18 @@ class Cluster(base.Op):
     extra = "sklearn"
 
     class Params(_KMeansOptions, _ClusterBase):
-        eps: float = Field(_DEFAULT_EPS, title=N_("Neighborhood radius eps (DBSCAN)"), gt=0)
-        min_samples: int = Field(_DEFAULT_MIN_SAMPLES, title=N_("Minimum samples (DBSCAN)"), ge=1)
+        eps: float = Field(
+            _DEFAULT_EPS,
+            title=N_("Neighborhood radius (eps)"),
+            gt=0,
+            json_schema_extra=_when("DBSCAN"),
+        )
+        min_samples: int = Field(
+            _DEFAULT_MIN_SAMPLES,
+            title=N_("Minimum samples"),
+            ge=1,
+            json_schema_extra=_when("DBSCAN"),
+        )
 
     @classmethod
     def imports_for(cls, params: Params) -> tuple[str, ...]:
@@ -779,7 +820,11 @@ class ApplyModel(base.Op):
     extra = "sklearn"
 
     class Params(_KMeansOptions, _PCAOptions, _TransformerOptions, _ApplyModelBase):
-        random_state: int = Field(0, title=N_("Random seed (QuantileTransformer / PCA / KMeans)"))
+        random_state: int = Field(
+            0,
+            title=N_("Random seed"),
+            json_schema_extra=_when("QuantileTransformer", "PCA", "KMeans"),
+        )
 
         @model_validator(mode="after")
         def _check_range(self) -> Self:
