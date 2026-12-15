@@ -197,6 +197,7 @@ mcp = [
   "fastmcp>=4.2.6,<5",
 ]
 plots = [
+  "matplotlib>=3.11",
   "pyqtgraph>=0.14.0",
 ]
 samples = [

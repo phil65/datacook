@@ -10,6 +10,12 @@ calling worker thread. Tree changes go through the backend:
 - `selection()`: the user's current step and column in the app (headless: none).
 - `follow(node_id)`: the agent's last added step becomes the current one (the app selects
   it only while the user looks at that line of steps).
+- `recipe_library()` / `recipes_changed()`: the recipe library (headless: the folder of the
+  app's settings; the app: the Recipes dock's) and the note that the agent saved one.
+- `plot_saved(node_id, index)` (inside `call`): the agent saved a plot (the app shows it in
+  the Plot dock when that step is the current one); `render_plot(data, width, height)`: a
+  PNG of prepared plot data (headless: matplotlib, `engine.plots.image`; the app: its own
+  renderer on the GUI thread).
 """
 
 from dataclasses import dataclass
@@ -20,6 +26,9 @@ lazy import pathlib
 
 from datacook.engine import project, trust
 lazy from datacook.app.settings import AppSettings
+lazy from datacook.core.application import DATA_DIR
+lazy from datacook.engine.plots import image
+lazy from datacook.engine.recipes import RecipeLibrary
 lazy from datacook.engine.session import Session
 
 
@@ -27,6 +36,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from datacook.engine.edits import Edit
+    from datacook.engine.plots import PlotData
     from datacook.engine.registry import Registry
     from datacook.mcp.console import Console
 
@@ -93,6 +103,26 @@ class Backend:
         """The IPython console agents run code in; None without the `console` extra."""
         return None
 
+    def recipe_library(self) -> RecipeLibrary:
+        """The recipe library: `AppSettings.recipe_folder`, else `recipes` in the data dir."""
+        folder = AppSettings.load().recipe_folder
+        return RecipeLibrary(
+            pathlib.Path(folder) if folder else DATA_DIR / "recipes", self.session.registry
+        )
+
+    def recipes_changed(self) -> None:
+        """The agent saved a recipe in the library."""
+
+    def plot_saved(self, node_id: str, index: int) -> None:
+        """Inside `call`: the agent saved or changed plot `index` of the step."""
+
+    def can_render_plots(self) -> bool:
+        return image.available()
+
+    def render_plot(self, data: PlotData, width: int, height: int) -> bytes:
+        """A PNG of the plot data (matplotlib; ImportError without it)."""
+        return image.render_png(data, width, height)
+
     def close(self) -> None:
         """The server ends: stop what it started (the console's kernel)."""
 
@@ -106,9 +136,12 @@ class HeadlessBackend(Backend):
         *,
         allow_code: bool = True,
         registry: Registry | None = None,
+        recipe_folder: pathlib.Path | None = None,
     ) -> None:
         super().__init__(allow_code=allow_code)
         self.session = session if session is not None else Session(registry=registry)
+        self.recipe_folder = recipe_folder
+        """The recipe library (None: the app's, see `Backend.recipe_library`)."""
         self._lock = threading.RLock()
         self._current: str | None = None
         self._console: Console | None = None
@@ -123,6 +156,11 @@ class HeadlessBackend(Backend):
 
                 self._console = HeadlessConsole(self.session)
             return self._console
+
+    def recipe_library(self) -> RecipeLibrary:
+        if self.recipe_folder is None:
+            return super().recipe_library()
+        return RecipeLibrary(self.recipe_folder, self.session.registry)
 
     def close(self) -> None:
         with self._lock:

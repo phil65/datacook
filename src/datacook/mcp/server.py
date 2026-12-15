@@ -7,8 +7,10 @@ from fastmcp.tools.base import ToolResult
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from datacook.mcp import tools as tools_mod
+from datacook.mcp import plottools, tools as tools_mod
 from datacook.mcp.console import DEFAULT_TIMEOUT, MAX_TIMEOUT
+from datacook.mcp.plottools import PlotTools
+from datacook.mcp.recipetools import RecipeTools
 from datacook.mcp.tools import MAX_ROWS, StepSpec, Tools
 
 
@@ -47,6 +49,20 @@ Dtypes are pandas' pyarrow-backed ones, shown short ("int64" is int64[pyarrow], 
 is large_string[pyarrow], "category" a dictionary column); in params (astype) use the full \
 names.
 
+Recipes: saved sequences of steps in the user's recipe library. `recipes` lists them (steps, \
+required columns, code) or describes one; `apply_recipe` adds a recipe's steps after a step \
+(all or nothing; a missing required column is an error that lists them; the result is a new \
+branch) or runs an import recipe (it starts with a reader) on files; `save_recipe` saves the \
+steps leading to a step as a recipe (`after`: only the steps after that one; `following`: the \
+step and the steps after it). A recipe with code steps runs only if the user approved its code \
+in the app.
+
+Plots: `plot_kinds` lists the kinds (line, scatter, histogram, bar, box, heatmap) and their \
+params. `save_plot` saves a plot on a step (it goes into the project and the script; in the \
+app the user sees it in the Plot dock), `remove_plot` removes one, `inspect` lists a step's \
+plots. `render_plot` returns a plot as a PNG image (a saved one, or a kind + params without \
+saving): look at it before you describe what the data shows.
+
 Console (where agents may run code): an IPython console with pandas as `pd`, numpy as `np`. \
 `console_send` puts a step's table there as `df` (a copy: the step does not change), \
 `console_run` runs code (in the app the user sees it, marked `# agent`; output, results, \
@@ -79,6 +95,8 @@ def create_server(backend: Backend, *, name: str = "datacook") -> FastMCP:
     from datacook import __version__
 
     tools = Tools(backend)
+    recipe_tools = RecipeTools(tools)
+    plot_tools = PlotTools(tools)
     mcp = FastMCP(name, instructions=INSTRUCTIONS, version=__version__)
 
     @mcp.tool(annotations=_READ)
@@ -204,6 +222,123 @@ def create_server(backend: Backend, *, name: str = "datacook") -> FastMCP:
     ) -> dict:
         """Save the project, a script or notebook (whole tree, or path to `step`), or a table."""
         return tools.save(path, step, options, format)
+
+    @mcp.tool(annotations=_READ)
+    def recipes(
+        name: Annotated[
+            str | None, Field(description="A recipe (name or file name): its steps in full.")
+        ] = None,
+    ) -> dict:
+        """The recipe library: name, steps, what it applies to, required columns, code.
+
+        With `name`: that recipe's steps (op, params, inputs) and the code of its code steps.
+        """
+        return recipe_tools.recipes(name)
+
+    @mcp.tool(annotations=_WRITE)
+    def save_recipe(
+        name: Annotated[str, Field(description="Recipe name (unique in the library).")],
+        step: StepRef = None,
+        description: str = "",
+        following: Annotated[
+            bool,
+            Field(description="The step and every step after it (input: the step's input)."),
+        ] = False,
+        after: Annotated[
+            str | None,
+            Field(
+                description="Only the steps after this one (on the path to `step`); the "
+                "recipe then applies to tables like this step's. Default: the whole path from "
+                "the reader (an import recipe, run on files)."
+            ),
+        ] = None,
+        replace: Annotated[bool, Field(description="Overwrite a recipe of the same name.")] = False,
+    ) -> dict:
+        """Save steps as a recipe in the library: the steps leading to `step` (or see options).
+
+        Returns the required columns: the columns of its input the steps use.
+        """
+        return recipe_tools.save_recipe(name, step, description, following, after, replace)
+
+    @mcp.tool(annotations=_CHANGE)
+    def apply_recipe(
+        recipe: Annotated[str, Field(description="Recipe name or file name (`recipes`).")],
+        steps: Annotated[
+            str | list[str] | None,
+            Field(description="Step(s) to apply it to, one new branch each; default: current."),
+        ] = None,
+        files: Annotated[
+            list[str] | None,
+            Field(
+                description="An import recipe: data files, one new table each (default: the "
+                "file it was made from)."
+            ),
+        ] = None,
+    ) -> dict:
+        """Add a recipe's steps after step(s), or run an import recipe on files; all or nothing.
+
+        Required columns are checked first (the error lists the missing ones per step).
+        """
+        return recipe_tools.apply_recipe(recipe, steps, files)
+
+    @mcp.tool(annotations=_READ)
+    def plot_kinds(
+        kind: Annotated[str | None, Field(description="A kind id: its params schema.")] = None,
+    ) -> dict:
+        """The plot kinds with their params; with `kind`: its params as JSON schema."""
+        return plot_tools.plot_kinds(kind)
+
+    @mcp.tool(annotations=_WRITE)
+    def save_plot(
+        step: StepRef = None,
+        kind: Annotated[
+            str | None, Field(description="Plot kind (plot_kinds); default: the saved plot's.")
+        ] = None,
+        params: Annotated[
+            dict[str, Any] | None,
+            Field(description="The kind's params; with `index` (same kind): only the changes."),
+        ] = None,
+        index: Annotated[
+            int | None, Field(ge=0, description="Change saved plot `index` instead of adding.")
+        ] = None,
+    ) -> dict:
+        """Save a plot on a step (project, script and the app's Plot dock), or change one.
+
+        It is checked first: its columns, and that it can be drawn. Example:
+        {"kind": "histogram", "params": {"column": "price"}}
+        """
+        return plot_tools.save_plot(step, kind, params, index)
+
+    @mcp.tool(annotations=_CHANGE)
+    def remove_plot(
+        index: Annotated[int, Field(ge=0, description="The saved plot (inspect lists them).")],
+        step: StepRef = None,
+    ) -> dict:
+        """Remove a saved plot from a step."""
+        return plot_tools.remove_plot(step, index)
+
+    @mcp.tool(annotations=_READ, output_schema=None)
+    def render_plot(
+        step: StepRef = None,
+        index: Annotated[
+            int | None, Field(ge=0, description="A saved plot of the step (default: the first).")
+        ] = None,
+        kind: Annotated[
+            str | None, Field(description="Draw this kind instead (not saved).")
+        ] = None,
+        params: Annotated[dict[str, Any] | None, Field(description="Params of `kind`.")] = None,
+        width: Annotated[
+            int, Field(ge=plottools.MIN_WIDTH, le=plottools.MAX_WIDTH, description="Pixels.")
+        ] = plottools.DEFAULT_WIDTH,
+        height: Annotated[
+            int, Field(ge=plottools.MIN_HEIGHT, le=plottools.MAX_HEIGHT, description="Pixels.")
+        ] = plottools.DEFAULT_HEIGHT,
+    ) -> ToolResult:
+        """A plot as a PNG image (and its axes as text): a saved one or kind + params.
+
+        The image shows what the Plot dock shows; the data is reduced to the pixels.
+        """
+        return plot_tools.render_plot(step, index, kind, params, width, height)
 
     @mcp.tool(annotations=_RUN, output_schema=None)
     def console_run(

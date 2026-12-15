@@ -10,6 +10,8 @@ import functools
 from typing import TYPE_CHECKING
 
 from datacook.engine.plots.base import (
+    COLORS,
+    MUTED,
     BinsLayer,
     BoxLayer,
     CategoryLayer,
@@ -68,6 +70,8 @@ def plot_script(
 
 
 __all__ = [
+    "COLORS",
+    "MUTED",
     "BinsLayer",
     "BoxLayer",
     "CategoryLayer",

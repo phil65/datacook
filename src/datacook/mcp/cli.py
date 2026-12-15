@@ -33,12 +33,13 @@ def _parser() -> argparse.ArgumentParser:
     mcp.add_argument(
         "--no-code",
         action="store_true",
-        help="agents may not add steps that run Python code (custom code)",
+        help="agents may not run Python code (custom code steps, recipes with code, the console)",
     )
     mcp.add_argument(
         "--trust-project-code",
         action="store_true",
-        help="run the code steps of the project given here (without: they stay blocked)",
+        help="run the code steps of the project given here (without: they stay blocked; "
+        "recipes need the user's approval in the app either way)",
     )
     return parser
 

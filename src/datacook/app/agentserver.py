@@ -26,8 +26,10 @@ the server also checks Host / Origin (no DNS rebinding from a web page).
 import asyncio
 import contextlib
 import hmac
+import importlib.util
 import json
 import logging
+import pathlib
 import secrets
 import socket
 import sys
@@ -41,19 +43,20 @@ from prettyqt.qt import QtCore, QtGui, QtWidgets
 from datacook.app import trust as app_trust
 from datacook.app.uimodules import DockSpec
 from datacook.engine.edits import AddStep, EditStep
+from datacook.engine.recipes import RecipeLibrary
 from datacook.i18n import _
 from datacook.mcp.backend import Backend, Selection
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
-    import pathlib
 
     from datacook.app.agentconsole import AgentConsole
     from datacook.app.controllers import AppController
     from datacook.app.mainwindow import MainWindow
     from datacook.engine import Session
     from datacook.engine.edits import Edit
+    from datacook.engine.plots import PlotData
     from datacook.engine.trust import CodeStep
 
 
@@ -151,6 +154,50 @@ class AppBackend(Backend):
 
     def approved(self, steps: Sequence[CodeStep]) -> bool:
         return app_trust.is_trusted(self.app.state.settings, steps)
+
+    def recipe_library(self) -> RecipeLibrary:
+        """The Recipes dock's library (the folder of the settings without the dock)."""
+        library = getattr(getattr(self.window, "recipes", None), "library", None)
+        if isinstance(library, RecipeLibrary):
+            return library
+        from datacook.app.docks.recipes import default_folder
+
+        folder = self.app.state.settings.recipe_folder
+        return RecipeLibrary(
+            pathlib.Path(folder) if folder else default_folder(), self.session.registry
+        )
+
+    def recipes_changed(self) -> None:
+        """The Recipes dock lists the agent's new recipe."""
+        controller = getattr(self.window, "recipes", None)
+        if controller is not None:
+            controller.library_changed.emit()
+
+    def plot_saved(self, node_id: str, index: int) -> None:
+        """The Plot dock shows the agent's plot if it is on the user's current step."""
+        from datacook.app.docks.plots import PlotDock
+
+        dock = self.window.widgets.get("plots")
+        if isinstance(dock, PlotDock) and self.app.state.current == node_id:
+            dock.select_saved(index)
+
+    def can_render_plots(self) -> bool:
+        return importlib.util.find_spec("pyqtgraph") is not None or super().can_render_plots()
+
+    def render_plot(self, data: PlotData, width: int, height: int) -> bytes:
+        """The Plot dock's renderer (pyqtgraph) off screen on the GUI thread.
+
+        pyqtgraph is imported there too (the first time, if the dock drew nothing yet).
+        """
+        if importlib.util.find_spec("pyqtgraph") is None:
+            return super().render_plot(data, width, height)
+
+        def render() -> bytes:
+            from datacook.app.widgets.plotview import render_png
+
+            return render_png(data, width, height)
+
+        return self.call(render)
 
     def save_project(self, path: pathlib.Path) -> None:
         project = self.window.project

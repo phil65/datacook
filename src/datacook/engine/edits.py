@@ -50,6 +50,7 @@ class Tree(Protocol):
         *,
         name: str | None = None,
         comment: str | None = None,
+        plots: Sequence[PlotRecord] | None = None,
     ) -> Node: ...
 
     def remove(self, node_id: str) -> tuple[str, ...]: ...
@@ -176,6 +177,26 @@ class RemoveStep:
         for child, parents in self._children:
             if tree.get(child) is not None:
                 tree.reparent(child, parents)
+
+
+@dataclass
+class SetPlots:
+    """Replace a step's saved plots (`Node.plots`); revert restores the old ones."""
+
+    node_id: str
+    plots: tuple[PlotRecord, ...]
+    _old: tuple[PlotRecord, ...] | None = field(default=None, init=False, repr=False)
+
+    def apply(self, tree: Tree) -> None:
+        node = tree.get(self.node_id)
+        if node is None:
+            raise KeyError(self.node_id)
+        self._old = node.plots
+        tree.update(self.node_id, plots=self.plots)
+
+    def revert(self, tree: Tree) -> None:
+        if self._old is not None and tree.get(self.node_id) is not None:
+            tree.update(self.node_id, plots=self._old)
 
 
 def apply_all(tree: Tree, edits: Sequence[Edit]) -> None:
