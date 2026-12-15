@@ -38,7 +38,7 @@ def _subset() -> Any:
     return Field(None, title=N_("Columns (empty: all)"), json_schema_extra={"widget": "columns"})
 
 
-def _check_label(name: str, columns: Any) -> None:
+def check_label(name: str, columns: Any) -> None:
     """The result's label column `name` must not clash with a column of the result."""
     if name in columns:
         msg = f"the result has a label column {name!r}, and so has the table: rename it first"
@@ -150,7 +150,7 @@ class Describe(SubsetCallOp):
 
     @classmethod
     def finish(cls, params: Any, result: Any) -> Any:
-        _check_label("statistic", result.columns)
+        check_label("statistic", result.columns)
         return result.reset_index(names="statistic")
 
 
@@ -193,7 +193,7 @@ class Covariance(SubsetCallOp):
 
     @classmethod
     def finish(cls, params: Any, result: Any) -> Any:
-        _check_label("column", result.columns)
+        check_label("column", result.columns)
         return result.reset_index(names="column")
 
 
@@ -215,7 +215,7 @@ class Correlation(SubsetCallOp):
 
     @classmethod
     def finish(cls, params: Any, result: Any) -> Any:
-        _check_label("column", result.columns)
+        check_label("column", result.columns)
         return result.reset_index(names="column")
 
 
@@ -255,7 +255,7 @@ class ValueCounts(base.CallOp):
 
     @classmethod
     def finish(cls, params: Any, result: Any) -> Any:
-        _check_label(result.name, result.index.names)
+        check_label(result.name, result.index.names)
         return result.reset_index()
 
 

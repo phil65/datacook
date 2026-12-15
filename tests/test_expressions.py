@@ -206,3 +206,33 @@ def test_unsafe_query_in_a_script_becomes_custom_code() -> None:
     steps = parser.parse(script, registry).steps
     ops = [s.record.op_id for s in steps]
     assert ops[-3:] == [rows.FilterRows.id, code.CustomCode.id, code.CustomCode.id]
+
+
+def test_unsafe_group_condition_in_a_project_file_loads_as_custom_code() -> None:
+    """A step with more params than the expression (group keys) loads as blocked code too."""
+    from datacook.engine.ops import groups
+
+    data = {
+        "format": "datacook-project",
+        "version": 1,
+        "nodes": [
+            {"id": "n1", "op": "inline_data", "params": {"data": {"k": [1]}}, "parents": []},
+            {
+                "id": "n2",
+                "op": "filter_groups_expr",
+                "params": {"by": ["k"], "expr": "@limit < size"},
+                "parents": ["n1"],
+            },
+        ],
+    }
+    with Session() as session:
+        assert project.from_dict(session, data) == ["n2"]
+        node = session["n2"]
+        assert node.record.op_id == code.CustomCode.id
+        text = node.record.params.code
+        assert '.eval("@limit < size")' in text
+        assert 'size=df.groupby(["k"])["k"].transform("size")' in text
+    bad_keys = {**data["nodes"][1], "params": {"by": [], "expr": "@limit < size"}}
+    with Session() as session, pytest.raises(project.ProjectError):
+        project.from_dict(session, {**data, "nodes": [data["nodes"][0], bad_keys]})
+    assert groups.FilterGroupsByExpression.id == "filter_groups_expr"

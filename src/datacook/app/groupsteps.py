@@ -66,7 +66,11 @@ def label(group: Group) -> str:
 
 
 def get_groups(
-    keys: groups.GroupKeys, chosen: Sequence[Group], *, invert: bool = False
+    keys: groups.GroupKeys,
+    chosen: Sequence[Group],
+    *,
+    invert: bool = False,
+    drop_keys: bool = False,
 ) -> OpRecord:
     """A `get_groups` record of the chosen groups (one value per key)."""
     names = keys.key_columns()
@@ -85,11 +89,21 @@ def get_groups(
         keys=[[v for v, _t in key] for key in typed_keys],
         key_types=types if any(t != "value" for t in types) else None,
         invert=invert,
+        drop_keys=drop_keys,
     )
 
 
-def keep(keys: groups.GroupKeys, chosen: Sequence[Group], *, invert: bool = False) -> Step:
-    """The step keeping exactly the rows of the chosen groups, or dropping them (`invert`)."""
+def keep(
+    keys: groups.GroupKeys,
+    chosen: Sequence[Group],
+    *,
+    invert: bool = False,
+    drop_keys: bool = False,
+) -> Step:
+    """The step keeping exactly the rows of the chosen groups, or dropping them (`invert`).
+
+    `drop_keys`: without the key columns (a time column stays).
+    """
     if not chosen:
         raise SelectionError(str(_("Select one or more groups first.")))
     n = len(chosen)
@@ -101,11 +115,13 @@ def keep(keys: groups.GroupKeys, chosen: Sequence[Group], *, invert: bool = Fals
         )
     else:
         name = label(chosen[0]) if n == 1 else str(_("{n} groups")).format(n=n)
-    return Step(get_groups(keys, chosen, invert=invert), name)
+    return Step(get_groups(keys, chosen, invert=invert, drop_keys=drop_keys), name)
 
 
-def extract(keys: groups.GroupKeys, chosen: Sequence[Group]) -> list[Step]:
-    """One step per chosen group (each its own table)."""
+def extract(
+    keys: groups.GroupKeys, chosen: Sequence[Group], *, drop_keys: bool = False
+) -> list[Step]:
+    """One step per chosen group (each its own table; `drop_keys`: without the key columns)."""
     if not chosen:
         raise SelectionError(str(_("Select one or more groups first.")))
-    return [keep(keys, [group]) for group in chosen]
+    return [keep(keys, [group], drop_keys=drop_keys) for group in chosen]

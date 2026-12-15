@@ -96,6 +96,9 @@ class SlotPage(QtWidgets.QWidget):
         table.verticalScrollBar().valueChanged.connect(self._schedule_prefetch)
         table.horizontalScrollBar().valueChanged.connect(self._schedule_prefetch)
         slot.holder.changed.connect(self._schedule_prefetch)
+        marks_changed: Any = getattr(slot.holder, "row_marks_changed", None)
+        if marks_changed is not None:  # cutepandas >= 0.8 (row marks)
+            marks_changed.connect(self._on_marks_changed)
         slot.state_changed.connect(self._on_state_changed)
         self.viewer.sort_requested.connect(self._on_sort_requested)
         table.selectionModel().currentChanged.connect(self._on_current_cell)
@@ -148,6 +151,24 @@ class SlotPage(QtWidgets.QWidget):
     # --- signals (bound methods: disconnected when the page is destroyed) ---------------
     def _schedule_prefetch(self, *_args: object) -> None:
         self._prefetch_timer.start()
+
+    def _on_marks_changed(self, _origin: object = None) -> None:
+        """New marks (e.g. the Groups dock's selection): scroll to one unless one shows."""
+        model: Any = self.model  # cutepandas >= 0.8 (row marks): not typed for older ones
+        if model.row_marks is None or self.slot.holder.df is None:
+            return
+        table = self.viewer.table_data
+        first = max(table.rowAt(0), 0)
+        last = table.rowAt(table.viewport().height() - 1)
+        last = model.rowCount() - 1 if last < 0 else last
+        shown = model.next_marked_row(first - 1)
+        if shown is not None and shown <= last:
+            return
+        row = shown if shown is not None else model.next_marked_row()
+        if row is not None:
+            column = max(table.columnAt(0), 0)
+            hint = QtWidgets.QAbstractItemView.ScrollHint.PositionAtTop
+            table.scrollTo(model.index(row, column), hint)
 
     def _on_state_changed(self, _state: str) -> None:
         self.data_view._on_slot_changed(self)

@@ -5,7 +5,8 @@
   adds start / end / duration of each group (default: the step's time column,
   `engine.timecol.time_column`).
 - The table (`engine.ops.groups.summarize` on the view pool, slot "groups"): keys, rows,
-  start / end / duration, statistics of a chosen column (count, mean, min, max, ...). One
+  start / end / duration, statistics of a chosen column (count, mean, min, max, ...) and,
+  for a numeric one, its correlation with another column ("Correlation with"). One
   `groupby` over the current step's frame (vectorised, fine on 10M rows); at most
   `groups.MAX_GROUPS` groups are listed (key order), the status line says how many there are.
   Sorting by a header click is display-only.
@@ -15,11 +16,18 @@
   (code approval and columns checked first, then extract each and the recipe on every new
   step: `RecipeController.apply`). "Filter groups…" / "Calculate per group…" open the
   Operations form of `filter_groups` / `group_transform` with the keys filled in
-  (`OpActions.start`); a double click previews one group the same way. Actions only on a
+  (`OpActions.start`); a double click previews one group the same way. "Keep groups where"
+  takes a condition on the groups' aggregates (`size > 10 and x_mean < 3`): checked here
+  (names, columns), then the `filter_groups_expr` form opens with it filled in. Actions only on a
   table of the current step and keys (`is_current()`): while a new one computes the
   selection is cleared and the actions are disabled.
 - "Window" lists readable names (`groupsteps.WINDOWS`) and takes a typed pandas frequency,
   used after a pause (`TYPING_DELAY_MS`).
+- Selected groups are marked in the data view (display only: no step): their rows
+  (`groups.group_rows`, the rows "Keep selected" keeps) are computed on the view pool (slot
+  "group-marks", after a short pause in the selection) and set as row marks of the current
+  slot's holder (cutepandas' `DataFrameHolder.set_row_marks`). An
+  empty selection, a new table or another step clear them (a new frame drops them too).
 - Only the current step's computed frame is used (the "current" view slot); the dock keeps
   no frame of its own (the job holds it while it runs). Hidden (a tab behind Code): no work
   until shown (`install()` follows the dock's `visibilityChanged`).
@@ -56,6 +64,10 @@ logger = logging.getLogger(__name__)
 
 GROUPS_SLOT = "groups"
 """`JobRunner` slot of the group table job."""
+MARKS_SLOT = "group-marks"
+"""`JobRunner` slot of the job finding the selected groups' rows (data view marks)."""
+MARK_DELAY_MS = 120
+"""The rows of selected groups are found after this pause in the selection."""
 WINDOWS = groupsteps.WINDOWS
 TYPING_DELAY_MS = 500
 """A typed time window is used after this pause (no grouping per keystroke)."""
@@ -104,6 +116,12 @@ class GroupsDock(QtWidgets.QWidget):
         self._columns: list[tuple[str, str]] = []
         self.confirm: Callable[[str], bool] = self._confirm
         """Dialog hook (tests replace it)."""
+        self._marks_key: tuple[Any, ...] | None = None
+        """What the marks are (being) computed for: frame, keys, groups."""
+        self._marking = QtCore.QTimer(self)
+        self._marking.setSingleShot(True)
+        self._marking.setInterval(MARK_DELAY_MS)
+        self._marking.timeout.connect(self.update_marks)
 
         self.by_label = QtWidgets.QLabel()
         self.by_button = QtWidgets.QToolButton()
@@ -139,6 +157,13 @@ class GroupsDock(QtWidgets.QWidget):
             QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
         self.stats_combo.setMinimumContentsLength(8)
+        self.corr_label = QtWidgets.QLabel()
+        self.corr_combo = QtWidgets.QComboBox()
+        self.corr_combo.setObjectName("groups-corr")
+        self.corr_combo.setSizeAdjustPolicy(
+            QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.corr_combo.setMinimumContentsLength(8)
         self.time_combo.setSizeAdjustPolicy(
             QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
@@ -150,6 +175,7 @@ class GroupsDock(QtWidgets.QWidget):
             (self.time_label, self.time_combo),
             (self.window_label, self.window_combo),
             (self.stats_label, self.stats_combo),
+            (self.corr_label, self.corr_combo),
         ):
             keys_row.addWidget(label)
             keys_row.addWidget(field)
@@ -186,6 +212,12 @@ class GroupsDock(QtWidgets.QWidget):
         self.extract_button = QtWidgets.QPushButton()
         self.extract_button.setObjectName("groups-extract")
         self.extract_button.clicked.connect(lambda: self.extract())
+        self.extract_bare_button = QtWidgets.QPushButton()
+        self.extract_bare_button.setObjectName("groups-extract-without-keys")
+        self.extract_bare_button.clicked.connect(lambda: self.extract(drop_keys=True))
+        self.extract_bare_shortcut = QtGui.QShortcut(QtGui.QKeySequence("Shift+E"), self)
+        self.extract_bare_shortcut.setContext(QtCore.Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.extract_bare_shortcut.activated.connect(self._extract_bare_by_key)
         self.recipe_button = QtWidgets.QToolButton()
         self.recipe_button.setObjectName("groups-recipe")
         self.recipe_button.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
@@ -200,9 +232,27 @@ class GroupsDock(QtWidgets.QWidget):
         self.transform_button = QtWidgets.QPushButton()
         self.transform_button.setObjectName("groups-transform")
         self.transform_button.clicked.connect(lambda: self.start_op(groups.GroupTransform.id))
+        self.condition_label = QtWidgets.QLabel()
+        self.condition_edit = QtWidgets.QLineEdit()
+        self.condition_edit.setObjectName("groups-condition")
+        self.condition_edit.setClearButtonEnabled(True)
+        self.condition_edit.returnPressed.connect(lambda: self.filter_by_condition())
+        self.condition_button = QtWidgets.QPushButton()
+        self.condition_button.setObjectName("groups-condition-filter")
+        self.condition_button.clicked.connect(lambda: self.filter_by_condition())
+        condition_row = QtWidgets.QHBoxLayout()
+        condition_row.setSpacing(6)
+        condition_row.addWidget(self.condition_label)
+        condition_row.addWidget(self.condition_edit, 1)
+        condition_row.addWidget(self.condition_button)
         actions_row = QtWidgets.QHBoxLayout()
         actions_row.setSpacing(6)
-        for button in (self.keep_button, self.drop_button, self.extract_button):
+        for button in (
+            self.keep_button,
+            self.drop_button,
+            self.extract_button,
+            self.extract_bare_button,
+        ):
             actions_row.addWidget(button)
         actions_row.addWidget(self.recipe_button)
         actions_row.addStretch(1)
@@ -215,15 +265,20 @@ class GroupsDock(QtWidgets.QWidget):
         layout.addLayout(keys_row)
         layout.addWidget(self.view, 1)
         layout.addWidget(self.status)
+        layout.addLayout(condition_row)
         layout.addLayout(actions_row)
 
         self.time_combo.currentIndexChanged.connect(self._on_option_changed)
         self.stats_combo.currentIndexChanged.connect(self._on_option_changed)
+        self.corr_combo.currentIndexChanged.connect(self._on_option_changed)
         self.window_combo.currentIndexChanged.connect(self._on_option_changed)
         if (edit := self.window_combo.lineEdit()) is not None:
             edit.textEdited.connect(lambda _text: self._typing.start())
             edit.returnPressed.connect(self._on_option_changed)
         self.view.selectionModel().selectionChanged.connect(self._update_buttons)
+        self.view.selectionModel().selectionChanged.connect(self._on_selection_changed)
+        # a new table (or none) resets the model: its selection goes without selectionChanged
+        self.model.modelReset.connect(self._clear_marks)
         app.nodes.slot.holder.changed.connect(self._on_frame_changed)
         app.nodes.slot.state_changed.connect(self._on_frame_changed)
         app.state.language_changed.connect(self.retranslate)
@@ -232,9 +287,11 @@ class GroupsDock(QtWidgets.QWidget):
         def _on_destroyed(_obj: object = None) -> None:
             alive[0] = False
             jobs.cancel(GROUPS_SLOT)
+            jobs.cancel(MARKS_SLOT)
 
         self.destroyed.connect(_on_destroyed)
         app.closing.connect(lambda: jobs.cancel(GROUPS_SLOT))
+        app.closing.connect(lambda: jobs.cancel(MARKS_SLOT))
         self.retranslate()
         self._on_frame_changed()
 
@@ -271,7 +328,10 @@ class GroupsDock(QtWidgets.QWidget):
             time = found if found in times else None
         self._fill_combo(self.time_combo, times, time)
         self._fill_combo(self.stats_combo, names, self.stats_column())
+        numbers = [name for name, dtype in columns if groups.can_correlate(dtype)]
+        self._fill_combo(self.corr_combo, numbers, self.corr_combo.currentData())
         self._fill_by_menu()
+        self._update_corr_enabled()
 
     def _fill_combo(
         self, combo: QtWidgets.QComboBox, names: Sequence[str], value: str | None
@@ -313,7 +373,15 @@ class GroupsDock(QtWidgets.QWidget):
 
     def _on_option_changed(self, *_args: object) -> None:
         self._typing.stop()
+        self._update_corr_enabled()
         self.refresh()
+
+    def _update_corr_enabled(self) -> None:
+        """A correlation only for a numeric statistics column."""
+        dtypes = dict(self._columns)
+        stats = self.stats_column()
+        dtype = dtypes.get(stats) if stats is not None else None
+        self.corr_combo.setEnabled(dtype is not None and groups.can_correlate(dtype))
 
     # --- options -------------------------------------------------------------------------
     def time_column(self) -> str | None:
@@ -330,6 +398,10 @@ class GroupsDock(QtWidgets.QWidget):
     def stats_column(self) -> str | None:
         return self.stats_combo.currentData()
 
+    def corr_column(self) -> str | None:
+        """The column the statistics column is correlated with (if that is numeric)."""
+        return self.corr_combo.currentData() if self.corr_combo.isEnabled() else None
+
     def set_options(
         self,
         *,
@@ -337,15 +409,21 @@ class GroupsDock(QtWidgets.QWidget):
         time_column: str | None = None,
         window: str | None = None,
         stats_column: str | None = None,
+        corr_column: str | None = None,
     ) -> None:
-        """Set the keys and the statistics column (tests, other docks)."""
+        """Set the keys, the statistics column and its correlation (tests, other docks)."""
         if by is not None:
             self.by = list(by)
             self._fill_by_menu()
-        for combo, value in ((self.time_combo, time_column), (self.stats_combo, stats_column)):
+        for combo, value in (
+            (self.time_combo, time_column),
+            (self.stats_combo, stats_column),
+            (self.corr_combo, corr_column),
+        ):
             combo.blockSignals(True)
             combo.setCurrentIndex(max(combo.findData(value), 0) if value is not None else 0)
             combo.blockSignals(False)
+        self._update_corr_enabled()
         self.window_combo.blockSignals(True)
         index = self.window_combo.findData(window) if window else 0
         if index >= 0:
@@ -399,8 +477,8 @@ class GroupsDock(QtWidgets.QWidget):
             self._show(None, None)
             self._set_status(_error_text(e), error=True)
             return
-        span, stats = self.time_column(), self.stats_column()
-        key = (id(frame), self.app.nodes.slot.generation, keys, span, stats)
+        span, stats, corr = self.time_column(), self.stats_column(), self.corr_column()
+        key = (id(frame), self.app.nodes.slot.generation, keys, span, stats, corr)
         if key == self._key:
             return
         self._key = key
@@ -408,7 +486,9 @@ class GroupsDock(QtWidgets.QWidget):
         self._update_buttons()
         self.app.jobs.submit_view(
             GROUPS_SLOT,
-            functools.partial(groups.summarize, span_column=span, stats_column=stats),
+            functools.partial(
+                groups.summarize, span_column=span, stats_column=stats, corr_column=corr
+            ),
             frame,
             keys,
             on_done=functools.partial(self._on_done, key, keys),
@@ -419,6 +499,7 @@ class GroupsDock(QtWidgets.QWidget):
         if self._key is not None:
             self.app.jobs.cancel(GROUPS_SLOT)
         self._key = None
+        self._clear_marks()
 
     def _on_done(
         self,
@@ -464,7 +545,10 @@ class GroupsDock(QtWidgets.QWidget):
             text = str(name)
             if position >= table.n_keys:
                 text = translate(COLUMN_LABELS.get(text, text))
-            if position >= first_stat:
+            if position >= first_stat and text == "corr" and table.corr_column is not None:
+                label = str(_("correlation with {column}")).format(column=table.corr_column)
+                text = f"{table.stats_column}: {label}"
+            elif position >= first_stat:
                 text = f"{table.stats_column}: {text}"
             unique, n = text, 1
             while unique in labels:
@@ -510,14 +594,81 @@ class GroupsDock(QtWidgets.QWidget):
         for row in rows:
             selection.select(self.model.index(row, 0), flags)
 
+    # --- marks in the data view ----------------------------------------------------------
+    def _holder(self) -> Any:
+        """The current slot's holder (its row marks are the data view's)."""
+        return self.app.nodes.slot.holder
+
+    def _on_selection_changed(self, *_args: object) -> None:
+        if not self.view.selectionModel().hasSelection():
+            self.update_marks()  # at once: nothing to compute
+        else:
+            self._marking.start()
+
+    def _clear_marks(self) -> None:
+        self._marking.stop()
+        if self._marks_key is not None:
+            self.app.jobs.cancel(MARKS_SLOT)
+            self._marks_key = None
+        holder = self._holder()
+        if holder is not None and holder.row_marks is not None:
+            holder.set_row_marks(None, origin=self)
+
+    def update_marks(self) -> None:
+        """Mark the rows of the selected groups in the data view (computed on the view pool)."""
+        self._marking.stop()
+        holder = self._holder()
+        frame = self._frame()
+        chosen = self.selected()
+        if holder is None or frame is None or not chosen or self.table_keys is None:
+            self._clear_marks()
+            return
+        try:
+            params = groupsteps.keep(self.table_keys, chosen).record.params
+        except groupsteps.SelectionError:
+            self._clear_marks()
+            return
+        key = (id(frame), self.app.nodes.slot.generation, params)
+        if key == self._marks_key:
+            return
+        self._marks_key = key
+        self.app.jobs.submit_view(  # on_done holds no frame (freed on the release thread)
+            MARKS_SLOT,
+            groups.group_rows,
+            params,
+            frame,
+            on_done=functools.partial(self._on_marks, key),
+        )
+
+    def _on_marks(self, key: tuple[Any, ...], future: concurrent.futures.Future[Any]) -> None:
+        if not self._alive[0] or key != self._marks_key:
+            return
+        holder = self._holder()
+        try:
+            marks = future.result()
+        except Exception:
+            logger.debug("cannot mark the selected groups", exc_info=True)
+            return
+        frame = None if holder is None else holder.df
+        if frame is not None and (id(frame), self.app.nodes.slot.generation) == key[:2]:
+            holder.set_row_marks(marks, origin=self)  # still the frame they are rows of
+
+    def marks(self) -> Any:
+        """The data view's marked rows (boolean mask) or None (tests)."""
+        holder = self._holder()
+        return None if holder is None else holder.row_marks
+
     def _update_buttons(self, *_args: object) -> None:
         has_table = self.is_current()
         chosen = has_table and self.view.selectionModel().hasSelection()
         self.keep_button.setEnabled(chosen)
         self.drop_button.setEnabled(chosen)
         self.extract_button.setEnabled(chosen)
+        self.extract_bare_button.setEnabled(chosen and self._has_key_columns())
         self.recipe_button.setEnabled(chosen)
         self.filter_button.setEnabled(has_table)
+        self.condition_edit.setEnabled(has_table)
+        self.condition_button.setEnabled(has_table)
         self.transform_button.setEnabled(has_table)
 
     def _add(self, parent: str, step: groupsteps.Step) -> str:
@@ -537,14 +688,26 @@ class GroupsDock(QtWidgets.QWidget):
         self.app.state.current = new
         return new
 
-    def extract(self) -> list[str]:
-        """One step (chain) per selected group; the current step stays selected."""
+    def _has_key_columns(self) -> bool:
+        return self.table_keys is not None and bool(self.table_keys.by)
+
+    def _extract_bare_by_key(self) -> None:
+        if self.extract_bare_button.isEnabled():
+            self.extract(drop_keys=True)
+
+    def extract(self, *, drop_keys: bool = False) -> list[str]:
+        """One step (chain) per selected group; the current step stays selected.
+
+        `drop_keys`: the new tables are without the key columns (a time column stays).
+        """
         current = self.app.state.current
         if current is None or self.table_keys is None or not self.is_current():
             return []
+        if drop_keys and not self._has_key_columns():
+            return []
         chosen = self.selected()
         try:
-            steps = groupsteps.extract(self.table_keys, chosen)
+            steps = groupsteps.extract(self.table_keys, chosen, drop_keys=drop_keys)
         except groupsteps.SelectionError as e:
             self.app.notify(str(e), "warning")
             return []
@@ -618,6 +781,36 @@ class GroupsDock(QtWidgets.QWidget):
                 prefill |= {"func": "mean", "column": stats}
         return ops.start(op_id, prefill=prefill)
 
+    def filter_by_condition(self, text: str | None = None) -> bool:
+        """Open the `filter_groups_expr` form with the keys and the condition filled in.
+
+        The condition is checked first (safe expression, known names, existing columns);
+        a problem is shown in the status line and nothing opens.
+        """
+        ops = getattr(self.main_window, "op_actions", None)
+        if text is not None:
+            self.condition_edit.setText(text)
+        expr = self.condition_edit.text().strip()
+        if ops is None or self.table_keys is None or not self.is_current() or not expr:
+            return False
+        op = groups.FilterGroupsByExpression
+        try:
+            params = op.Params(**self._prefill(), expr=expr)
+        except pydantic.ValidationError as e:
+            self._set_status(_error_text(e), error=True)
+            return False
+        columns = {name for name, _dtype in self._columns}
+        unknown = [
+            name
+            for name, (column, _f) in op.aggregates(params).items()
+            if column is not None and column not in columns
+        ]
+        if unknown:
+            message = _("No such column for {names} (names are <column>_<aggregate>).")
+            self._set_status(str(message).format(names=", ".join(unknown)), error=True)
+            return False
+        return ops.start(op.id, prefill=params.model_dump(mode="json"))
+
     def _on_double_clicked(self, index: QtCore.QModelIndex) -> None:
         """Preview the group as a new step (the normal Apply / Discard flow)."""
         ops = getattr(self.main_window, "op_actions", None)
@@ -659,12 +852,30 @@ class GroupsDock(QtWidgets.QWidget):
             str(_("Start, end and duration of each group; with a window also a group key."))
         )
         self.stats_label.setText(str(_("Statistics of:")))
+        self.corr_label.setText(str(_("Correlation with:")))
+        self.corr_combo.setToolTip(
+            str(
+                _(
+                    "Pearson correlation of the statistics column with this column in "
+                    "each group (pairs with a missing value are skipped)."
+                )
+            )
+        )
         self.keep_button.setText(str(_("Keep selected")))
         self.keep_button.setToolTip(str(_("A new step with only the rows of the selected groups.")))
         self.drop_button.setText(str(_("Drop selected")))
         self.drop_button.setToolTip(str(_("A new step without the rows of the selected groups.")))
         self.extract_button.setText(str(_("Extract each")))
         self.extract_button.setToolTip(str(_("One new step per selected group (separate tables).")))
+        self.extract_bare_button.setText(str(_("Extract each without keys")))
+        self.extract_bare_button.setToolTip(
+            str(
+                _(
+                    "One new step per selected group, without the key columns (a time "
+                    "column stays). Shift+E"
+                )
+            )
+        )
         self.recipe_button.setText(str(_("Apply recipe per group")))
         self.recipe_button.setToolTip(
             str(_("Extract each selected group, then apply a recipe to every new step."))
@@ -672,6 +883,21 @@ class GroupsDock(QtWidgets.QWidget):
         self.filter_button.setText(str(_("Filter groups…")))
         self.filter_button.setToolTip(
             str(_("Keep whole groups by a condition (size, mean of a column, duration, …)."))
+        )
+        self.condition_label.setText(str(_("Keep groups where:")))
+        self.condition_edit.setPlaceholderText(str(_("e.g. size > 10 and x_mean < 3")))
+        self.condition_edit.setToolTip(
+            str(
+                _(
+                    "A condition on each group's aggregates: size (rows) and "
+                    "<column>_<aggregate> with count, nunique, sum, mean, median, min, max, "
+                    "std, first, last or range. Enter opens it as a step (preview first)."
+                )
+            )
+        )
+        self.condition_button.setText(str(_("Filter…")))
+        self.condition_button.setToolTip(
+            str(_("Keep the groups that meet the condition (a new step, previewed first)."))
         )
         self.transform_button.setText(str(_("Calculate per group…")))
         self.transform_button.setToolTip(

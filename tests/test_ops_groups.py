@@ -44,6 +44,45 @@ def test_get_groups_keeps_row_order(df: pd.DataFrame) -> None:
     assert dropped["x"].tolist() == [1.0, 3.0, 5.0]  # a missing key is in no group: kept
 
 
+def test_get_groups_without_keys(df: pd.DataFrame) -> None:
+    params = groups.GetGroups.Params(by=["g", "h"], keys=[["b", 1]], drop_keys=True)
+    out = groups.GetGroups.apply(params, df)
+    assert out.columns.tolist() == ["x"]
+    assert out["x"].tolist() == [10.0, 20.0]
+    assert groups.GetGroups.apply_head(params, 1, df).columns.tolist() == ["x"]
+    data = time_frame()
+    window = groups.GetGroups.Params(
+        by=["g"],
+        time_column="t",
+        freq="1min",
+        keys=[["a", "2024-03-31 03:00:00+02:00"]],
+        key_types=["value", "timestamp"],
+        drop_keys=True,
+    )
+    kept = groups.GetGroups.apply(window, data)
+    assert "g" not in kept.columns
+    assert "t" in kept.columns  # the time column is not a key column: it stays
+    only_time = groups.GetGroups.Params(
+        time_column="t", freq="1min", keys=[["2024-03-31 03:00:00+02:00"]],
+        key_types=["timestamp"], drop_keys=True,
+    )  # fmt: skip
+    assert not only_time.drop_keys  # nothing to drop: canonical False
+    steps = groupsteps.extract(groups.GroupKeys(by=["g"]), [("a",)], drop_keys=True)
+    assert steps[0].record.params.drop_keys
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'df = df[pd.MultiIndex.from_frame(df[["g"]]).isin([("a",)])].drop(columns=["x"])',
+        'df = df[pd.MultiIndex.from_frame(df[["g"]]).isin([("a",)])].drop(columns="g")',
+        'df = df[pd.MultiIndex.from_frame(df[["g"]]).isin([("a",)])].drop(["g"], axis=1)',
+    ],
+)
+def test_dropping_other_columns_stays_custom_code(text: str) -> None:
+    assert _parse(text) == "custom_code"
+
+
 def test_get_groups_typed_keys() -> None:
     frame = pd.DataFrame({
         "d": pd.array([dt.date(2024, 1, 1), dt.date(2024, 1, 2)], dtype="date32[pyarrow]"),
@@ -396,3 +435,225 @@ def test_window_steps_in_a_script_and_notebook() -> None:
         cells = notebooks.cells({n.id: n for n in session.nodes()}, session.registry)
         notebook = notebooks.to_marimo(cells)
         assert "_groups = df2.groupby" in notebook  # cell-local names in marimo
+
+
+# --- correlation per group -------------------------------------------------------------------
+
+
+def _correlated_frame(seed: int, *, arrow: bool) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    n = 600
+    frame = pd.DataFrame({
+        "g": rng.choice(["a", "b", "c", None], n),
+        "h": rng.choice([1.0, 2.0, np.nan], n),
+        "t": pd.Timestamp("2024-01-01") + pd.to_timedelta(rng.integers(0, 9 * 86400, n), "s"),
+        "x": rng.normal(size=n),
+        "y": rng.normal(size=n),
+    })
+    frame.loc[rng.random(n) < 0.1, "x"] = np.nan
+    frame.loc[rng.random(n) < 0.1, "y"] = np.nan
+    frame["y"] += frame["x"] * seed / 4
+    return frame.convert_dtypes(dtype_backend="pyarrow") if arrow else frame
+
+
+KEYS = [
+    groups.GroupKeys(by=["g"]),
+    groups.GroupKeys(by=["g", "h"]),
+    groups.GroupKeys(by=["g"], time_column="t", freq="1D"),
+    groups.GroupKeys(time_column="t", freq="1W"),
+]
+
+
+@pytest.mark.parametrize("arrow", [True, False])
+@pytest.mark.parametrize("keys", KEYS, ids=["key", "two_keys", "window", "window_only"])
+def test_correlation_statistic_equals_pandas(keys: groups.GroupKeys, arrow: bool) -> None:
+    """The dock's vectorised correlation == `Series.corr` per group (missing keys / values)."""
+    frame = _correlated_frame(3, arrow=arrow)
+    table = groups.summarize(frame, keys, stats_column="x", corr_column="y")
+    assert table.stats[-1] == "corr"
+    assert table.corr_column == "y"
+    expected = frame.groupby(groups.group_keys(keys)).apply(
+        lambda d: d["x"].astype("float64").corr(d["y"].astype("float64")), include_groups=False
+    )
+    labels = table.frame.iloc[:, : table.n_keys]
+    index = pd.MultiIndex.from_frame(labels) if table.n_keys > 1 else pd.Index(labels.iloc[:, 0])
+    np.testing.assert_allclose(
+        table.frame["corr"].to_numpy(),
+        expected.reindex(index).to_numpy(dtype="float64", na_value=np.nan),
+        rtol=1e-9,
+        equal_nan=True,
+    )
+
+
+def test_correlation_statistic_needs_numbers() -> None:
+    frame = _correlated_frame(1, arrow=True)
+    table = groups.summarize(frame, groups.GroupKeys(by=["h"]), stats_column="g", corr_column="x")
+    assert "corr" not in table.stats
+    assert table.corr_column is None
+    constant = pd.DataFrame({"g": ["a", "a", "b"], "x": [1.0, 1.0, 2.0], "y": [1.0, 2.0, 3.0]})
+    keys = groups.GroupKeys(by=["g"])
+    table = groups.summarize(constant, keys, stats_column="x", corr_column="y")
+    assert table.frame["corr"].isna().all()  # a constant column / a single pair: no value
+
+
+@pytest.mark.parametrize("statistic", ["corr", "cov"])
+@pytest.mark.parametrize("keys", KEYS[:3], ids=["key", "two_keys", "window"])
+def test_correlation_per_group_equals_pandas(keys: groups.GroupKeys, statistic: str) -> None:
+    """Each group's block == the matrix of that group's rows (`DataFrame.corr` / `cov`)."""
+    frame = _correlated_frame(2, arrow=True)
+    params = groups.GroupCorrelation.Params(
+        **keys.model_dump(), columns=["x", "y"], statistic=statistic
+    )
+    out = groups.GroupCorrelation.apply(params, frame)
+    names = keys.key_columns()
+    assert out.columns.tolist() == [*names, "column", "x", "y"]
+    blocks = 0
+    for key, rows_of_group in frame.groupby(groups.group_keys(keys)):
+        chosen = np.ones(len(out), dtype=bool)
+        for name, value in zip(names, key, strict=True):
+            chosen &= (out[name] == value).to_numpy(dtype=bool, na_value=False)
+        if not chosen.any():
+            continue  # an empty time window has no rows to compare
+        blocks += 1
+        mine = out[chosen].set_index("column")[["x", "y"]].astype("float64")
+        theirs = getattr(rows_of_group[["x", "y"]].astype("float64"), statistic)()
+        pd.testing.assert_frame_equal(mine, theirs, check_names=False, rtol=1e-9)
+    assert blocks >= 3
+
+
+def test_correlation_per_group_label_clash() -> None:
+    frame = pd.DataFrame({"column": ["a", "b"], "x": [1.0, 2.0]})
+    with pytest.raises(OpError, match="named 'column'"):
+        groups.GroupCorrelation.apply(groups.GroupCorrelation.Params(by=["column"]), frame)
+    frame = pd.DataFrame({"k": ["a", "b"], "column": [1.0, 2.0]})
+    with pytest.raises(OpError, match="label column"):
+        groups.GroupCorrelation.apply(groups.GroupCorrelation.Params(by=["k"]), frame)
+
+
+def test_correlation_per_group_params_are_canonical() -> None:
+    params = groups.GroupCorrelation.Params(by=["k"], statistic="cov", method="kendall")
+    assert params.method == "pearson"  # the covariance has no method: not in the code
+    params = groups.GroupCorrelation.Params(by=["k"], ddof=0)
+    assert params.ddof == 1
+
+
+# --- filter groups by an expression -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("arrow", [True, False])
+@pytest.mark.parametrize("keys", KEYS, ids=["key", "two_keys", "window", "window_only"])
+@pytest.mark.parametrize(
+    "expr",
+    [
+        "size > 20 and x_mean < 0.1",
+        "not x_max > 2 or y_range < 4",
+        "x_mean != y_median",
+        "size >= 5 & (x_std > 0.9 | x_count < 10)",
+    ],
+)
+def test_expression_filter_equals_pandas(expr: str, keys: groups.GroupKeys, arrow: bool) -> None:
+    """Kept rows == the groups whose aggregates (pandas, per group) meet the condition.
+
+    Rows with a missing key are never kept.
+    """
+    frame = _correlated_frame(5, arrow=arrow)
+    params = groups.FilterGroupsByExpression.Params(**keys.model_dump(), expr=expr)
+    kept = groups.FilterGroupsByExpression.apply(params, frame)
+    expected: list[int] = []
+    for _key, rows_of_group in frame.groupby(groups.group_keys(keys)):
+        x, y = rows_of_group["x"].astype("float64"), rows_of_group["y"].astype("float64")
+        names = {
+            "size": len(rows_of_group),
+            "x_mean": x.mean(),
+            "x_max": x.max(),
+            "x_std": x.std(),
+            "x_count": x.count(),
+            "y_range": y.max() - y.min(),
+            "y_median": y.median(),
+        }
+        condition = expr.replace("&", " and ").replace("|", " or ")
+        if eval(condition, {}, names):  # the test's own expressions
+            expected += frame.index.get_indexer(rows_of_group.index).tolist()
+    assert frame.index.get_indexer(kept.index).tolist() == sorted(expected)
+    namespace = {"pd": pd, "df": frame}
+    exec(groups.FilterGroupsByExpression.to_code(params, ["df"], "df"), namespace)
+    pd.testing.assert_frame_equal(namespace["df"], kept)
+
+
+def test_expression_filter_names() -> None:
+    frame = pd.DataFrame({"g": ["a", "a", "b"], "my col": [1.0, 5.0, 2.0], "a_b": [1, 1, 9]})
+    params = groups.FilterGroupsByExpression.Params(by=["g"], expr="`my col_max` > 4")
+    assert groups.FilterGroupsByExpression.aggregates(params) == {"my col_max": ("my col", "max")}
+    assert groups.FilterGroupsByExpression.apply(params, frame)["g"].tolist() == ["a", "a"]
+    code = groups.FilterGroupsByExpression.to_code(params, ["df"], "df")
+    assert '"my col_max": df.groupby(["g"])["my col"].transform("max")' in code
+    record = groups.FilterGroupsByExpression.record(params)
+    assert parser.parse(code, default_ops(), ["df"]).records == [record]
+    underscore = params.model_copy(update={"expr": "a_b_sum > 5"})
+    assert groups.FilterGroupsByExpression.apply(underscore, frame)["g"].tolist() == ["b"]
+    gone = groups.FilterGroupsByExpression.Params(by=["g"], expr="z_mean > 1")
+    with pytest.raises(OpError, match="unknown columns"):
+        groups.FilterGroupsByExpression.apply(gone, frame)
+
+
+@pytest.mark.parametrize(
+    ("expr", "message"),
+    [
+        ("foo > 1", "Unknown name 'foo'"),
+        ("x_size > 1", "Unknown name 'x_size'"),
+        ("x_mean > 1\nsize > 2", "one line"),
+        ("y = x_mean * 2", "one line"),
+        ("@limit < size", "variables from outside"),
+        ("x_mean.to_csv('f')", "to_csv"),
+    ],
+)
+def test_expression_filter_rejects(expr: str, message: str) -> None:
+    with pytest.raises(pydantic.ValidationError, match=message):
+        groups.FilterGroupsByExpression.Params(by=["g"], expr=expr)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'df = df[df.groupby(["g"]).ngroup().notna() & df[[]].assign(size=1).eval("size > 1")]',
+        'df = df[df.groupby(["g"]).ngroup().notna() & df.eval("size > 1")]',
+        'df = df[df.groupby(["g"]).ngroup().notna() & df[[]].eval("@x > 1")]',
+    ],
+)
+def test_other_expression_code_stays_custom(text: str) -> None:
+    assert _parse(text) == "custom_code"
+
+
+# --- review fixes (#99) -------------------------------------------------------------------------
+
+
+def test_long_range_code_with_minus_in_names() -> None:
+    """A long range wraps between its two halves, never inside a name containing " - "."""
+    frame = pd.DataFrame({
+        "region - eu": ["a", "a", "b"],
+        "price - usd": [1.0, 5.0, 2.0],
+    })
+    params = groups.FilterGroupsByExpression.Params(
+        by=["region - eu"], expr="`price - usd_range` > 1 and size > 1"
+    )
+    code = groups.FilterGroupsByExpression.to_code(params, ["df"], "df")
+    compile(code, "<step>", "exec")  # was a SyntaxError
+    namespace = {"pd": pd, "df": frame}
+    exec(code, namespace)
+    expected = groups.FilterGroupsByExpression.apply(params, frame)
+    pd.testing.assert_frame_equal(namespace["df"], expected)
+    assert expected["region - eu"].tolist() == ["a", "a"]
+    record = groups.FilterGroupsByExpression.record(params)
+    assert parser.parse(code, default_ops(), ["df"]).records == [record]
+
+
+def test_two_statements_are_no_condition() -> None:
+    with pytest.raises(pydantic.ValidationError, match="one line"):
+        groups.FilterGroupsByExpression.Params(by=["g"], expr="size > 0; x_mean > 0")
+
+
+def test_correlation_columns_cannot_be_keys() -> None:
+    with pytest.raises(pydantic.ValidationError, match="Key columns cannot be matrix columns"):
+        groups.GroupCorrelation.Params(by=["k"], columns=["k", "x"])
+    with pytest.raises(pydantic.ValidationError, match="Key columns cannot be matrix columns"):
+        groups.GroupCorrelation.Params(time_column="t", freq="1D", columns=["t", "x"])

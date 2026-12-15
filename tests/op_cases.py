@@ -136,6 +136,10 @@ CASES = {
         groups.GetGroups,
         {"by": ["k", "s"], "keys": [[2, "b"], [1, "d"]], "invert": True},
     ),
+    "get_groups_without_keys": (
+        groups.GetGroups,
+        {"by": ["k", "s"], "keys": [[2, "b"], [1, "d"]], "drop_keys": True},
+    ),
     "filter_groups": (groups.FilterGroups, {"by": ["k"], "value": 1}),
     "filter_groups_mean": (
         groups.FilterGroups,
@@ -144,6 +148,14 @@ CASES = {
     "filter_groups_range": (
         groups.FilterGroups,
         {"by": ["k"], "func": "range", "column": "i", "comparison": "<", "value": 25},
+    ),
+    "filter_groups_expr": (
+        groups.FilterGroupsByExpression,
+        {"by": ["k"], "expr": "size > 1 and x_mean < 3"},
+    ),
+    "filter_groups_expr_not": (
+        groups.FilterGroupsByExpression,
+        {"by": ["s"], "expr": "not i_max >= 30 or x_count == 0"},
     ),
     "group_transform": (groups.GroupTransform, {"by": ["k"], "columns": ["x", "i"]}),
     "group_transform_zscore": (
@@ -161,6 +173,15 @@ CASES = {
     "group_transform_cumsum": (
         groups.GroupTransform,
         {"by": ["s"], "columns": ["x"], "func": "cumsum", "suffix": " running"},
+    ),
+    "group_corr": (groups.GroupCorrelation, {"by": ["k"], "columns": ["x", "i"]}),
+    "group_corr_cov": (
+        groups.GroupCorrelation,
+        {"by": ["s"], "statistic": "cov", "ddof": 0, "min_periods": 2},
+    ),
+    "group_corr_spearman": (
+        groups.GroupCorrelation,
+        {"by": ["k", "s"], "columns": ["x", "i"], "method": "spearman"},
     ),
     # WP4.6 reshape + combine
     "concat": (combine.Concat, {}),

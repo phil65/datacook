@@ -255,6 +255,14 @@ GOLDEN = {
     "get_groups_drop": (
         'df = df[~pd.MultiIndex.from_frame(df[["k", "s"]]).isin([(2, "b"), (1, "d")])]'
     ),
+    "get_groups_without_keys": (
+        "df = df[\n"
+        '    pd.MultiIndex.from_frame(df[["k", "s"]]).isin([\n'
+        '        (2, "b"),\n'
+        '        (1, "d"),\n'
+        "    ])\n"
+        '].drop(columns=["k", "s"])'
+    ),
     "filter_groups": 'df = df[df.groupby(["k"])["k"].transform("size") > 1]',
     "filter_groups_mean": 'df = df[df.groupby(["s"])["x"].transform("mean") >= 3.0]',
     "filter_groups_range": (
@@ -262,6 +270,28 @@ GOLDEN = {
         '    df.groupby(["k"])["i"].transform("max")\n'
         '    - df.groupby(["k"])["i"].transform("min")\n'
         "    < 25\n"
+        "]"
+    ),
+    "filter_groups_expr": (
+        "df = df[\n"
+        '    df.groupby(["k"]).ngroup().notna()\n'
+        "    & df[[]]\n"
+        "    .assign(\n"
+        '        size=df.groupby(["k"])["k"].transform("size"),\n'
+        '        x_mean=df.groupby(["k"])["x"].transform("mean"),\n'
+        "    )\n"
+        '    .eval("size > 1 and x_mean < 3")\n'
+        "]"
+    ),
+    "filter_groups_expr_not": (
+        "df = df[\n"
+        '    df.groupby(["s"]).ngroup().notna()\n'
+        "    & df[[]]\n"
+        "    .assign(\n"
+        '        i_max=df.groupby(["s"])["i"].transform("max"),\n'
+        '        x_count=df.groupby(["s"])["x"].transform("count"),\n'
+        "    )\n"
+        '    .eval("not i_max >= 30 or x_count == 0")\n'
         "]"
     ),
     "group_transform": (
@@ -281,6 +311,22 @@ GOLDEN = {
         'df = df.assign(i_share=df["i"] / df.groupby(["c"])["i"].transform("sum"))'
     ),
     "group_transform_cumsum": ('df = df.assign(**{"x running": df.groupby(["s"])["x"].cumsum()})'),
+    "group_corr": (
+        'df = df.groupby(["k"])[["x", "i"]].corr(numeric_only=True).reset_index(\n'
+        '    names=["k", "column"]\n'
+        ")"
+    ),
+    "group_corr_cov": (
+        'df = df.groupby(["s"]).cov(min_periods=2, ddof=0, numeric_only=True).reset_index(\n'
+        '    names=["s", "column"]\n'
+        ")"
+    ),
+    "group_corr_spearman": (
+        'df = df.groupby(["k", "s"])[["x", "i"]].corr(\n'
+        '    method="spearman",\n'
+        "    numeric_only=True,\n"
+        ').reset_index(names=["k", "s", "column"])'
+    ),
     "custom_code": 'df["twice"] = df["i"] * 2\ndf = df[df["twice"] > 20]',
 }
 EMPTY_FAILS = {

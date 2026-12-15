@@ -35,7 +35,7 @@ classifiers = [
 ]
 dependencies = [
   "PySide6>=6.12.1",
-  "cutepandas>=0.6.2",
+  "cutepandas>=0.8.0",
   "epregistry>=2.0.5",
   "numpy",
   "pandas",
@@ -120,7 +120,9 @@ merge = "datacook.engine.ops.combine:Merge"
 groupby_aggregate = "datacook.engine.ops.combine:GroupByAggregate"
 get_groups = "datacook.engine.ops.groups:GetGroups"
 filter_groups = "datacook.engine.ops.groups:FilterGroups"
+filter_groups_expr = "datacook.engine.ops.groups:FilterGroupsByExpression"
 group_transform = "datacook.engine.ops.groups:GroupTransform"
+group_corr = "datacook.engine.ops.groups:GroupCorrelation"
 concat = "datacook.engine.ops.combine:Concat"
 unpivot = "datacook.engine.ops.reshape:Unpivot"
 pivot = "datacook.engine.ops.reshape:Pivot"

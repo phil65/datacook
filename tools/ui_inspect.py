@@ -910,6 +910,7 @@ def _run_scenario(
                         by=["region", "category"],
                         time_column="timestamp",
                         stats_column="unit_price",
+                        corr_column="quantity",
                     )
                 else:
                     dock.set_options(
@@ -921,6 +922,8 @@ def _run_scenario(
                 jobs = window.app.jobs
                 wait_until(lambda: not jobs.is_running(GROUPS_SLOT), app=qapp)
                 dock.select_rows([0, 2])
+                dock.update_marks()  # the rows of the selected groups in the data view
+                wait_until(lambda: not jobs.is_running("group-marks"), app=qapp)
                 wait_settled(qapp, window)
 
             elif scenario == "schema":

@@ -220,6 +220,15 @@ CASES = {
         groups.FilterGroups,
         {"time_column": "naive", "freq": "1min", "comparison": "==", "value": 2},
     ),
+    "filter_groups_expr_window": (
+        groups.FilterGroupsByExpression,
+        {
+            "by": ["g"],
+            "time_column": "t",
+            "freq": "2min",
+            "expr": "t_range.dt.total_seconds() >= 60 or size == 1",
+        },
+    ),
     "group_transform_window": (
         groups.GroupTransform,
         {"time_column": "naive", "freq": "1min", "columns": ["x"], "func": "rank"},
@@ -252,6 +261,27 @@ CASES = {
             "keys": [["2024-03-31"]],
             "key_types": ["timestamp"],
             "invert": True,
+        },
+    ),
+    "get_groups_window_without_keys": (
+        groups.GetGroups,
+        {
+            "by": ["g"],
+            "time_column": "t",
+            "freq": "1min",
+            "keys": [["a", "2024-03-31 03:00:00+02:00"]],
+            "key_types": ["value", "timestamp"],
+            "drop_keys": True,
+        },
+    ),
+    "group_corr_window": (
+        groups.GroupCorrelation,
+        {
+            "by": ["g"],
+            "time_column": "t",
+            "freq": "2min",
+            "columns": ["x", "epoch"],
+            "method": "kendall",
         },
     ),
     "get_groups_timestamp": (
@@ -450,6 +480,20 @@ GOLDEN = {
         "    == 2\n"
         "]"
     ),
+    "filter_groups_expr_window": (
+        "df = df[\n"
+        '    df.groupby(["g", pd.Grouper(key="t", freq="2min")]).ngroup().notna()\n'
+        "    & df[[]]\n"
+        "    .assign(\n"
+        "        t_range=(\n"
+        '            df.groupby(["g", pd.Grouper(key="t", freq="2min")])["t"].transform("max")\n'
+        '            - df.groupby(["g", pd.Grouper(key="t", freq="2min")])["t"].transform("min")\n'
+        "        ),\n"
+        '        size=df.groupby(["g", pd.Grouper(key="t", freq="2min")])["g"].transform("size"),\n'
+        "    )\n"
+        '    .eval("t_range.dt.total_seconds() >= 60 or size == 1")\n'
+        "]"
+    ),
     "group_transform_window": (
         'df = df.assign(x_rank=df.groupby([pd.Grouper(key="naive", freq="1min")])["x"].rank())'
     ),
@@ -480,6 +524,22 @@ GOLDEN = {
         "        ]).nonzero()[0]\n"
         "    )\n"
         "]"
+    ),
+    "get_groups_window_without_keys": (
+        'groups = df.groupby(["g", pd.Grouper(key="t", freq="1min")])\n'
+        "df = df[\n"
+        "    groups.ngroup().isin(\n"
+        "        groups.size().index.isin([\n"
+        '            ("a", pd.Timestamp("2024-03-31 03:00:00+02:00")),\n'
+        "        ]).nonzero()[0]\n"
+        "    )\n"
+        '].drop(columns=["g"])'
+    ),
+    "group_corr_window": (
+        'df = df.groupby(["g", pd.Grouper(key="t", freq="2min")])[["x", "epoch"]].corr(\n'
+        '    method="kendall",\n'
+        "    numeric_only=True,\n"
+        ').reset_index(names=["g", "t", "column"])'
     ),
     "get_groups_timestamp": (
         "df = df[\n"

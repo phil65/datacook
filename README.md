@@ -121,7 +121,7 @@ puts them back; the layout is restored on the next start):
 | Code (bottom) | the generated script; the selected step's lines are highlighted |
 | Messages (bottom, tab) | errors of failing steps (click: go to the step), loads, exports, log |
 | Plot (bottom, tab) | plots of the selected step (line, scatter, histogram, box, heatmap; extra `plots`), saved with the step; "Renderer": pyqtgraph or fastplotlib on the GPU (extra `gpuplots`) |
-| Groups (bottom, tab) | the groups of the selected step by key columns and / or time windows (1h, 1D, …): rows, start, end, duration and statistics of a column per group; keep / drop / extract the selected groups as steps, apply a recipe per group, filter groups or calculate per group (mean, rank, cumulative sum, …) |
+| Groups (bottom, tab) | the groups of the selected step by key columns and / or time windows (1h, 1D, …): rows, start, end, duration, statistics of a column and its correlation with another column per group; the selected groups' rows are marked in the data view; keep / drop / extract the selected groups as steps (also without the key columns), apply a recipe per group, filter groups (also by a condition such as `size > 10 and x_mean < 3`), calculate per group (mean, rank, cumulative sum, …) or get a correlation matrix per group |
 | Console (bottom, tab) | IPython in its own process (extra `console`): "Send step" gives the table as `df`, "Add as step" turns console code into a step |
 | Status bar | memory: frame cache / budget and process memory (RSS); click for the cached steps and "Free memory" |
 
@@ -129,7 +129,7 @@ puts them back; the layout is restored on the next start):
 
 ![Recipes: a saved line of steps, run on a step or on files](https://raw.githubusercontent.com/phil65/datacook/main/docs/img/recipes.png)
 
-![Groups: per region and month, with start, end, duration and statistics](https://raw.githubusercontent.com/phil65/datacook/main/docs/img/groups.png)
+![Groups: per region and category, with start, end, duration, statistics and a correlation; the selected groups' rows marked in the data view](https://raw.githubusercontent.com/phil65/datacook/main/docs/img/groups.png)
 
 **Memory model.** Only the selected step and its inputs are *pinned* (kept in memory while
 shown); every other computed table stays in the LRU cache until the budget (25 % of RAM by
@@ -146,6 +146,7 @@ on a worker. Undo / redo recompute what they need.
 | Esc | cancel the preview |
 | F2 / Del (in the tree) | rename / delete the selected step (with its subtree) |
 | Shift+Del (in the tree) | delete only the selected step, keep the steps after it |
+| Shift+E (in the Groups dock) | extract each selected group without the key columns |
 | Ctrl+Z / Ctrl+Shift+Z | undo / redo |
 | Ctrl+N / Ctrl+O / Ctrl+S / Ctrl+Shift+S | new / open / save / save as project |
 | Ctrl+Shift+O | open a data file |
