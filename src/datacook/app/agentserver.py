@@ -8,7 +8,9 @@ dialog, with Stop). The tools are the headless server's (`datacook.mcp`) on an
 - tool calls run on the server's threads; changes to the tree run on the GUI thread
   (`bridge.post`, the worker waits), so the Steps tree and the Code dock show them live;
 - an agent's batch is one step on the undo stack ("Agent: Filter rows, …"): the user can
-  undo it like their own;
+  undo it like their own. While a batch computes (after its edits ran, before the push) its
+  steps are already in the tree; a failing batch removes them again. A user's edit of the
+  same steps in that moment can be overwritten by that revert (known limit);
 - `tree` / `inspect` tell the agent the user's selected step and column, and steps the agent
   adds go after the selected step unless it names others; the app selects the agent's new
   step only while the user looks at its line (the selected step is one of its inputs);
@@ -27,6 +29,7 @@ import json
 import logging
 import secrets
 import socket
+import sys
 import threading
 from typing import TYPE_CHECKING, Any, cast
 lazy import concurrent.futures
@@ -36,6 +39,7 @@ from prettyqt.qt import QtCore, QtGui, QtWidgets
 
 from datacook.app import trust as app_trust
 from datacook.app.uimodules import DockSpec
+from datacook.engine.edits import AddStep, EditStep
 from datacook.i18n import _
 from datacook.mcp.backend import Backend, Selection
 
@@ -59,6 +63,8 @@ SERVER_NAME = "datacook"
 CALL_TIMEOUT = 60.0
 """Seconds a tool waits for the GUI thread (a modal dialog blocks the GUI)."""
 START_TIMEOUT = 10.0
+GRACEFUL_TIMEOUT = 1
+"""Seconds open requests (an agent's SSE stream) get when the server stops."""
 
 
 class AppBackend(Backend):
@@ -101,6 +107,11 @@ class AppBackend(Backend):
             raise TimeoutError(msg) from None
 
     def commit(self, applied: Sequence[Edit], label: str) -> None:
+        """One undo step, unless the user removed every step of the batch meanwhile."""
+        if all(
+            isinstance(e, AddStep | EditStep) and e.node_id not in self.session for e in applied
+        ):
+            return
         text = str(_("Agent: {steps}")).format(steps=label) if label else str(_("Agent changes"))
         self.app.commands.push_applied(applied, text)
         if self.changed is not None:
@@ -158,6 +169,8 @@ def bind(port: int) -> socket.socket:
     """A listening socket on 127.0.0.1:`port`, or on a free port if that one is taken."""
     for candidate in dict.fromkeys((port, 0)):
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        if sys.platform != "win32":  # POSIX: rebind despite TIME_WAIT (Windows: would share)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             sock.bind((HOST, candidate))
         except OSError:
@@ -191,7 +204,8 @@ class AgentServer(QtCore.QObject):
 
     @property
     def running(self) -> bool:
-        return self._thread is not None and self._thread.is_alive()
+        thread = self._thread
+        return thread is not None and thread.is_alive()
 
     @property
     def url(self) -> str:
@@ -225,7 +239,11 @@ class AgentServer(QtCore.QObject):
         sock = bind(self.app.state.settings.agent_port)
         self.port = sock.getsockname()[1]
         config = uvicorn.Config(
-            TokenGuard(asgi, self.token), lifespan="on", log_level="warning", access_log=False
+            TokenGuard(asgi, self.token),
+            lifespan="on",
+            log_level="warning",
+            access_log=False,
+            timeout_graceful_shutdown=GRACEFUL_TIMEOUT,
         )
         server = uvicorn.Server(config)
         self._server = server
@@ -250,17 +268,20 @@ class AgentServer(QtCore.QObject):
         self.state_changed.emit()
 
     def stop(self) -> None:
-        if self._server is None:
+        server, thread = self._server, self._thread
+        if server is None:
             return
-        self._server.should_exit = True
-        if self._thread is not None:
-            # the server thread may wait for the GUI thread (a tool call): keep it running
-            deadline = QtCore.QDeadlineTimer(5000)
-            while self._thread.is_alive() and not deadline.hasExpired():
+        self._server = self._thread = None  # a second stop() while this one waits: no-op
+        server.should_exit = True
+        if thread is not None:
+            # the server thread may wait for the GUI thread (a tool call): keep it running;
+            # open SSE streams end after the graceful timeout
+            deadline = QtCore.QDeadlineTimer(int((GRACEFUL_TIMEOUT + 3) * 1000))
+            while thread.is_alive() and not deadline.hasExpired():
                 QtCore.QCoreApplication.processEvents()
-                self._thread.join(0.02)
-        self._server = None
-        self._thread = None
+                thread.join(0.02)
+            if thread.is_alive():
+                logger.warning("the agent server thread did not stop in time")
         self.state_changed.emit()
 
     def _on_changed(self, text: str) -> None:

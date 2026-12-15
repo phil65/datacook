@@ -87,6 +87,11 @@ def serve_args(args: argparse.Namespace) -> int:
                 Tools(backend).open(str(path))
         except (OSError, ValueError, KeyError, ToolError) as e:
             print(f"Cannot open {path}: {e}", file=sys.stderr)
+            backend.session.close()
             return 1
-    create_server(backend).run(transport="stdio", show_banner=False)
+    try:
+        # the MCP SDK diverts fd 1 to stderr while serving: print() in code steps is safe
+        create_server(backend).run(transport="stdio", show_banner=False)
+    finally:
+        backend.session.close()
     return 0

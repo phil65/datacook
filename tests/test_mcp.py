@@ -232,6 +232,43 @@ async def test_columns_say_what_changed(agent: Agent, csv: pathlib.Path) -> None
     assert cast == {"changed": {"quantity": "double"}}
 
 
+async def test_batch_step_removed_later_in_the_batch(
+    agent: Agent, backend: HeadlessBackend, csv: pathlib.Path
+) -> None:
+    opened = await agent.call("open", path=str(csv))
+    result = await agent.call(
+        "batch",
+        steps=[
+            {"op": "head", "params": {"n": 3}, "ref": "tmp"},
+            {"remove": "$tmp"},
+            {"op": "tail", "params": {"n": 2}, "inputs": opened["id"]},
+        ],
+    )
+    first, removed, tail = result["steps"]
+    assert first == {"step": 0, "id": first["id"], "removed_later": True}
+    assert removed["removed"] == [first["id"]]
+    assert tail["rows"] == 2
+    assert result["current"] == tail["id"]
+    assert [n.op_id for n in backend.session.nodes()] == ["read_csv", "tail"]
+
+
+async def test_inspect_odd_columns_and_values(agent: Agent, tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "odd.csv"
+    path.write_text("a,b\n1,0\n2,1\n", encoding="utf-8")
+    await agent.call("open", path=str(path))
+    await agent.call(
+        "batch",
+        steps=[{"op": "calculate_columns", "params": {"expr": "ratio = a / b"}}],
+    )
+    seen = await agent.call("inspect", profile=["ratio"])
+    assert seen["profile"]["ratio"]["max"] == "inf"
+    transposed = await agent.call("batch", steps=[{"op": "transpose"}])
+    assert list(transposed["steps"][0]["columns"]) == ["column", "0", "1"]  # 0, 1: ints
+    seen = await agent.call("inspect", columns=["1"], rows=3, profile=True)
+    assert seen["data"].splitlines() == ["1", "2", "1", "2.0"]  # object column: as is
+    assert seen["profile"]["1"]["missing"] == 0
+
+
 async def test_edit_warns_about_following_steps(agent: Agent, csv: pathlib.Path) -> None:
     await agent.call("open", path=str(csv))
     added = await agent.call(
@@ -415,6 +452,19 @@ async def test_project_code_stays_blocked(tmp_path: pathlib.Path) -> None:
             "batch", steps=[{"op": "custom_code", "params": code, "inputs": "n1"}]
         )
         assert "has not approved" in message
+        # not by removing the blocked step first, in the same batch or before
+        message = await agent.fail(
+            "batch",
+            steps=[{"remove": "n2"}, {"op": "custom_code", "params": code, "inputs": "n1"}],
+        )
+        assert "has not approved" in message
+        await agent.call("batch", steps=[{"remove": "n2"}])
+        message = await agent.fail(
+            "batch", steps=[{"op": "custom_code", "params": code, "inputs": "n1"}]
+        )
+        assert "has not approved" in message
+        opened = await agent.call("open", path=str(path), replace=True)
+        assert opened["blocked"]["steps"] == ["n2"]
         message = await agent.fail("batch", steps=[{"op": "head", "inputs": "n3"}])
         assert "only the user can approve it" in message
         assert "replace=true" in await agent.fail("open", path=str(path))
@@ -442,12 +492,16 @@ def test_cli_serves_over_stdio(csv: pathlib.Path) -> None:
         "from fastmcp import Client\n"
         "from fastmcp.client.transports import StdioTransport\n"
         "async def main():\n"
-        "    t = StdioTransport(sys.executable, ['-m', 'datacook.mcp', sys.argv[1], '--no-code'])\n"
+        "    t = StdioTransport(sys.executable, ['-m', 'datacook.mcp', sys.argv[1]])\n"
         "    async with Client(t) as c:\n"
         "        r = await c.call_tool('tree', {})\n"
         "        print(r.structured_content['tree'])\n"
-        "        r = await c.call_tool('describe_op', {'op': 'custom_code'})\n"
-        "        print(r.structured_content['runs_code'])\n"
+        "        code = {'code': 'print(\\'noise\\')\\ndf = df.head(1)'}\n"
+        "        step = {'op': 'custom_code', 'params': code}\n"
+        "        r = await c.call_tool('batch', {'steps': [step]})\n"
+        "        print(r.structured_content['steps'][0]['rows'])\n"
+        "        r = await c.call_tool('tree', {})\n"
+        "        print(r.structured_content['steps'])\n"
         "asyncio.run(main())\n"
     )
     out = subprocess.run(
@@ -457,14 +511,18 @@ def test_cli_serves_over_stdio(csv: pathlib.Path) -> None:
         check=True,
         timeout=120,
     ).stdout
-    assert "CSV file 'sales.csv' [200 x 5] ← current" in out
-    assert "switched off for agents here" in out
+    lines = out.splitlines()
+    assert lines[0].endswith("CSV file 'sales.csv' [200 x 5] ← current")
+    assert lines[1:] == ["1", "2"]  # print() in a code step did not break the protocol
 
 
 def test_mcp_package_is_qt_free() -> None:
     code = (
         "import sys\n"
         "import datacook.mcp.server, datacook.mcp.cli\n"
+        "from datacook.mcp.backend import HeadlessBackend\n"
+        "from datacook.engine.trust import CodeStep\n"
+        "HeadlessBackend().approved([CodeStep('1', 'custom_code', 'Code', None, 'x')])\n"
         "print(','.join(m for m in sys.modules if m.split('.')[0] in "
         "('PySide6', 'PyQt6', 'shiboken6', 'prettyqt', 'cutepandas')))\n"
     )

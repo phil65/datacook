@@ -259,6 +259,11 @@ def params_brief(params: BaseModel, width: int = PARAMS_WIDTH) -> str:
     return text if len(text) <= width else text[: width - 1] + "…"
 
 
+def _labels(frame: Any) -> dict[str, Any]:
+    """Column name as the agent sees it (`str`) -> the frame's label (0, 1, ... too)."""
+    return {str(c): c for c in frame.columns}
+
+
 # --- the tools ------------------------------------------------------------------------------
 
 
@@ -323,15 +328,26 @@ class Tools:
                 "ops (find_ops), or ask the user to allow code steps."
             )
             raise ToolError(msg)
-        blocked = trust.session_code_steps(
-            self.session.nodes(), self.registry, self.session.blocked_ids()
-        )
-        if any(step.code.strip() == code.strip() for step in blocked):
+        if code.strip() in self._blocked_code():
             msg = (
                 "This is the code of a step from a file that the user has not approved; it "
                 "cannot run until the user approves it in the app."
             )
             raise ToolError(msg)
+
+    def _blocked_code(self) -> set[str]:
+        """Code of steps from files the user has not approved (removed ones too).
+
+        An exact copy is refused (defense in depth: an agent allowed to write code can
+        always write similar code; `--no-code` is the real switch).
+        """
+        codes = set()
+        for record in self.session.blocked_records():
+            op = self.registry.get(record.op_id) if record.op_id in self.registry else None
+            code = op.user_code(record.params) if op is not None else None
+            if code is not None:
+                codes.add(code.strip())
+        return codes
 
     def _label(self, node: Node) -> str:
         title = en(self.registry[node.op_id].title) if node.op_id in self.registry else node.op_id
@@ -548,7 +564,8 @@ class Tools:
             msg = "The tree has steps: pass replace=true to replace them with the project."
             raise ToolError(msg)
         try:
-            opened = self.backend.open_project(file)
+            with self.backend.batch_lock:
+                opened = self.backend.open_project(file)
         except (OSError, ValueError, KeyError, TypeError) as e:
             raise ToolError(f"Cannot open {file}: {e}") from None
         out: dict[str, Any] = {"opened": str(file), "steps": opened.steps}
@@ -581,39 +598,48 @@ class Tools:
                 index, text = failure
                 msg = f"Step {index} ({_describe_spec(steps[index])}) failed: {text}"
                 raise ToolError(f"{msg}. Nothing was changed.")
-            added = [p.edit.node_id for p in planned if isinstance(p.edit, edits.AddStep)]
+            added = [
+                p.edit.node_id
+                for p in planned
+                if isinstance(p.edit, edits.AddStep) and p.edit.node_id in self.session
+            ]
 
             def commit() -> None:
                 backend.commit([p.edit for p in planned], self._undo_text(planned))
-                if added:
+                if added and added[-1] in self.session:
                     backend.follow(added[-1])
 
             backend.call(commit)
-        results = []
-        for i, p in enumerate(planned):
-            if isinstance(p.edit, (edits.AddStep, edits.EditStep)):
-                entry = {"step": i, **self._result(p.edit.node_id)}
-                if isinstance(p.edit, edits.EditStep):
-                    entry["edited"] = True
-            elif p.moved:
-                entry = {
-                    "step": i,
-                    "removed": [p.edit.node_id],
-                    "moved_to_its_input": list(p.moved),
-                }
-            else:
-                entry = {"step": i, "removed": list(p.removed)}
-            results.append(entry)
-        out: dict[str, Any] = {"steps": results, "current": backend.current()}
-        if warnings := self._check_following(planned):
-            out["warnings"] = warnings
+            results = []
+            for i, p in enumerate(planned):
+                if isinstance(p.edit, edits.AddStep | edits.EditStep):
+                    if p.edit.node_id not in self.session:  # removed later in the batch
+                        entry = {"step": i, "id": p.edit.node_id, "removed_later": True}
+                    else:
+                        entry = {"step": i, **self._result(p.edit.node_id)}
+                        if isinstance(p.edit, edits.EditStep):
+                            entry["edited"] = True
+                elif p.moved:
+                    entry = {
+                        "step": i,
+                        "removed": [p.edit.node_id],
+                        "moved_to_its_input": list(p.moved),
+                    }
+                else:
+                    entry = {"step": i, "removed": list(p.removed)}
+                results.append(entry)
+            out: dict[str, Any] = {"steps": results, "current": backend.current()}
+            if warnings := self._check_following(planned):
+                out["warnings"] = warnings
         return out
 
     def _undo_text(self, planned: Sequence[_Planned]) -> str:
         titles = [
-            str(self.registry[self.session[p.edit.node_id].op_id].title)
+            str(self.registry[node.op_id].title)
             for p in planned
             if isinstance(p.edit, edits.AddStep | edits.EditStep)
+            and (node := self.session.get(p.edit.node_id)) is not None
+            and node.op_id in self.registry
         ]
         return ", ".join(dict.fromkeys(titles)) if titles else ""
 
@@ -814,7 +840,10 @@ class Tools:
             unknown = [c for c in wanted if c not in names]
             if unknown:
                 raise ToolError(f"Unknown columns {unknown}")
-            out["profile"] = {c: frames.column_profile(frame, c) for c in wanted[:MAX_DATA_COLUMNS]}
+            labels = _labels(frame)
+            out["profile"] = {
+                c: frames.column_profile(frame, labels[c]) for c in wanted[:MAX_DATA_COLUMNS]
+            }
             if len(wanted) > MAX_DATA_COLUMNS:
                 out["profile_note"] = f"first {MAX_DATA_COLUMNS} of {len(wanted)} columns"
         return out
@@ -831,7 +860,9 @@ class Tools:
             )
             shown = shown[:MAX_DATA_COLUMNS]
         if rows:
-            window = frames.window(frame, offset, offset + rows, None if shown == names else shown)
+            labels = _labels(frame)
+            picked = None if shown == names else [labels[c] for c in shown]
+            window = frames.window(frame, offset, offset + rows, picked)
             text = frames.text_table(window, width=CELL_WIDTH)
             out["data"] = clip(text, MAX_TEXT, "ask for fewer rows or columns")
             if offset or len(window) < len(frame):

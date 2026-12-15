@@ -565,6 +565,11 @@ class Session:
         with self._lock:
             return tuple(nid for nid in self._nodes if self._is_blocked(nid))
 
+    def blocked_records(self) -> tuple[OpRecord, ...]:
+        """The records whose code waits, also of blocked steps removed meanwhile (undo)."""
+        with self._lock:
+            return tuple(self._blocked.values())
+
     def _is_blocked(self, node_id: str) -> bool:
         return node_id in self._blocked and node_id in self._nodes
 

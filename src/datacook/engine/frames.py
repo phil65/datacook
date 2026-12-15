@@ -500,8 +500,8 @@ def plain(value: Any) -> Any:
     """A JSON-friendly scalar: Python numbers / bool / str, None for missing values."""
     if value is None or value is pd.NA or value is pd.NaT:
         return None
-    if isinstance(value, float) and math.isnan(value):
-        return None
+    if isinstance(value, float) and not math.isfinite(value):
+        return None if math.isnan(value) else str(value)  # JSON has no inf
     if isinstance(value, np.generic):
         return plain(value.item())
     if isinstance(value, (pd.Timestamp, pd.Timedelta)):
@@ -537,6 +537,10 @@ def text_table(frame: Frame, *, width: int = 40, index: bool | None = None) -> s
     return "\n".join(lines)
 
 
+def _round(value: float) -> float:
+    return round(value, 6) if math.isfinite(value) else value
+
+
 def column_profile(frame: Frame, column: str, top: int = 5) -> dict[str, Any]:
     """Short statistics of one column: missing / distinct values, range or most common."""
     series = frame[column]
@@ -554,8 +558,8 @@ def column_profile(frame: Frame, column: str, top: int = 5) -> dict[str, Any]:
         result |= {
             "min": plain(valid.min()),
             "max": plain(valid.max()),
-            "mean": plain(round(float(numbers.mean()), 6)),
-            "std": plain(round(float(numbers.std()), 6)) if len(numbers) > 1 else None,
+            "mean": plain(_round(float(numbers.mean()))),
+            "std": plain(_round(float(numbers.std()))) if len(numbers) > 1 else None,
         }
     elif kind == "bool":
         result["true"] = int(valid.astype(bool).sum())
