@@ -29,7 +29,7 @@ from aclientp.registry import (
 )
 from prettyqt.custom_widgets.chat import ChatCard, PermissionCard, ToolCallCard
 
-from datacook.app import agentconfig
+from datacook.app import agentconfig, agenthistory
 from datacook.app.agentchat import AgentChat
 from datacook.app.agentconfig import CustomAgent
 from datacook.app.controllers import AppController
@@ -57,6 +57,14 @@ def fake_settings(**env: str) -> AppSettings:
         agent="custom:fake",
         custom_agents={"fake": agent},
     )
+
+
+@pytest.fixture(autouse=True)
+def history_folder(tmp_path_factory, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
+    """The chat history goes to a temporary folder, not the user's data dir."""
+    folder = tmp_path_factory.mktemp("history")
+    monkeypatch.setattr(agenthistory, "default_folder", lambda: folder)
+    return folder
 
 
 @pytest.fixture

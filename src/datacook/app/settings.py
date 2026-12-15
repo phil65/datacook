@@ -69,6 +69,9 @@ class AppSettings(BaseModel):
     """Display name of a registry agent (its entry is fetched again when it starts)."""
     custom_agents: dict[str, CustomAgent] = Field(default_factory=dict)
     """Agents the user added (setup dialog "Custom…"): id -> command or URL."""
+    agent_history: bool = True
+    """The agent dock keeps each project's conversations (texts, tool names, no table data)
+    in the user data dir (`app/agenthistory.py`); off: nothing new is kept."""
     agent_env: dict[str, AgentEnvPolicy] = Field(default_factory=dict)
     """Per agent (choice key `registry:<id>` / `custom:<id>`): environment variables a local
     agent does not get ("Use the agent's own login", "Don't pass these variables")."""
