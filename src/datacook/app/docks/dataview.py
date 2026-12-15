@@ -19,6 +19,11 @@ offers "Add as sort step" (a real `sort_rows` node via `app.commands`) and, on t
 step's table, "Transform '<column>'" (`OpActions.column_menu`: the ops that take this
 column, by its dtype, started with the column filled in). Scrolling prefetches the next
 chunks on the view pool.
+
+While the project has no steps, the node page gives way to the start screen
+(`widgets/startscreen.py`: open a data file / project / sample, recent files, drop hint).
+The colour scale of numeric cells (`AppSettings.color_scale`, default off) is toggled in
+View > "Colour numbers by value" and in the column header menu.
 """
 
 from typing import TYPE_CHECKING, Any, cast
@@ -32,6 +37,7 @@ from datacook.app.docks.params import edit_key
 from datacook.app.slots import SlotState
 from datacook.app.state import SortSpec
 from datacook.app.uimodules import DockSpec
+from datacook.app.widgets.startscreen import StartScreen
 from datacook.engine.ops import rows
 from datacook.i18n import _
 
@@ -69,7 +75,7 @@ class SlotPage(QtWidgets.QWidget):
         self.viewer.setObjectName(f"viewer-{key}")
         model = self.model
         model.set_read_only(True)  # the frame is the cached one: never edit it in place
-        model.set_color_values(view.app.state.settings.color_values)
+        model.set_color_values(view.app.state.settings.color_scale)
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.viewer)
@@ -198,6 +204,8 @@ class DataView(QtWidgets.QWidget):
         }
         for page in self.pages.values():
             self.stack.addWidget(page)
+        self.start = StartScreen(app, self)
+        self.stack.addWidget(self.start)
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
@@ -210,6 +218,9 @@ class DataView(QtWidgets.QWidget):
         app.state.current_changed.connect(self._update_bars)
         app.state.settings_changed.connect(self._on_settings_changed)
         app.state.language_changed.connect(self.retranslate)
+        for signal in (app.bridge.nodes_added, app.bridge.nodes_removed):
+            signal.connect(self._update_start)
+        app.bridge.structure_reset.connect(self._update_start)
         self.retranslate()
         self._on_display_changed(app.state.display)
 
@@ -225,6 +236,15 @@ class DataView(QtWidgets.QWidget):
 
     def is_sorting(self) -> bool:
         return self._sorting
+
+    def is_start_shown(self) -> bool:
+        """The start screen is up (no steps in the project, no preview shown)."""
+        return self.stack.currentWidget() is self.start
+
+    def set_color_scale(self, on: bool) -> None:
+        """Colour numeric cells by value (stored in the settings)."""
+        if self.app.state.settings.color_scale != on:
+            self.app.state.update_settings(color_scale=on)
 
     def add_sort_step(self, column: str, descending: bool = False) -> str | None:
         """Add a real `sort_rows` step on the current node (undoable); selects it."""
@@ -258,6 +278,12 @@ class DataView(QtWidgets.QWidget):
         step.setObjectName("add-sort-step")
         step.setEnabled(key == "node" and state.current is not None)
         step.triggered.connect(lambda: self.add_sort_step(column, descending))
+        menu.addSeparator()
+        color = menu.addAction(str(_("Colour numbers by value")))
+        color.setObjectName("color-scale")
+        color.setCheckable(True)
+        color.setChecked(state.settings.color_scale)
+        color.toggled.connect(self.set_color_scale)
         actions = getattr(self.window(), "op_actions", None)
         if key == "node" and actions is not None:
             menu.addSeparator()
@@ -266,10 +292,16 @@ class DataView(QtWidgets.QWidget):
 
     # --- display / overlay -------------------------------------------------------------
     def _on_display_changed(self, display: Display) -> None:
-        self.stack.setCurrentWidget(self.pages[display])
+        self._update_start()
         self.app.state.sort = None  # the sort belonged to the other frame
         self._update_overlay(self.pages[display])
         self.pages[display]._schedule_prefetch()
+
+    def _update_start(self, *_args: object) -> None:
+        """Start screen while the project is empty and no preview is shown."""
+        display = self.app.state.display
+        empty = display == "node" and not self.app.session.roots()
+        self.stack.setCurrentWidget(self.start if empty else self.pages[display])
 
     def _on_slot_changed(self, page: SlotPage) -> None:
         sort = self.app.state.sort
@@ -454,8 +486,8 @@ class DataView(QtWidgets.QWidget):
     # --- settings / language -----------------------------------------------------------
     def _on_settings_changed(self, settings: Any) -> None:
         for page in self.pages.values():
-            if page.model.get_color_values() != settings.color_values:
-                page.model.set_color_values(settings.color_values)
+            if page.model.get_color_values() != settings.color_scale:
+                page.model.set_color_values(settings.color_scale)
 
     def retranslate(self, _language: object = None) -> None:
         self.apply_button.setText(str(_("Apply")))
@@ -471,6 +503,38 @@ class DataView(QtWidgets.QWidget):
 
 def create(app: AppController, _window: MainWindow) -> QtWidgets.QWidget:
     return DataView(app)
+
+
+class ColorScaleAction(QtGui.QAction):
+    """View > "Colour numbers by value" (checkable, follows `AppSettings.color_scale`)."""
+
+    def __init__(self, app: AppController, parent: QtCore.QObject):
+        super().__init__(parent)
+        self.app = app
+        self.setObjectName("action-color-scale")
+        self.setCheckable(True)
+        self.setChecked(app.state.settings.color_scale)
+        self.toggled.connect(self._on_toggled)
+        app.state.settings_changed.connect(self._on_settings_changed)
+        app.state.language_changed.connect(self.retranslate)
+        self.retranslate()
+
+    def _on_toggled(self, on: bool) -> None:
+        if self.app.state.settings.color_scale != on:
+            self.app.state.update_settings(color_scale=on)
+
+    def _on_settings_changed(self, settings: Any) -> None:
+        if self.isChecked() != settings.color_scale:
+            self.setChecked(settings.color_scale)
+
+    def retranslate(self, _language: object = None) -> None:
+        self.setText(str(_("Colour numbers by value")))
+
+
+def install(app: AppController, window: MainWindow) -> None:
+    view = window.menu("view")
+    view.addSeparator()
+    view.addAction(ColorScaleAction(app, window))
 
 
 DOCKS = (DockSpec("dataview", _("Data"), "central", create),)

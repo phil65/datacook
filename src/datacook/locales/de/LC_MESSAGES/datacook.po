@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: 1.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 02:33+0100\n"
+"POT-Creation-Date: 2026-12-15 02:56+0100\n"
 "PO-Revision-Date: 2026-11-25 12:00+0100\n"
 "Last-Translator: Philipp Temminghoff <philipptemminghoff@gmail.com>\n"
 "Language-Team: Philipp Temminghoff <philipptemminghoff@gmail.com>\n"
@@ -17,9 +17,9 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: pygettext.py 1.5\n"
 
-#: datacook/app/actions.py:74 datacook/app/controllers/project.py:243
-#: datacook/app/controllers/project.py:263
-#: datacook/app/controllers/project.py:305
+#: datacook/app/actions.py:74 datacook/app/controllers/project.py:252
+#: datacook/app/controllers/project.py:273
+#: datacook/app/controllers/project.py:315
 msgid "{title} needs the extra {extra!r}"
 msgstr "{title} benötigt das Extra {extra!r}"
 
@@ -77,6 +77,16 @@ msgstr "Sprache"
 msgid "System default"
 msgstr "Systemstandard"
 
+#: datacook/app/application.py:157
+#, python-brace-format
+msgid "{path} is a folder: open the files in it instead"
+msgstr "{path} ist ein Ordner: bitte die Dateien darin öffnen"
+
+#: datacook/app/application.py:169
+#, python-brace-format
+msgid "Only one project can be open: opening {path}"
+msgstr "Es kann nur ein Projekt offen sein: {path} wird geöffnet"
+
 #: datacook/app/commands.py:68
 msgid "Add step"
 msgstr "Schritt hinzufügen"
@@ -123,137 +133,137 @@ msgstr "vollständiges Ergebnis wird berechnet…"
 msgid "updating…"
 msgstr "wird aktualisiert…"
 
-#: datacook/app/controllers/project.py:135
-#: datacook/app/controllers/project.py:188 datacook/engine/formats.py:446
+#: datacook/app/controllers/project.py:144
+#: datacook/app/controllers/project.py:197 datacook/engine/formats.py:446
 msgid "DataCook project"
 msgstr "DataCook-Projekt"
 
-#: datacook/app/controllers/project.py:136
+#: datacook/app/controllers/project.py:145
 msgid "Open project"
 msgstr "Projekt öffnen"
 
-#: datacook/app/controllers/project.py:147
-#: datacook/app/controllers/project.py:157
-#: datacook/app/controllers/project.py:168
+#: datacook/app/controllers/project.py:156
+#: datacook/app/controllers/project.py:166
+#: datacook/app/controllers/project.py:177
 #, python-brace-format
 msgid "Cannot open {path}: {error}"
 msgstr "{path} kann nicht geöffnet werden: {error}"
 
-#: datacook/app/controllers/project.py:178
+#: datacook/app/controllers/project.py:187
 #, python-brace-format
 msgid "Opened {path}"
 msgstr "{path} geöffnet"
 
-#: datacook/app/controllers/project.py:189
+#: datacook/app/controllers/project.py:198
 msgid "Save project"
 msgstr "Projekt speichern"
 
-#: datacook/app/controllers/project.py:202
+#: datacook/app/controllers/project.py:211
 #, python-brace-format
 msgid "Cannot save {path}: {error}"
 msgstr "{path} kann nicht gespeichert werden: {error}"
 
-#: datacook/app/controllers/project.py:208
+#: datacook/app/controllers/project.py:217
 #, python-brace-format
 msgid "Saved {path}"
 msgstr "{path} gespeichert"
 
-#: datacook/app/controllers/project.py:226
+#: datacook/app/controllers/project.py:235
 msgid "needs"
 msgstr "benötigt"
 
-#: datacook/app/controllers/project.py:228 datacook/app/docks/recipes.py:222
+#: datacook/app/controllers/project.py:237 datacook/app/docks/recipes.py:222
 msgid "All data files"
 msgstr "Alle Datendateien"
 
-#: datacook/app/controllers/project.py:233
+#: datacook/app/controllers/project.py:242
 msgid "Open data file"
 msgstr "Datendatei öffnen"
 
-#: datacook/app/controllers/project.py:240 datacook/engine/recipes.py:420
+#: datacook/app/controllers/project.py:249 datacook/engine/recipes.py:420
 #, python-brace-format
 msgid "No reader for {suffix} files"
 msgstr "Kein Leser für {suffix}-Dateien"
 
-#: datacook/app/controllers/project.py:301
-#: datacook/app/controllers/project.py:360
+#: datacook/app/controllers/project.py:311
+#: datacook/app/controllers/project.py:370
 msgid "Select a step to export."
 msgstr "Einen Schritt zum Exportieren auswählen."
 
-#: datacook/app/controllers/project.py:311
-#: datacook/app/controllers/project.py:433
+#: datacook/app/controllers/project.py:321
+#: datacook/app/controllers/project.py:443
 #, python-brace-format
 msgid "Export {title}"
 msgstr "{title} exportieren"
 
-#: datacook/app/controllers/project.py:326
+#: datacook/app/controllers/project.py:336
 #, python-brace-format
 msgid "Export to {path} is already running."
 msgstr "Export nach {path} läuft bereits."
 
-#: datacook/app/controllers/project.py:340
-#: datacook/app/controllers/project.py:376
+#: datacook/app/controllers/project.py:350
+#: datacook/app/controllers/project.py:386
 #, python-brace-format
 msgid "Export to {path} failed: {error}"
 msgstr "Export nach {path} fehlgeschlagen: {error}"
 
-#: datacook/app/controllers/project.py:343
-#: datacook/app/controllers/project.py:379
+#: datacook/app/controllers/project.py:353
+#: datacook/app/controllers/project.py:389
 #, python-brace-format
 msgid "Exported {path}"
 msgstr "{path} exportiert"
 
-#: datacook/app/controllers/project.py:364
+#: datacook/app/controllers/project.py:374
 msgid "Export script"
 msgstr "Skript exportieren"
 
-#: datacook/app/controllers/project.py:364 datacook/engine/formats.py:425
+#: datacook/app/controllers/project.py:374 datacook/engine/formats.py:425
 msgid "Python script"
 msgstr "Python-Skript"
 
-#: datacook/app/controllers/project.py:388
+#: datacook/app/controllers/project.py:398
 msgid "Discard the unsaved changes of this project?"
 msgstr "Die ungespeicherten Änderungen dieses Projekts verwerfen?"
 
-#: datacook/app/controllers/project.py:400
+#: datacook/app/controllers/project.py:410
 msgid "Save the changes of this project before closing?"
 msgstr "Die Änderungen dieses Projekts vor dem Schließen speichern?"
 
-#: datacook/app/controllers/project.py:523
+#: datacook/app/controllers/project.py:533
 msgid "&New project"
 msgstr "&Neues Projekt"
 
-#: datacook/app/controllers/project.py:524
+#: datacook/app/controllers/project.py:534
 msgid "&Open project…"
 msgstr "Projekt ö&ffnen…"
 
-#: datacook/app/controllers/project.py:525
-#: datacook/app/controllers/project.py:559
+#: datacook/app/controllers/project.py:535
+#: datacook/app/controllers/project.py:569
 msgid "Open &recent"
 msgstr "&Zuletzt geöffnet"
 
-#: datacook/app/controllers/project.py:526
+#: datacook/app/controllers/project.py:536
 msgid "&Save project"
 msgstr "Projekt &speichern"
 
-#: datacook/app/controllers/project.py:527
+#: datacook/app/controllers/project.py:537
 msgid "Save project &as…"
 msgstr "Projekt speichern &unter…"
 
-#: datacook/app/controllers/project.py:528
+#: datacook/app/controllers/project.py:538
 msgid "Open &data file…"
 msgstr "&Datendatei öffnen…"
 
-#: datacook/app/controllers/project.py:529
+#: datacook/app/controllers/project.py:539
 msgid "Open &sample dataset…"
 msgstr "&Beispieldatensatz öffnen…"
 
-#: datacook/app/controllers/project.py:530
-#: datacook/app/controllers/project.py:560
+#: datacook/app/controllers/project.py:540
+#: datacook/app/controllers/project.py:570
 msgid "&Export"
 msgstr "&Exportieren"
 
-#: datacook/app/controllers/project.py:540
+#: datacook/app/controllers/project.py:550
 msgid "Python script…"
 msgstr "Python-Skript…"
 
@@ -335,121 +345,125 @@ msgstr "Konsole"
 msgid "Send to console"
 msgstr "An Konsole senden"
 
-#: datacook/app/docks/dataview.py:238
+#: datacook/app/docks/dataview.py:258
 #, python-brace-format
 msgid "Could not add the sort step: {error}"
 msgstr "Sortierschritt konnte nicht hinzugefügt werden: {error}"
 
-#: datacook/app/docks/dataview.py:246
+#: datacook/app/docks/dataview.py:266
 msgid "Sort ascending (display only)"
 msgstr "Aufsteigend sortieren (nur Anzeige)"
 
-#: datacook/app/docks/dataview.py:248
+#: datacook/app/docks/dataview.py:268
 msgid "Sort descending (display only)"
 msgstr "Absteigend sortieren (nur Anzeige)"
 
-#: datacook/app/docks/dataview.py:250
+#: datacook/app/docks/dataview.py:270
 msgid "Clear display sort"
 msgstr "Anzeigesortierung aufheben"
 
-#: datacook/app/docks/dataview.py:257 datacook/app/docks/dataview.py:465
+#: datacook/app/docks/dataview.py:277 datacook/app/docks/dataview.py:497
 msgid "Add as sort step"
 msgstr "Als Sortierschritt hinzufügen"
 
-#: datacook/app/docks/dataview.py:300
+#: datacook/app/docks/dataview.py:282 datacook/app/docks/dataview.py:531
+msgid "Colour numbers by value"
+msgstr "Zahlen nach Wert einfärben"
+
+#: datacook/app/docks/dataview.py:332
 msgid "No step selected"
 msgstr "Kein Schritt ausgewählt"
 
-#: datacook/app/docks/dataview.py:301
+#: datacook/app/docks/dataview.py:333
 msgid "Open a data file or select a step in the tree."
 msgstr "Eine Datendatei öffnen oder einen Schritt im Baum auswählen."
 
-#: datacook/app/docks/dataview.py:304
+#: datacook/app/docks/dataview.py:336
 msgid "No preview"
 msgstr "Keine Vorschau"
 
-#: datacook/app/docks/dataview.py:306
+#: datacook/app/docks/dataview.py:338
 msgid "Computing…"
 msgstr "Wird berechnet…"
 
-#: datacook/app/docks/dataview.py:308
+#: datacook/app/docks/dataview.py:340
 msgid "Recomputing…"
 msgstr "Wird neu berechnet…"
 
-#: datacook/app/docks/dataview.py:311
+#: datacook/app/docks/dataview.py:343
 msgid "Not in memory"
 msgstr "Nicht im Speicher"
 
-#: datacook/app/docks/dataview.py:313
+#: datacook/app/docks/dataview.py:345
 msgid "Recompute"
 msgstr "Neu berechnen"
 
-#: datacook/app/docks/dataview.py:322
+#: datacook/app/docks/dataview.py:354
 msgid "Failed"
 msgstr "Fehlgeschlagen"
 
-#: datacook/app/docks/dataview.py:322
+#: datacook/app/docks/dataview.py:354
 #, python-brace-format
 msgid "Step {name} failed"
 msgstr "Schritt {name} fehlgeschlagen"
 
-#: datacook/app/docks/dataview.py:326
+#: datacook/app/docks/dataview.py:358
 msgid "Go to step"
 msgstr "Zum Schritt"
 
-#: datacook/app/docks/dataview.py:327
+#: datacook/app/docks/dataview.py:359
 msgid "Retry"
 msgstr "Erneut versuchen"
 
-#: datacook/app/docks/dataview.py:338
+#: datacook/app/docks/dataview.py:370
 msgid "Last known shape: {rows:,} rows × {columns} columns"
 msgstr "Zuletzt bekannte Größe: {rows:,} Zeilen × {columns} Spalten"
 
-#: datacook/app/docks/dataview.py:367
+#: datacook/app/docks/dataview.py:399
 msgid "Preview — not applied yet"
 msgstr "Vorschau — noch nicht angewendet"
 
-#: datacook/app/docks/dataview.py:372
+#: datacook/app/docks/dataview.py:404
 #, python-brace-format
 msgid "first {rows} rows"
 msgstr "erste {rows} Zeilen"
 
-#: datacook/app/docks/dataview.py:383
+#: datacook/app/docks/dataview.py:415
 msgid "Sorting…"
 msgstr "Wird sortiert…"
 
-#: datacook/app/docks/dataview.py:387
+#: datacook/app/docks/dataview.py:419
 #, python-brace-format
 msgid "Sorted by {column} {arrow} (display only)"
 msgstr "Sortiert nach {column} {arrow} (nur Anzeige)"
 
-#: datacook/app/docks/dataview.py:442
+#: datacook/app/docks/dataview.py:474
 #, python-brace-format
 msgid "Sorting failed: {error}"
 msgstr "Sortieren fehlgeschlagen: {error}"
 
-#: datacook/app/docks/dataview.py:461 datacook/app/docks/params.py:341
+#: datacook/app/docks/dataview.py:493 datacook/app/docks/params.py:341
 msgid "Apply"
 msgstr "Anwenden"
 
-#: datacook/app/docks/dataview.py:462 datacook/app/docks/params.py:342
+#: datacook/app/docks/dataview.py:494 datacook/app/docks/params.py:342
 msgid "Apply the step (Enter)"
 msgstr "Schritt anwenden (Eingabe)"
 
-#: datacook/app/docks/dataview.py:463 datacook/app/docks/params.py:263
+#: datacook/app/docks/dataview.py:495 datacook/app/docks/params.py:263
 #: datacook/app/docks/params.py:343
 msgid "Discard"
 msgstr "Verwerfen"
 
-#: datacook/app/docks/dataview.py:464 datacook/app/docks/params.py:344
+#: datacook/app/docks/dataview.py:496 datacook/app/docks/params.py:344
 msgid "Discard the changes (Esc)"
 msgstr "Änderungen verwerfen (Esc)"
 
-#: datacook/app/docks/dataview.py:466 datacook/app/docks/messages.py:327
+#: datacook/app/docks/dataview.py:498 datacook/app/docks/messages.py:327
 msgid "Clear"
 msgstr "Leeren"
 
-#: datacook/app/docks/dataview.py:476
+#: datacook/app/docks/dataview.py:540
 msgid "Data"
 msgstr "Daten"
 
@@ -645,7 +659,7 @@ msgstr "Zum Anwenden fehlt noch: {fields}"
 msgid "Preview failed: {error}"
 msgstr "Vorschau fehlgeschlagen: {error}"
 
-#: datacook/app/docks/params.py:591 datacook/app/widgets/readerdialog.py:557
+#: datacook/app/docks/params.py:591 datacook/app/widgets/readerdialog.py:559
 #: datacook/app/widgets/sampledialog.py:262
 #, python-brace-format
 msgid "Preview: first {rows} rows, {cols} columns"
@@ -923,8 +937,8 @@ msgstr "Mittelwert"
 msgid "Std"
 msgstr "Std.-Abw."
 
-#: datacook/app/docks/schema.py:65 datacook/app/widgets/columnchooser.py:291
-#: datacook/app/widgets/columnchooser.py:378 datacook/engine/ops/missing.py:53
+#: datacook/app/docks/schema.py:65 datacook/app/widgets/columnchooser.py:293
+#: datacook/app/widgets/columnchooser.py:381 datacook/engine/ops/missing.py:53
 msgid "Value"
 msgstr "Wert"
 
@@ -971,164 +985,172 @@ msgstr "Letzter Schritt"
 msgid "Tables"
 msgstr "Tabellen"
 
-#: datacook/app/errortext.py:20
+#: datacook/app/errortext.py:23
 msgid "Choose a column."
 msgstr "Eine Spalte wählen."
 
-#: datacook/app/errortext.py:21
+#: datacook/app/errortext.py:24
 msgid "Choose at least one column."
 msgstr "Mindestens eine Spalte wählen."
 
-#: datacook/app/errortext.py:22
+#: datacook/app/errortext.py:25
 msgid "Fill in at least one row."
 msgstr "Mindestens eine Zeile ausfüllen."
 
-#: datacook/app/errortext.py:23
+#: datacook/app/errortext.py:26
 msgid "Add at least one row."
 msgstr "Mindestens eine Zeile hinzufügen."
 
-#: datacook/app/errortext.py:24
+#: datacook/app/errortext.py:27
 msgid "Choose a file."
 msgstr "Eine Datei wählen."
 
-#: datacook/app/errortext.py:25
+#: datacook/app/errortext.py:28
 msgid "Enter some code."
 msgstr "Code eingeben."
 
-#: datacook/app/errortext.py:29 datacook/app/errortext.py:30
-#: datacook/app/errortext.py:31
+#: datacook/app/errortext.py:32 datacook/app/errortext.py:33
+#: datacook/app/errortext.py:34
 msgid "Enter a whole number."
 msgstr "Eine ganze Zahl eingeben."
 
-#: datacook/app/errortext.py:32 datacook/app/errortext.py:33
+#: datacook/app/errortext.py:35 datacook/app/errortext.py:36
 msgid "Enter a number."
 msgstr "Eine Zahl eingeben."
 
-#: datacook/app/errortext.py:34 datacook/app/errortext.py:35
+#: datacook/app/errortext.py:37 datacook/app/errortext.py:38
 msgid "Choose yes or no."
 msgstr "Ja oder Nein wählen."
 
-#: datacook/app/errortext.py:36
+#: datacook/app/errortext.py:39
 msgid "Enter text."
 msgstr "Text eingeben."
 
-#: datacook/app/errortext.py:37 datacook/app/errortext.py:38
+#: datacook/app/errortext.py:40 datacook/app/errortext.py:41
 msgid "Choose one of the offered values."
 msgstr "Einen der angebotenen Werte wählen."
 
-#: datacook/app/errortext.py:39
+#: datacook/app/errortext.py:42
 msgid "Enter valid JSON."
 msgstr "Gültiges JSON eingeben."
 
-#: datacook/app/errortext.py:40
+#: datacook/app/errortext.py:43
 msgid "Enter a date."
 msgstr "Ein Datum eingeben."
 
-#: datacook/app/errortext.py:41
+#: datacook/app/errortext.py:44
 msgid "Enter a date and time."
 msgstr "Datum und Uhrzeit eingeben."
 
-#: datacook/app/errortext.py:45
+#: datacook/app/errortext.py:48
 #, python-brace-format
 msgid "Enter a value greater than {limit}."
 msgstr "Einen Wert größer als {limit} eingeben."
 
-#: datacook/app/errortext.py:46
+#: datacook/app/errortext.py:49
 #, python-brace-format
 msgid "Enter {limit} or more."
 msgstr "{limit} oder mehr eingeben."
 
-#: datacook/app/errortext.py:47
+#: datacook/app/errortext.py:50
 #, python-brace-format
 msgid "Enter a value less than {limit}."
 msgstr "Einen Wert kleiner als {limit} eingeben."
 
-#: datacook/app/errortext.py:48
+#: datacook/app/errortext.py:51
 #, python-brace-format
 msgid "Enter {limit} or less."
 msgstr "{limit} oder weniger eingeben."
 
-#: datacook/app/errortext.py:49
+#: datacook/app/errortext.py:52
 #, python-brace-format
 msgid "Enter a multiple of {limit}."
 msgstr "Ein Vielfaches von {limit} eingeben."
 
-#: datacook/app/errortext.py:63
+#: datacook/app/errortext.py:66
 msgid "Enter a value."
 msgstr "Einen Wert eingeben."
 
-#: datacook/app/errortext.py:68
+#: datacook/app/errortext.py:74
 msgid "Enter at least one value."
 msgstr "Mindestens einen Wert eingeben."
 
-#: datacook/app/errortext.py:70
+#: datacook/app/errortext.py:77
 #, python-brace-format
 msgid "Choose at least {count} columns."
 msgstr "Mindestens {count} Spalten wählen."
 
-#: datacook/app/errortext.py:72
+#: datacook/app/errortext.py:79
 #, python-brace-format
 msgid "Add at least {count} rows."
 msgstr "Mindestens {count} Zeilen hinzufügen."
 
-#: datacook/app/errortext.py:73
+#: datacook/app/errortext.py:80
 #, python-brace-format
 msgid "Enter at least {count} values."
 msgstr "Mindestens {count} Werte eingeben."
 
-#: datacook/app/errortext.py:91
+#: datacook/app/errortext.py:98
 #, python-brace-format
 msgid "Enter at most {count} values."
 msgstr "Höchstens {count} Werte eingeben."
 
-#: datacook/app/errortext.py:96
+#: datacook/app/errortext.py:103
 #, python-brace-format
 msgid "Enter at least {count} characters."
 msgstr "Mindestens {count} Zeichen eingeben."
 
-#: datacook/app/errortext.py:98
+#: datacook/app/errortext.py:105
 #, python-brace-format
 msgid "Enter at most {count} characters."
 msgstr "Höchstens {count} Zeichen eingeben."
 
-#: datacook/app/errortext.py:113
+#: datacook/app/errortext.py:120
 #, python-brace-format
 msgid "Row {row}: {message}"
 msgstr "Zeile {row}: {message}"
 
-#: datacook/app/mainwindow.py:35
+#: datacook/app/mainwindow.py:43
 msgid "&File"
 msgstr "&Datei"
 
-#: datacook/app/mainwindow.py:36
+#: datacook/app/mainwindow.py:44
 msgid "&Edit"
 msgstr "&Bearbeiten"
 
-#: datacook/app/mainwindow.py:37
+#: datacook/app/mainwindow.py:45
 msgid "&View"
 msgstr "&Ansicht"
 
-#: datacook/app/mainwindow.py:38
+#: datacook/app/mainwindow.py:46
 msgid "&Steps"
 msgstr "&Schritte"
 
-#: datacook/app/mainwindow.py:39
+#: datacook/app/mainwindow.py:47
 msgid "&Help"
 msgstr "&Hilfe"
 
-#: datacook/app/mainwindow.py:92
+#: datacook/app/mainwindow.py:122
 msgid "No data view installed"
 msgstr "Keine Datenansicht installiert"
 
-#: datacook/app/mainwindow.py:195
+#: datacook/app/mainwindow.py:216
+msgid "Full screen"
+msgstr "Vollbild"
+
+#: datacook/app/mainwindow.py:217
+msgid "Reset layout"
+msgstr "Layout zurücksetzen"
+
+#: datacook/app/mainwindow.py:258
 msgid "Undo"
 msgstr "Rückgängig"
 
-#: datacook/app/mainwindow.py:196
+#: datacook/app/mainwindow.py:259
 msgid "Redo"
 msgstr "Wiederholen"
 
-#: datacook/app/mainwindow.py:217
+#: datacook/app/mainwindow.py:354
 msgid "Untitled"
 msgstr "Unbenannt"
 
@@ -1165,12 +1187,12 @@ msgstr "anderes"
 msgid "Only {kinds} columns can be used here; this one holds {kind}."
 msgstr "Hier gehen nur Spalten vom Typ {kinds}; diese enthält {kind}."
 
-#: datacook/app/widgets/columnchooser.py:249
+#: datacook/app/widgets/columnchooser.py:251
 msgid "Not a column of the input (yet)"
 msgstr "(Noch) keine Spalte der Eingabe"
 
-#: datacook/app/widgets/columnchooser.py:291
-#: datacook/app/widgets/columnchooser.py:378
+#: datacook/app/widgets/columnchooser.py:293
+#: datacook/app/widgets/columnchooser.py:381
 #: datacook/engine/ops/categorical.py:22 datacook/engine/ops/combine.py:264
 #: datacook/engine/ops/dates.py:114 datacook/engine/ops/rows.py:482
 #: datacook/engine/ops/strings.py:196 datacook/engine/ops/strings.py:369
@@ -1179,9 +1201,9 @@ msgstr "(Noch) keine Spalte der Eingabe"
 msgid "Column"
 msgstr "Spalte"
 
-#: datacook/app/widgets/columnchooser.py:415
-#: datacook/app/widgets/columnchooser.py:425
-#: datacook/app/widgets/columnchooser.py:437
+#: datacook/app/widgets/columnchooser.py:418
+#: datacook/app/widgets/columnchooser.py:428
+#: datacook/app/widgets/columnchooser.py:440
 msgid "Choose a file"
 msgstr "Datei wählen"
 
@@ -1193,12 +1215,12 @@ msgstr "Der Konsolenprozess wurde beim Starten beendet."
 msgid "the console process ended"
 msgstr "der Konsolenprozess wurde beendet"
 
-#: datacook/app/widgets/memoryindicator.py:57
+#: datacook/app/widgets/memoryindicator.py:60
 #, python-brace-format
-msgid "Cache {used:.1f}/{budget:.1f} GB · RSS {rss:.1f} GB"
-msgstr "Cache {used:.1f}/{budget:.1f} GB · RSS {rss:.1f} GB"
+msgid "Cache {used} / {budget} · RSS {rss}"
+msgstr "Cache {used} / {budget} · RSS {rss}"
 
-#: datacook/app/widgets/memoryindicator.py:64
+#: datacook/app/widgets/memoryindicator.py:69
 #, python-brace-format
 msgid ""
 "Frame cache: {used} of {budget}, {cached} steps in memory, {pinned} pinned\n"
@@ -1208,71 +1230,71 @@ msgstr ""
 "angeheftet\n"
 "Prozessspeicher (RSS): {rss}"
 
-#: datacook/app/widgets/memoryindicator.py:98
+#: datacook/app/widgets/memoryindicator.py:103
 msgid "Steps in memory"
 msgstr "Schritte im Speicher"
 
-#: datacook/app/widgets/memoryindicator.py:101
+#: datacook/app/widgets/memoryindicator.py:106
 msgid "(none)"
 msgstr "(keine)"
 
-#: datacook/app/widgets/memoryindicator.py:106
+#: datacook/app/widgets/memoryindicator.py:111
 msgid "[pinned]"
 msgstr "[angeheftet]"
 
-#: datacook/app/widgets/memoryindicator.py:110
+#: datacook/app/widgets/memoryindicator.py:115
 msgid "Free memory"
 msgstr "Speicher freigeben"
 
-#: datacook/app/widgets/memoryindicator.py:121
+#: datacook/app/widgets/memoryindicator.py:126
 #, python-brace-format
 msgid "Freed {n} cached steps"
 msgstr "{n} zwischengespeicherte Schritte freigegeben"
 
-#: datacook/app/widgets/memoryindicator.py:123
+#: datacook/app/widgets/memoryindicator.py:128
 msgid "Nothing to free: only steps in use are in memory"
 msgstr "Nichts freizugeben: nur verwendete Schritte sind im Speicher"
 
-#: datacook/app/widgets/memoryindicator.py:133
+#: datacook/app/widgets/memoryindicator.py:138
 msgid "Memory"
 msgstr "Speicher"
 
-#: datacook/app/widgets/modellist.py:236 datacook/app/widgets/modellist.py:301
+#: datacook/app/widgets/modellist.py:268 datacook/app/widgets/modellist.py:336
 msgid "Remove this row"
 msgstr "Diese Zeile entfernen"
 
-#: datacook/app/widgets/modellist.py:298
+#: datacook/app/widgets/modellist.py:333
 msgid "Add row"
 msgstr "Zeile hinzufügen"
 
-#: datacook/app/widgets/modellist.py:299
+#: datacook/app/widgets/modellist.py:334
 msgid "Add a row"
 msgstr "Eine Zeile hinzufügen"
 
-#: datacook/app/widgets/paramsform.py:73
+#: datacook/app/widgets/paramsform.py:69
 msgid "Enter a value"
 msgstr "Wert eingeben"
 
-#: datacook/app/widgets/paramsform.py:211
-#: datacook/app/widgets/paramsform.py:563 datacook/engine/ops/sources.py:82
+#: datacook/app/widgets/paramsform.py:176
+#: datacook/app/widgets/paramsform.py:531 datacook/engine/ops/sources.py:82
 #: datacook/engine/ops/sources.py:103 datacook/engine/ops/sources.py:115
 #: datacook/engine/ops/sources.py:133
 msgid "None"
 msgstr "Keine"
 
-#: datacook/app/widgets/paramsform.py:245
+#: datacook/app/widgets/paramsform.py:210
 msgid "First row"
 msgstr "Erste Zeile"
 
-#: datacook/app/widgets/paramsform.py:245
+#: datacook/app/widgets/paramsform.py:210
 msgid "No header"
 msgstr "Keine Kopfzeile"
 
-#: datacook/app/widgets/paramsform.py:245
+#: datacook/app/widgets/paramsform.py:210
 msgid "Row number"
 msgstr "Zeilennummer"
 
-#: datacook/app/widgets/paramsform.py:752
+#: datacook/app/widgets/paramsform.py:761
 msgid "More options"
 msgstr "Weitere Optionen"
 
@@ -1328,32 +1350,32 @@ msgstr "Importieren"
 msgid "Detecting file format…"
 msgstr "Dateiformat wird erkannt…"
 
-#: datacook/app/widgets/readerdialog.py:445 datacook/engine/ops/sources.py:949
+#: datacook/app/widgets/readerdialog.py:447 datacook/engine/ops/sources.py:949
 msgid "First sheet (0)"
 msgstr "Erstes Blatt (0)"
 
-#: datacook/app/widgets/readerdialog.py:494
+#: datacook/app/widgets/readerdialog.py:496
 #, python-brace-format
 msgid "Cannot read file: {error}"
 msgstr "Datei kann nicht gelesen werden: {error}"
 
-#: datacook/app/widgets/readerdialog.py:502
+#: datacook/app/widgets/readerdialog.py:504
 #, python-brace-format
 msgid "Some characters could not be decoded as {encoding}."
 msgstr "Einige Zeichen konnten nicht als {encoding} dekodiert werden."
 
-#: datacook/app/widgets/readerdialog.py:532
+#: datacook/app/widgets/readerdialog.py:534
 #: datacook/app/widgets/sampledialog.py:243
 msgid "Reading preview…"
 msgstr "Vorschau wird gelesen…"
 
-#: datacook/app/widgets/readerdialog.py:547
+#: datacook/app/widgets/readerdialog.py:549
 #: datacook/app/widgets/sampledialog.py:256
 #, python-brace-format
 msgid "Cannot read: {error}"
 msgstr "Lesen nicht möglich: {error}"
 
-#: datacook/app/widgets/readerdialog.py:553
+#: datacook/app/widgets/readerdialog.py:555
 msgid "Preview: first {rows} of {total:,} rows, {cols} columns"
 msgstr "Vorschau: erste {rows} von {total:,} Zeilen, {cols} Spalten"
 
@@ -1415,6 +1437,48 @@ msgstr "Lokal mitgelieferter Beispieldatensatz."
 #: datacook/app/widgets/sampledialog.py:215
 msgid "Online sample dataset (fetched on demand)."
 msgstr "Online-Beispieldatensatz (wird bei Bedarf geladen)."
+
+#: datacook/app/widgets/startscreen.py:182
+#, python-brace-format
+msgid "Not found: {path}"
+msgstr "Nicht gefunden: {path}"
+
+#: datacook/app/widgets/startscreen.py:186
+msgid "Welcome to DataCook"
+msgstr "Willkommen bei DataCook"
+
+#: datacook/app/widgets/startscreen.py:188
+msgid "Open a table to start. Every step you take is recorded as Python code."
+msgstr "Eine Tabelle öffnen, um zu beginnen. Jeder Schritt wird als Python-Code aufgezeichnet."
+
+#: datacook/app/widgets/startscreen.py:190
+msgid "Open data file…"
+msgstr "Datendatei öffnen…"
+
+#: datacook/app/widgets/startscreen.py:192
+msgid "Open project…"
+msgstr "Projekt öffnen…"
+
+#: datacook/app/widgets/startscreen.py:194
+msgid "Try a sample dataset…"
+msgstr "Beispieldatensatz ausprobieren…"
+
+#: datacook/app/widgets/startscreen.py:199
+#, python-brace-format
+msgid "Sample datasets need the extra 'samples': {command}"
+msgstr "Beispieldatensätze brauchen das Extra 'samples': {command}"
+
+#: datacook/app/widgets/startscreen.py:204
+msgid "You can also drop data files or a .datacook project onto this window."
+msgstr "Datendateien oder ein .datacook-Projekt lassen sich auch auf dieses Fenster ziehen."
+
+#: datacook/app/widgets/startscreen.py:206
+msgid "Recent projects"
+msgstr "Zuletzt geöffnete Projekte"
+
+#: datacook/app/widgets/startscreen.py:207
+msgid "Recent data files"
+msgstr "Zuletzt geöffnete Datendateien"
 
 #: datacook/app/widgets/tablechooser.py:75
 msgid "Show all steps"

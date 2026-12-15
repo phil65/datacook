@@ -1,4 +1,7 @@
-"""Memory indicator (status bar): `Cache x/y GB · RSS z GB`.
+"""Memory indicator (status bar): `Cache 612.0 KB / 6.6 GB · RSS 310.5 MB`.
+
+Sizes in the unit that fits (`format_bytes`): with small tables the cache holds a few KB or
+MB, which a fixed GB figure showed as "0.0".
 
 Refreshes on `bridge.memory_changed` and every 2 s (process RSS via psutil). Red when the
 cache is over budget (pinned frames may exceed it; nothing is evicted then). Click: a menu
@@ -54,8 +57,10 @@ class MemoryIndicator(QtWidgets.QToolButton):
         rss = process_rss()
         self.over_budget = stats.used > stats.budget
         self.setText(
-            str(_("Cache {used:.1f}/{budget:.1f} GB · RSS {rss:.1f} GB")).format(
-                used=stats.used / GB, budget=stats.budget / GB, rss=rss / GB
+            str(_("Cache {used} / {budget} · RSS {rss}")).format(
+                used=format_bytes(stats.used),
+                budget=format_bytes(stats.budget),
+                rss=format_bytes(rss),
             )
         )
         self.setToolTip(

@@ -43,7 +43,9 @@ ported, its open part is in the list below. The old op catalogue (95 method clas
   apply to one or several steps, import recipe on many files. Still open: apply a recipe to
   every group of a group-by (with O4), create a recipe from typed code (with O3).
 - **O2 Batch import.** Several files or a whole folder at once; drag & drop files from the
-  OS onto the dataset list.
+  OS onto the dataset list. Drag & drop ported 2026-12-15 (files dropped on the main window:
+  a project opens, data files get the reader dialog one after the other,
+  `application.open_paths`). Still open: one dialog for several files, folders.
 - **O3 Import from code.** A root step from a script that builds the table (`ds = ...`).
   `CustomCode` needs an input; `Table data` only covers typed-in tables.
 - **O4 Group and resample browsers.** Group by column / category / index, or resample, opened
@@ -72,13 +74,15 @@ ported, its open part is in the list below. The old op catalogue (95 method clas
   importance. WP4.8 covers fit / transform / predict as ops only.
 - **O10 Session autosave / restore.** The old app saved all datasets' histories on exit and
   listed them on the start page ("Recent datasets", "Recent estimators") for replay. New: Open
-  recent (project files) and an unsaved-changes prompt only.
+  recent (project and data files), a start screen with them (2026-12-15) and an
+  unsaved-changes prompt. Still open: autosave of an unsaved project.
 - **O11 Settings dialog.** Theme (a dark `darktheme.qss` is still in `resources/`, unused),
   Qt style, toolbar style, log format, "show shortcuts in context menus", "record history
   collapsed", installed plugins list, supported file types + register file associations with
   the OS. New: `AppSettings` file without UI (only language has a menu).
-- **O12 Window state and chrome.** Save / restore dock layout and window geometry; fullscreen
-  (F11); splash screen and start page with logo; running-jobs count in the status bar.
+- **O12 Window state and chrome.** Save / restore dock layout and window geometry, fullscreen
+  (F11) and a start screen: ported 2026-12-15. Still open: splash screen / logo on the start
+  screen, running-jobs count in the status bar.
 - **O13 CLI and logging.** `--reset`, `--use-default`, `--disable-plugins`, `--version`; log
   file in the user data dir (`logging.yaml`).
 - **O14 Reader / writer option gaps.** CSV, JSON, Excel, Parquet, Feather and SQLite
@@ -100,14 +104,14 @@ ported, its open part is in the list below. The old op catalogue (95 method clas
 |---|---|---|
 | Sidebar pages Start / Datasets / Recipes / Estimators / Help / Activity log (F1, F2, F4-F7) | `gui/mainwindow.py` | ported as one dock window `app/mainwindow.py` (pages: rows below) |
 | View menu to toggle docks ("Docks" menu) | `gui/pages/datasetspage.py` | ported: View menu (`mainwindow.py`) |
-| Fullscreen (F11) | `gui/mainwindow.py` | open (O12) |
-| Save / restore window and dock layout | `gui/mainwindow.py` | open (O12) |
+| Fullscreen (F11) | `gui/mainwindow.py` | ported: View > Full screen (F11, `app/mainwindow.py`) |
+| Save / restore window and dock layout | `gui/mainwindow.py` | ported: saved on close in `AppSettings.window_geometry` / `window_state`, restored on start; View > Reset layout (`app/mainwindow.py`) |
 | Status bar: running jobs, busy progress bar | `gui/mainwindow.py`, `core/threads.py` | ported partly: "Computing" badges in the tree, data-view overlays (`docks/nodetree.py`, `docks/dataview.py`); job count open (O12) |
 | Modal progress dialog for blocking jobs | `gui/mainwindow.py` | ported differently: async jobs (`app/jobs.py`) + overlay |
 | Error message box for failed jobs | `core/threads.py` | ported: Messages dock + failure overlay with "Go to step" / "Retry" |
 | Popup toasts ("Added new item") | `core/signals.py` | ported: `app.notify()` -> Messages dock |
 | Splash screen, start page logo | `__main__.py`, `gui/pages/startpage.py` | open (O12) |
-| Start page: recent datasets / estimators (auto-saved histories) | `gui/pages/startpage.py` | open (O10) |
+| Start page: recent datasets / estimators (auto-saved histories) | `gui/pages/startpage.py` | ported partly: start screen in the empty data view (open data / project / sample, recent projects and data files, drop hint; `app/widgets/startscreen.py`); auto-saved histories open (O10) |
 | Open files given on the command line | `__main__.py` | ported: `app/application.py` `main()` / `open_paths()` |
 | CLI `--reset`, `--use-default`, `--disable-plugins`, `--version` | `__main__.py` | open (O13) |
 | Log file in user dir (`logging.yaml`) | `logging.yaml` | open (O13) |
@@ -138,7 +142,7 @@ ported, its open part is in the list below. The old op catalogue (95 method clas
 | Sort the dataset list by column, reorder by drag | `gui/trees/basehistoryitemtree.py` | open (O5, minor) |
 | Add dataset > From file (format by extension) | `gui/datasetwidget.py`, `gui/guihelpers.py` | ported: File > Open data file + reader dialog with preview (`controllers/project.py`, `widgets/readerdialog.py`, `engine/formats.py`) |
 | Import several files / a folder at once | `gui/trees/basehistoryitemtree.py` | open (O2) |
-| Drag & drop files from the OS | `gui/trees/basehistoryitemtree.py` | open (O2) |
+| Drag & drop files from the OS | `gui/trees/basehistoryitemtree.py` | ported: onto the main window (project, recipes, data files: reader dialog each; `app/mainwindow.py`, `application.open_paths`) |
 | Add dataset > From code | `gui/pages/datasetspage.py` | open (O3) |
 | Export dataset menu (exporter plugins) | `gui/datasetwidget.py` | ported: File > Export (CSV, Parquet, Excel, Python script) |
 | Load / Save project (Ctrl+L / Ctrl+S; YAML of histories, replayed) | `gui/pages/datasetspage.py` | ported: File > New / Open / Save (As) project, Open recent (JSON node records, `engine/project.py`) |

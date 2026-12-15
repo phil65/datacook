@@ -35,10 +35,22 @@ class AppSettings(BaseModel):
     """Frame cache budget in bytes (`None`: engine default, 25 % of RAM)."""
     compute_threads: int = Field(default_factory=lambda: min(4, os.cpu_count() or 1), ge=1)
     view_threads: int = Field(2, ge=1)
-    color_values: bool = True
+    color_scale: bool = False
+    """Colour numeric cells of the data view by value (View > Colour numbers by value).
+
+    Replaces `color_values` (default on, no UI to change it): an old settings file's value
+    is ignored, so every user starts with the plain table.
+    """
     language: str | None = None
     """`None`: system language."""
     recent_files: tuple[str, ...] = ()
+    """Recent project files, newest first (File > Open recent, start screen)."""
+    recent_data_files: tuple[str, ...] = ()
+    """Recent data files opened with the reader dialog, newest first."""
+    window_geometry: str | None = None
+    """Main window geometry (`QMainWindow.saveGeometry`, base64), saved on close."""
+    window_state: str | None = None
+    """Dock layout (`QMainWindow.saveState`, base64), saved on close."""
     recent_ops: tuple[str, ...] = ()
     """Op ids of the last added steps, newest first (operations panel: "Recently used")."""
     recipe_folder: str | None = None
