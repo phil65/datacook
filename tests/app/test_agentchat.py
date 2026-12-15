@@ -318,9 +318,9 @@ def test_login(make_window, qtbot) -> None:
     login = card.buttons[0]
     assert login.text() == "Log in"
     login.click()
-    qtbot.waitUntil(lambda: dock.controller.phase == "session", timeout=TIMEOUT)
-    send(dock, "hello")
+    # the session starts and gets the message sent before the login
     wait_text(qtbot, dock, "fake agent")
+    wait_idle(qtbot, dock)
 
 
 def test_new_chat_and_project_change(window: MainWindow, qtbot) -> None:

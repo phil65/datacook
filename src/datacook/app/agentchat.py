@@ -7,7 +7,7 @@ the dock and shows how to get the extra without it.
   `widgets/agentsetup.py`; New chat; Stop agent) above prettyqt's `ChatWidget`.
 - `AgentController`: the `acpclient.AcpClient` (agent process, ACP v2 over aclientp, its own
   asyncio thread) and what its events do in the chat (`ChatAdapter`). Events reach the GUI
-  thread through a queued signal (`_Relay`), in order.
+  thread through a queue and a queued wake-up signal (`_Relay`), in order.
 - `DockBackend`: DataCook's MCP tools (`datacook.mcp.create_server`) on the running app, served
   to the agent over MCP-over-ACP (fallback: the in-app HTTP server, `agentserver.py`). Each
   agent batch is one undo step; the dock adds a card for it ("Agent added 2 steps: …") with
@@ -22,10 +22,12 @@ starts one in the project's folder (or its first data file's). The agent process
 the window (`app.closing`) or with "Stop agent".
 """
 
+from collections import deque
 import contextlib
 import json
 import logging
 import pathlib
+import threading
 from typing import TYPE_CHECKING, Any, cast
 
 from aclientp.schema.v2.base import is_set
@@ -46,7 +48,7 @@ from datacook.i18n import _
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from prettyqt.custom_widgets.chat import MarkdownRenderer
 
@@ -309,9 +311,48 @@ class BatchCard:
 
 
 class _Relay(QtCore.QObject):
-    """Events from the client's thread -> the GUI thread (queued, in order)."""
+    """Events from the client's thread -> `handler` on the GUI thread, in order.
 
-    event = QtCore.Signal(object)
+    Like `SessionBridge.post`: a thread-safe queue plus an argument-free queued wake-up
+    signal, so no Python object travels in a Qt event across threads.
+    """
+
+    _wake = QtCore.Signal()
+
+    def __init__(self, handler: Callable[[object], None], parent: QtCore.QObject) -> None:
+        super().__init__(parent)
+        self._handler = handler
+        self._items: deque[object] = deque()
+        self._lock = threading.Lock()
+        self._scheduled = False
+        self.closed = False
+        self._wake.connect(self._drain, QtCore.Qt.ConnectionType.QueuedConnection)
+
+    def put(self, event: object) -> None:
+        """Any thread."""
+        with self._lock:
+            if self.closed:
+                return
+            self._items.append(event)
+            wake, self._scheduled = not self._scheduled, True
+        if wake:
+            with contextlib.suppress(RuntimeError):  # the dock is gone
+                self._wake.emit()
+
+    def _drain(self) -> None:
+        with self._lock:
+            items = list(self._items)
+            self._items.clear()
+            self._scheduled = False
+        for item in items:
+            if self.closed:
+                return
+            self._handler(item)
+
+    def close(self) -> None:
+        with self._lock:
+            self.closed = True
+            self._items.clear()
 
 
 class AgentController(QtCore.QObject):
@@ -328,12 +369,11 @@ class AgentController(QtCore.QObject):
         self.view = chat.view
         self.adapter = ChatAdapter(chat)
         self.backend = DockBackend(self)
-        self.relay = _Relay(self)
-        self.relay.event.connect(self._on_event)
+        self.relay = _Relay(self._on_event, self)
         from datacook import __version__
 
         self.client = acpclient.AcpClient(
-            self.relay.event.emit,
+            self.relay.put,
             mcp_factory=self._mcp_server,
             client_version=__version__,
         )
@@ -464,7 +504,7 @@ class AgentController(QtCore.QObject):
     def shutdown(self) -> None:
         """The window closes: end the agent and the client's thread."""
         self._closing = True  # events still queued must not start anything (HTTP server)
-        self.relay.event.disconnect(self._on_event)
+        self.relay.close()
         self.client.close(pump=QtCore.QCoreApplication.processEvents)
         self.backend.close()
         self.phase = "off"
@@ -518,8 +558,7 @@ class AgentController(QtCore.QObject):
                 pending, self.pending = self.pending, []
                 for text in pending:
                     self.client.prompt(text)
-                if not pending:
-                    self.chat.set_state("idle")
+                self.chat.set_state("running" if pending else "idle")
             case acpclient.AuthRequired():
                 self.chat.set_state("idle")
                 self.auth_card(event)
