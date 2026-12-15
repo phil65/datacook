@@ -39,6 +39,7 @@ from prettyqt.qt import QtCore, QtGui, QtWidgets
 from datacook import i18n
 from datacook.app import trust as app_trust
 from datacook.i18n import _
+lazy from datacook.app.docks.nodetree import node_label
 lazy from datacook.app.widgets.codetrust import ask_code_trust
 lazy from datacook.app.widgets.paramsform import ParamsForm
 lazy from datacook.app.widgets.readerdialog import ReaderDialog
@@ -165,7 +166,7 @@ class ProjectController(QtCore.QObject):
         path = pathlib.Path(path)
         if (checked := self._check_file(path)) is None:
             return False
-        data, code = checked
+        data, code, converted = checked
         errors = (project.ProjectError, KeyError, TypeError, ValueError)
         choice: TrustChoice = "run"
         if not app_trust.is_trusted(self.app.state.settings, code):
@@ -195,19 +196,29 @@ class ProjectController(QtCore.QObject):
         self._set_path(path)
         self._add_recent(path)
         self.app.notify(str(_("Opened {path}")).format(path=path.name))
+        if converted:
+            names = ", ".join(node_label(self.app.session, nid) for nid in converted)
+            msg = _(
+                "These filters or formulas do more than calculate with columns and were "
+                "turned into code steps: {names}"
+            )
+            self.app.notify(str(msg).format(names=names), "warning", converted[0])
         if choice == "hold":
             msg = _("The code in this project did not run. Select a code step to check and run it.")
             self.app.notify(msg, "warning")
         return True
 
-    def _check_file(self, path: pathlib.Path) -> tuple[Any, list[trust.CodeStep]] | None:
-        """The file's JSON and code steps, if it loads (the open project stays as it is)."""
+    def _check_file(self, path: pathlib.Path) -> tuple[Any, list[trust.CodeStep], list[str]] | None:
+        """The file's JSON, code steps and steps loaded as code, if it loads.
+
+        The open project stays as it is (a scratch session checks the file).
+        """
         registry = self.app.session.registry
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             with Session(registry=registry) as scratch:
-                project.from_dict(scratch, data)
-                return data, trust.session_code_steps(scratch.nodes(), registry)
+                converted = project.from_dict(scratch, data)
+                return data, trust.session_code_steps(scratch.nodes(), registry), converted
         except (OSError, project.ProjectError, KeyError, TypeError, ValueError) as e:
             self.app.notify(
                 str(_("Cannot open {path}: {error}")).format(path=path, error=e), "error"

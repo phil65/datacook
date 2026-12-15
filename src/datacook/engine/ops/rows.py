@@ -27,6 +27,7 @@ class FilterRows(base.CallOp):
     category = categories.FILTER
     icon = "mdi.filter-outline"
     method = "query"
+    expression_param = "expr"
     positional = ("expr",)
 
     class Params(base.Params):

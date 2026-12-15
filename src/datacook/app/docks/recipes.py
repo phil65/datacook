@@ -330,7 +330,16 @@ class RecipeController(QtCore.QObject):
             if not chosen:
                 return None
             path = chosen[0]
-        return self._library_call(self.library.import_file, path)
+        imported = self._library_call(self.library.import_file, path)
+        # the source file: the library copy is saved with those steps as custom code
+        if imported is not None and (recipe := self._load(pathlib.Path(path))) and recipe.converted:
+            names = ", ".join(recipe.steps[i].name or str(i + 1) for i in recipe.converted)
+            msg = _(
+                "These filters or formulas do more than calculate with columns and were "
+                "turned into code steps: {names}"
+            )
+            self.app.notify(str(msg).format(names=names), "warning")
+        return imported
 
     def export(self, path: pathlib.Path, dest: str | pathlib.Path | None = None) -> bool:
         if dest is None:

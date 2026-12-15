@@ -6,7 +6,7 @@ import pandas as pd
 import pydantic
 import pytest
 
-from datacook.engine import Session, parser, project
+from datacook.engine import Session, parser, project, recipes
 from datacook.engine.ops import code, columns, default_ops, rows
 from datacook.engine.ops.expressions import ALLOWED_ATTRIBUTES, UnsafeExpression, check
 
@@ -50,9 +50,8 @@ def test_exploits_are_rejected(op, tmp_path: pathlib.Path) -> None:
     assert not marker.exists()
 
 
-def test_exploit_in_a_project_file_is_rejected(tmp_path: pathlib.Path) -> None:
-    marker = tmp_path / "m"
-    data = {
+def _file_project(expr: str, **params: object) -> dict:
+    return {
         "format": "datacook-project",
         "version": 1,
         "nodes": [
@@ -60,14 +59,54 @@ def test_exploit_in_a_project_file_is_rejected(tmp_path: pathlib.Path) -> None:
             {
                 "id": "n2",
                 "op": "calculate_columns",
-                "params": {"expr": _exploits(marker)[2]},
+                "params": {"expr": expr, **params},
                 "parents": ["n1"],
+                "name": "Totals",
+                "comment": "from a colleague",
             },
+            {"id": "n3", "op": "filter_rows", "params": {"expr": "a > 0"}, "parents": ["n2"]},
         ],
     }
-    with Session() as session, pytest.raises(project.ProjectError, match="not allowed"):
-        project.from_dict(session, data)
+
+
+def test_exploit_in_a_project_file_loads_as_custom_code(tmp_path: pathlib.Path) -> None:
+    """The file opens; the step is code (shown and approved like any code), nothing ran."""
+    marker = tmp_path / "m"
+    expr = _exploits(marker)[2]
+    with Session() as session:
+        assert project.from_dict(session, _file_project(expr)) == ["n2"]
+        node = session["n2"]
+        assert node.record.op_id == code.CustomCode.id
+        expected = columns.CalculateColumns.to_code(
+            columns.CalculateColumns.Params.model_construct(expr=expr), ["df"], "df"
+        )
+        assert node.record.params.code == expected
+        assert expected.startswith("df = df.eval(")
+        assert (node.name, node.comment, node.parents) == ("Totals", "from a colleague", ("n1",))
+        assert session["n3"].parents == ("n2",)
+        assert session["n3"].record.op_id == rows.FilterRows.id  # safe ones stay
     assert not marker.exists()
+
+
+def test_other_invalid_params_still_fail_to_load() -> None:
+    with Session() as session, pytest.raises(project.ProjectError, match="extra"):
+        project.from_dict(session, _file_project("b = a.to_csv('x')", engine="python"))
+
+
+def test_exploit_in_a_recipe_loads_as_custom_code(tmp_path: pathlib.Path) -> None:
+    data = {
+        "format": "datacook-recipe",
+        "version": 1,
+        "name": "Clean",
+        "steps": [
+            {"op": "filter_rows", "params": {"expr": "a > 0"}, "inputs": ["input"]},
+            {"op": "filter_rows", "params": {"expr": _exploits(tmp_path / "m")[1]}, "inputs": [0]},
+        ],
+    }
+    recipe = recipes.from_dict(data, default_ops())
+    assert recipe.converted == (1,)
+    assert [s.record.op_id for s in recipe.steps] == [rows.FilterRows.id, code.CustomCode.id]
+    assert recipe.steps[1].record.params.code.startswith("df = df.query(")
 
 
 def test_apply_uses_no_variables_of_the_caller(tmp_path: pathlib.Path) -> None:

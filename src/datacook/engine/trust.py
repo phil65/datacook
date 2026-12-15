@@ -11,6 +11,9 @@ seen it. The pieces (Qt-free, so the app and a future MCP server share them):
   file. A user approves code, so renaming steps, editing other params or saving the file
   again does not ask again; any change of the code does. The app keeps the fingerprints the
   user approved or saved in its settings.
+- `record_from_file()`: a step of a project / recipe file. A filter or formula whose
+  expression does more than compute on the table loads as a "Custom code" step running the
+  same pandas call, so it is listed and approved like any code (and the file still opens).
 - `Session.block_code(ids)`: those steps are not computed (`CodeBlocked`, an `OpError`, for
   them and the steps after them) until `Session.unblock_code()`: "open without running".
 """
@@ -22,13 +25,15 @@ lazy import json
 lazy import unicodedata
 
 from datacook.engine.ops.base import OpError
+lazy from datacook.engine.ops import OpRecord, expressions, record_from_json
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
+    from typing import Any
 
     from datacook.engine.node import Node
-    from datacook.engine.ops import Op, OpRecord
+    from datacook.engine.ops import Op
     from datacook.engine.recipes import Recipe
     from datacook.engine.registry import Registry
 
@@ -56,6 +61,43 @@ class CodeStep:
         return (
             f"{self.name} ({self.title})" if self.name and self.name != self.title else self.title
         )
+
+
+CUSTOM_CODE = "custom_code"
+
+
+def record_from_file(
+    entry: Mapping[str, Any], registry: Registry[type[Op]]
+) -> tuple[OpRecord, bool]:
+    """The op record of a file's step entry; True if it was loaded as custom code.
+
+    Like `ops.record_from_json`, except for an op's expression (`Op.expression_param`) that
+    `ops.expressions` rejects: the step becomes "Custom code" with the op's generated code
+    (`df = df.query("...")`), as the script parser reads such a line. Raises like
+    `record_from_json` for anything else.
+    """
+    try:
+        return record_from_json(entry, registry), False
+    except ValueError:  # pydantic's ValidationError included
+        converted = _as_custom_code(entry, registry)
+        if converted is None:
+            raise
+        return converted, True
+
+
+def _as_custom_code(entry: Mapping[str, Any], registry: Registry[type[Op]]) -> OpRecord | None:
+    op = registry[entry["op"]]
+    field = op.expression_param
+    params = entry.get("params")
+    if field is None or CUSTOM_CODE not in registry or not isinstance(params, dict):
+        return None
+    value = params.get(field)
+    if set(params) != {field} or not isinstance(value, str) or expressions.is_safe(value):
+        return None  # invalid for another reason
+    # not validated (that is what failed): only used to generate the call's code
+    code = op.to_code(op.Params.model_construct(**{field: value}), ["df"], "df")
+    custom = registry[CUSTOM_CODE]
+    return OpRecord(custom.id, custom.Params.model_validate({"code": code}))
 
 
 def code_steps(

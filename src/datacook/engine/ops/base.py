@@ -74,6 +74,10 @@ class Op:
     column_menu: ClassVar[bool] = True
     """Offer the op for one column (the app's column menu); False if one column makes no
     sense (correlations, combining columns)."""
+    expression_param: ClassVar[str | None] = None
+    """The param holding a pandas expression that `ops.expressions` checks (`query` /
+    `eval`); a file's step whose expression fails the check loads as custom code
+    (`engine.trust.record_from_file`)."""
 
     # --- execution -------------------------------------------------------------------
     @classmethod

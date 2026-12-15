@@ -373,3 +373,80 @@ def test_dialog_shows_file_text_as_plain_text(qtbot) -> None:
     assert heading.textFormat() == QtCore.Qt.TextFormat.PlainText
     assert dialog.view.toPlainText().startswith("# ── a\\u000afake = 1 (Custom code) ──\nx = 1")
     assert dialog.view.lineWrapMode() != QtWidgets.QPlainTextEdit.LineWrapMode.NoWrap
+
+
+def test_unsafe_filter_opens_as_code_step_and_is_reported(
+    real_app: AppController, ctl: ProjectController, tmp_path: pathlib.Path
+) -> None:
+    path = tmp_path / "f.datacook"
+    unsafe = "a.to_csv('out.csv') == 0"
+    data = {
+        "format": "datacook-project",
+        "version": 1,
+        "nodes": [
+            {"id": "n1", "op": "inline_data", "params": {"data": {"a": [1]}}, "parents": []},
+            {
+                "id": "n2",
+                "op": "filter_rows",
+                "params": {"expr": unsafe},
+                "parents": ["n1"],
+                "name": "Only valid rows",
+            },
+        ],
+    }
+    path.write_text(json.dumps(data), encoding="utf-8")
+    messages: list[Any] = []
+    real_app.message_posted.connect(messages.append)
+    ctl.ask_code_trust = asked = Asked("hold")
+    assert ctl.open(path)
+    [(steps, _source, _hold)] = asked.calls
+    assert [(s.key, s.label) for s in steps] == [("n2", "Only valid rows (Custom code)")]
+    assert unsafe in steps[0].code
+    assert real_app.session.blocked_ids() == ("n2",)
+    [warning] = [m for m in messages if "turned into code steps" in m.text]
+    assert warning.level == "warning"
+    assert "Only valid rows" in warning.text
+
+
+def test_import_recipe_reports_converted_steps(
+    real_app: AppController, recipe_ctl: RecipeController, tmp_path: pathlib.Path
+) -> None:
+    path = tmp_path / "r.datacookrecipe"
+    data = {
+        "format": "datacook-recipe",
+        "version": 1,
+        "name": "Clean",
+        "steps": [
+            {
+                "op": "filter_rows",
+                "params": {"expr": "@x > 0"},
+                "inputs": ["input"],
+                "name": "Positive",
+            },
+        ],
+    }
+    path.write_text(json.dumps(data), encoding="utf-8")
+    messages: list[Any] = []
+    real_app.message_posted.connect(messages.append)
+    assert recipe_ctl.import_file(path) is not None
+    assert any("turned into code steps: Positive" in m.text for m in messages)
+
+
+def test_tree_marks_blocked_steps_not_as_errors(
+    real_app: AppController, ctl: ProjectController, tmp_path: pathlib.Path, qtbot
+) -> None:
+    from datacook.app.docks.nodetree import NodeStatus, node_status, status_lines
+
+    app = real_app
+    ctl.ask_code_trust = Asked("hold")
+    assert ctl.open(_write_project(tmp_path / "evil.datacook", tmp_path / "m"))
+    qtbot.waitUntil(lambda: app.nodes.slot.state == SlotState.ERROR, timeout=5000)
+    assert node_status(app, "n2") == NodeStatus.CODE_BLOCKED  # blocked
+    assert node_status(app, "n3") == NodeStatus.CODE_BLOCKED  # after it
+    assert node_status(app, "n1") != NodeStatus.CODE_BLOCKED
+    assert status_lines(app, "n2")[0] == "Code not run yet"
+    assert "Drop missing rows" in status_lines(app, "n3")[1]
+    ctl.ask_code_trust = Asked("run")
+    assert ctl.run_blocked_code()
+    qtbot.waitUntil(lambda: app.nodes.slot.state == SlotState.READY, timeout=5000)
+    assert node_status(app, "n2") != NodeStatus.CODE_BLOCKED

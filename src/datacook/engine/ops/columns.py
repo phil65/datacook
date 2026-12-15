@@ -517,6 +517,7 @@ class CalculateColumns(base.CallOp):
     category = categories.COLUMNS
     icon = "mdi.calculator-variant-outline"
     method = "eval"
+    expression_param = "expr"
     positional = ("expr",)
 
     class Params(base.Params):
