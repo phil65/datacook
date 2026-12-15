@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: 1.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 11:04+0100\n"
+"POT-Creation-Date: 2026-12-15 11:27+0100\n"
 "PO-Revision-Date: 2026-11-25 12:00+0100\n"
 "Last-Translator: Philipp Temminghoff <philipptemminghoff@gmail.com>\n"
 "Language-Team: Philipp Temminghoff <philipptemminghoff@gmail.com>\n"
@@ -69,58 +69,242 @@ msgstr "Zweite Tabelle (rechte Seite):"
 msgid "Tables to add after the current one:"
 msgstr "Tabellen, die nach der aktuellen angehängt werden:"
 
-#: datacook/app/agentchat.py:210
+#: datacook/app/agentchat.py:79
+msgid "You"
+msgstr "Du"
+
+#: datacook/app/agentchat.py:80
+msgid "Assistant"
+msgstr "Assistent"
+
+#: datacook/app/agentchat.py:81
+msgid "System"
+msgstr "System"
+
+#: datacook/app/agentchat.py:82
+msgid "Tool"
+msgstr "Werkzeug"
+
+#
+#: datacook/app/agentchat.py:83
+msgid "Copy message"
+msgstr "Nachricht kopieren"
+
+#: datacook/app/agentchat.py:84
+msgid "Copy code block"
+msgstr "Codeblock kopieren"
+
+#: datacook/app/agentchat.py:85
+msgid "Thinking…"
+msgstr "Denkt nach…"
+
+#: datacook/app/agentchat.py:86
+msgid "Thought"
+msgstr "Gedanke"
+
+#: datacook/app/agentchat.py:87
+#, python-brace-format
+msgid "Thought for {seconds} s"
+msgstr "{seconds} s nachgedacht"
+
+#: datacook/app/agentchat.py:88
+msgid "Pending"
+msgstr "Ausstehend"
+
+#: datacook/app/agentchat.py:89
+msgid "Running"
+msgstr "Läuft"
+
+#: datacook/app/agentchat.py:90
+msgid "Paused"
+msgstr "Pausiert"
+
+#: datacook/app/agentchat.py:91
+msgid "Done"
+msgstr "Fertig"
+
+#: datacook/app/agentchat.py:92 datacook/app/docks/dataview.py:516
+msgid "Failed"
+msgstr "Fehlgeschlagen"
+
+#: datacook/app/agentchat.py:93
+msgid "Cancelled"
+msgstr "Abgebrochen"
+
+#: datacook/app/agentchat.py:94
+msgid "Read"
+msgstr "Lesen"
+
+#: datacook/app/agentchat.py:95
+msgid "Edit"
+msgstr "Bearbeiten"
+
+#: datacook/app/agentchat.py:96 datacook/app/docks/plots.py:851
+#: datacook/app/docks/recipes.py:561
+msgid "Delete"
+msgstr "Löschen"
+
+#: datacook/app/agentchat.py:97
+msgid "Move"
+msgstr "Verschieben"
+
+#: datacook/app/agentchat.py:98
+msgid "Search"
+msgstr "Suchen"
+
+#: datacook/app/agentchat.py:99
+msgid "Execute"
+msgstr "Ausführen"
+
+#: datacook/app/agentchat.py:100
+msgid "Think"
+msgstr "Nachdenken"
+
+#: datacook/app/agentchat.py:101
+msgid "Fetch"
+msgstr "Abrufen"
+
+#: datacook/app/agentchat.py:102
+msgid "Switch mode"
+msgstr "Modus wechseln"
+
+#: datacook/app/agentchat.py:103
+msgid "Other"
+msgstr "Sonstiges"
+
+#: datacook/app/agentchat.py:104
+msgid "Show input and output"
+msgstr "Ein- und Ausgabe anzeigen"
+
+#: datacook/app/agentchat.py:105
+msgid "Input"
+msgstr "Eingabe"
+
+#: datacook/app/agentchat.py:106
+msgid "Output"
+msgstr "Ausgabe"
+
+#: datacook/app/agentchat.py:107
+msgid "Changes"
+msgstr "Änderungen"
+
+#: datacook/app/agentchat.py:108
+#, python-brace-format
+msgid "Tool call: {title} ({status})"
+msgstr "Werkzeugaufruf: {title} ({status})"
+
+#: datacook/app/agentchat.py:109
+#, python-brace-format
+msgid "✓ {option}"
+msgstr "✓ {option}"
+
+#: datacook/app/agentchat.py:110 datacook/app/agentchat.py:332
+msgid "Plan"
+msgstr "Plan"
+
+#: datacook/app/agentchat.py:111
+msgid "In progress"
+msgstr "In Arbeit"
+
+#: datacook/app/agentchat.py:112
+msgid "Completed"
+msgstr "Erledigt"
+
+#: datacook/app/agentchat.py:113
+msgid "high priority"
+msgstr "hohe Priorität"
+
+#: datacook/app/agentchat.py:114
+msgid "medium priority"
+msgstr "mittlere Priorität"
+
+#: datacook/app/agentchat.py:115
+msgid "low priority"
+msgstr "niedrige Priorität"
+
+#: datacook/app/agentchat.py:116
+#, python-brace-format
+msgid "{status}, {priority}"
+msgstr "{status}, {priority}"
+
+#: datacook/app/agentchat.py:117
+#, python-brace-format
+msgid "{done} / {total}"
+msgstr "{done} / {total}"
+
+#: datacook/app/agentchat.py:118
+msgid "Jump to latest"
+msgstr "Zum Neuesten"
+
+#: datacook/app/agentchat.py:119
+msgid "Message…"
+msgstr "Nachricht…"
+
+#: datacook/app/agentchat.py:120
+msgid "Send (Enter); new line: Shift+Enter"
+msgstr "Senden (Enter); neue Zeile: Umschalt+Enter"
+
+#: datacook/app/agentchat.py:121 datacook/engine/ops/rows.py:457
+#: datacook/engine/ops/strings.py:93
+msgid "Stop"
+msgstr "Ende"
+
+#: datacook/app/agentchat.py:122
+msgid "Waiting for your answer above…"
+msgstr "Wartet auf deine Antwort oben…"
+
+#: datacook/app/agentchat.py:123 datacook/app/agentserver.py:480
+msgid "Copy"
+msgstr "Kopieren"
+
+#: datacook/app/agentchat.py:276
 #, python-brace-format
 msgid "The agent stopped with an error: {error}"
 msgstr "Der Agent hat mit einem Fehler aufgehört: {error}"
 
-#: datacook/app/agentchat.py:215
+#: datacook/app/agentchat.py:281
 msgid "Stopped."
 msgstr "Angehalten."
 
-#: datacook/app/agentchat.py:217
+#: datacook/app/agentchat.py:283
 msgid "The agent reached its limit."
 msgstr "Der Agent hat sein Limit erreicht."
 
-#: datacook/app/agentchat.py:219
+#: datacook/app/agentchat.py:285
 msgid "The agent refused to continue."
 msgstr "Der Agent hat abgelehnt, weiterzumachen."
 
-#: datacook/app/agentchat.py:223 datacook/app/agentchat.py:765
-msgid "Waiting for your answer above…"
-msgstr "Wartet auf deine Antwort oben…"
-
-#: datacook/app/agentchat.py:232
+#: datacook/app/agentchat.py:296 datacook/app/agentchat.py:1242
 msgid "Tool call"
 msgstr "Werkzeugaufruf"
 
-#: datacook/app/agentchat.py:268
-msgid "Plan"
-msgstr "Plan"
-
-#: datacook/app/agentchat.py:281
+#: datacook/app/agentchat.py:345
 #, python-brace-format
 msgid "Context {used} / {size}"
 msgstr "Kontext {used} / {size}"
 
-#: datacook/app/agentchat.py:285
+#: datacook/app/agentchat.py:349
 #, python-brace-format
 msgid "Last turn {tokens} tokens"
 msgstr "Letzte Runde {tokens} Tokens"
 
-#: datacook/app/agentchat.py:423
+#: datacook/app/agentchat.py:549
 msgid "Choose an agent first (the agent button above)."
 msgstr "Wähle zuerst einen Agenten (die Agenten-Schaltfläche oben)."
 
-#: datacook/app/agentchat.py:490
+#: datacook/app/agentchat.py:631 datacook/app/agentchat.py:1247
 msgid "Chat closed"
 msgstr "Chat geschlossen"
 
-#: datacook/app/agentchat.py:502
+#: datacook/app/agentchat.py:642
 msgid "The agent was stopped."
 msgstr "Der Agent wurde beendet."
 
-#: datacook/app/agentchat.py:552
+#: datacook/app/agentchat.py:708
+msgid "Continued: the agent remembers this conversation"
+msgstr "Fortgesetzt: Der Agent erinnert sich an dieses Gespräch"
+
+#: datacook/app/agentchat.py:720
 #, python-brace-format
 msgid ""
 "{agent} cannot use DataCook's tools (it takes neither MCP-over-ACP nor HTTP "
@@ -129,49 +313,45 @@ msgstr ""
 "{agent} kann DataCooks Werkzeuge nicht nutzen (er nimmt weder MCP-over-ACP- "
 "noch HTTP-MCP-Server an): er kann nur chatten, das Projekt aber nicht ändern."
 
-#: datacook/app/agentchat.py:566
+#: datacook/app/agentchat.py:735
 msgid "Logged in."
 msgstr "Angemeldet."
 
-#: datacook/app/agentchat.py:585
-msgid "Cancelled"
-msgstr "Abgebrochen"
-
-#: datacook/app/agentchat.py:631
+#: datacook/app/agentchat.py:812
 #, python-brace-format
 msgid "{agent} did not start"
 msgstr "{agent} ist nicht gestartet"
 
-#: datacook/app/agentchat.py:635
+#: datacook/app/agentchat.py:816
 #, python-brace-format
 msgid "{agent} could not start a chat"
 msgstr "{agent} konnte keinen Chat starten"
 
-#: datacook/app/agentchat.py:640
+#: datacook/app/agentchat.py:821
 #, python-brace-format
 msgid "Login failed: {error}"
 msgstr "Anmeldung fehlgeschlagen: {error}"
 
-#: datacook/app/agentchat.py:644
+#: datacook/app/agentchat.py:825
 #, python-brace-format
 msgid "The agent did not take it: {error}"
 msgstr "Der Agent hat es nicht angenommen: {error}"
 
-#: datacook/app/agentchat.py:662
+#: datacook/app/agentchat.py:848
 #, python-brace-format
 msgid "{agent} stopped"
 msgstr "{agent} wurde beendet"
 
-#: datacook/app/agentchat.py:665
+#: datacook/app/agentchat.py:851
 #, python-brace-format
 msgid "Exit code {code}."
 msgstr "Exit-Code {code}."
 
-#: datacook/app/agentchat.py:673
+#: datacook/app/agentchat.py:859
 msgid "Chat with an AI agent"
 msgstr "Mit einem KI-Agenten chatten"
 
-#: datacook/app/agentchat.py:676
+#: datacook/app/agentchat.py:862
 msgid ""
 "An agent works on this project with DataCook's tools: you see every step it "
 "adds and keep or undo it. Choose an agent from the ACP registry, or add your "
@@ -182,195 +362,248 @@ msgstr ""
 "rückgängig. Wähle einen Agenten aus der ACP-Registry oder füge einen eigenen "
 "hinzu."
 
-#: datacook/app/agentchat.py:683 datacook/app/agentchat.py:710
-#: datacook/app/agentchat.py:1050
+#: datacook/app/agentchat.py:869 datacook/app/agentchat.py:896
+#: datacook/app/agentchat.py:1496
 msgid "Choose agent…"
 msgstr "Agent wählen…"
 
-#: datacook/app/agentchat.py:688
+#: datacook/app/agentchat.py:874
 msgid "Describe this table"
 msgstr "Beschreibe diese Tabelle"
 
-#: datacook/app/agentchat.py:689
+#: datacook/app/agentchat.py:875
 msgid "Sum a column per group"
 msgstr "Summiere eine Spalte pro Gruppe"
 
-#: datacook/app/agentchat.py:690
+#: datacook/app/agentchat.py:876
 msgid "Find rows with missing values"
 msgstr "Finde Zeilen mit fehlenden Werten"
 
-#: datacook/app/agentchat.py:706
+#: datacook/app/agentchat.py:892
 msgid "Restarted"
 msgstr "Neu gestartet"
 
-#: datacook/app/agentchat.py:709
+#: datacook/app/agentchat.py:895
 msgid "Start again"
 msgstr "Neu starten"
 
-#: datacook/app/agentchat.py:719
+#: datacook/app/agentchat.py:905
 #, python-brace-format
 msgid "{method}: run `{command}` in a terminal."
 msgstr "{method}: führe `{command}` in einem Terminal aus."
 
-#: datacook/app/agentchat.py:724
+#: datacook/app/agentchat.py:910
 #, python-brace-format
 msgid "{agent} needs a login"
 msgstr "{agent} braucht eine Anmeldung"
 
-#: datacook/app/agentchat.py:732
+#: datacook/app/agentchat.py:918
 msgid "Logging in…"
 msgstr "Anmeldung läuft…"
 
-#: datacook/app/agentchat.py:741
+#: datacook/app/agentchat.py:927
 msgid "Trying again…"
 msgstr "Neuer Versuch…"
 
-#: datacook/app/agentchat.py:744
+#: datacook/app/agentchat.py:930
 msgid "Try again"
 msgstr "Erneut versuchen"
 
-#: datacook/app/agentchat.py:788
-msgid "Agent added a step"
-msgstr "Agent hat einen Schritt hinzugefügt"
-
-#: datacook/app/agentchat.py:790
-#, python-brace-format
-msgid "Agent added {count} steps"
-msgstr "Agent hat {count} Schritte hinzugefügt"
-
-#: datacook/app/agentchat.py:795
-msgid "Agent changed a step"
-msgstr "Agent hat einen Schritt geändert"
-
-#: datacook/app/agentchat.py:797
-#, python-brace-format
-msgid "Agent changed {count} steps"
-msgstr "Agent hat {count} Schritte geändert"
-
-#: datacook/app/agentchat.py:804 datacook/engine/ops/rows.py:265
+#: datacook/app/agentchat.py:973 datacook/engine/ops/rows.py:265
 msgid "Keep"
 msgstr "Behalten"
 
-#: datacook/app/agentchat.py:806 datacook/app/mainwindow.py:259
+#: datacook/app/agentchat.py:975 datacook/app/mainwindow.py:259
 msgid "Undo"
 msgstr "Rückgängig"
 
-#: datacook/app/agentchat.py:808
+#: datacook/app/agentchat.py:977
 msgid "Undo these changes (and later agent changes after them)"
 msgstr ""
 "Diese Änderungen rückgängig machen (und spätere Änderungen des Agenten "
 "danach)"
 
-#: datacook/app/agentchat.py:814
+#: datacook/app/agentchat.py:997
+msgid "Agent added a step"
+msgstr "Agent hat einen Schritt hinzugefügt"
+
+#: datacook/app/agentchat.py:999
+#, python-brace-format
+msgid "Agent added {count} steps"
+msgstr "Agent hat {count} Schritte hinzugefügt"
+
+#: datacook/app/agentchat.py:1004
+msgid "Agent changed a step"
+msgstr "Agent hat einen Schritt geändert"
+
+#: datacook/app/agentchat.py:1006
+#, python-brace-format
+msgid "Agent changed {count} steps"
+msgstr "Agent hat {count} Schritte geändert"
+
+#: datacook/app/agentchat.py:1014
 msgid "Kept"
 msgstr "Behalten"
 
-#: datacook/app/agentchat.py:831
+#: datacook/app/agentchat.py:1038
 msgid "Changes made after it are in the way: undo them first (Edit > Undo)."
 msgstr ""
 "Spätere Änderungen sind im Weg: mache sie zuerst rückgängig (Bearbeiten > "
 "Rückgängig)."
 
-#: datacook/app/agentchat.py:849 datacook/app/agentchat.py:870
+#: datacook/app/agentchat.py:1059 datacook/app/agentchat.py:1299
 msgid "Project closed"
 msgstr "Projekt geschlossen"
 
-#: datacook/app/agentchat.py:853
-msgid "Kept, then undone (Edit > Undo)"
-msgstr "Behalten, dann rückgängig gemacht (Bearbeiten > Rückgängig)"
-
-#: datacook/app/agentchat.py:855
-msgid "Undone"
-msgstr "Rückgängig gemacht"
-
-#: datacook/app/agentchat.py:858
+#: datacook/app/agentchat.py:1064
 msgid "Redone (Edit > Redo)"
 msgstr "Wiederhergestellt (Bearbeiten > Wiederherstellen)"
 
-#: datacook/app/agentchat.py:875
+#: datacook/app/agentchat.py:1070
+msgid "Kept, then undone (Edit > Undo)"
+msgstr "Behalten, dann rückgängig gemacht (Bearbeiten > Rückgängig)"
+
+#: datacook/app/agentchat.py:1072
+msgid "Undone"
+msgstr "Rückgängig gemacht"
+
+#: datacook/app/agentchat.py:1075
+#, python-brace-format
+msgid "Partly undone (Edit > Undo): {count} of {total} changes"
+msgstr "Teilweise rückgängig gemacht (Bearbeiten > Rückgängig): {count} von {total} Änderungen"
+
+#: datacook/app/agentchat.py:1196 datacook/app/agentchat.py:1222
+msgid "Earlier conversation, the agent doesn't remember it"
+msgstr "Früheres Gespräch, der Agent erinnert sich nicht daran"
+
+#: datacook/app/agentchat.py:1286
+#, python-brace-format
+msgid ""
+"Delete the {count} saved conversations of this project? The agent may keep "
+"its own copy of them."
+msgstr "Die {count} gespeicherten Gespräche dieses Projekts löschen? Der Agent behält eventuell eine eigene Kopie davon."
+
+#: datacook/app/agentchat.py:1292
+msgid "Clear history"
+msgstr "Verlauf löschen"
+
+#: datacook/app/agentchat.py:1305
 msgid "Another project: your next message starts a new chat."
 msgstr "Ein anderes Projekt: deine nächste Nachricht startet einen neuen Chat."
 
-#: datacook/app/agentchat.py:899
+#: datacook/app/agentchat.py:1334
 msgid "No agent chosen: the agent was stopped."
 msgstr "Kein Agent gewählt: der Agent wurde beendet."
 
-#: datacook/app/agentchat.py:901
+#: datacook/app/agentchat.py:1336
 #, python-brace-format
 msgid "{agent}'s settings changed: it starts again with your next message."
 msgstr ""
 "Einstellungen von {agent} geändert: er startet mit deiner nächsten Nachricht "
 "neu."
 
-#: datacook/app/agentchat.py:903
+#: datacook/app/agentchat.py:1338
 #, python-brace-format
 msgid "Switched to {agent}: it starts with your next message."
 msgstr "Gewechselt zu {agent}: er startet mit deiner nächsten Nachricht."
 
-#: datacook/app/agentchat.py:910
+#: datacook/app/agentchat.py:1346
 msgid "The agent did not confirm the stop."
 msgstr "Der Agent hat das Anhalten nicht bestätigt."
 
-#: datacook/app/agentchat.py:915
+#: datacook/app/agentchat.py:1351
 msgid "starting…"
 msgstr "startet…"
 
-#: datacook/app/agentchat.py:917
+#: datacook/app/agentchat.py:1353
 msgid "connected"
 msgstr "verbunden"
 
-#: datacook/app/agentchat.py:920
+#: datacook/app/agentchat.py:1356
 msgid "tools over MCP-over-ACP"
 msgstr "Werkzeuge über MCP-over-ACP"
 
-#: datacook/app/agentchat.py:921
+#: datacook/app/agentchat.py:1357
 msgid "tools over HTTP"
 msgstr "Werkzeuge über HTTP"
 
-#: datacook/app/agentchat.py:922
+#: datacook/app/agentchat.py:1358
 msgid "no tools"
 msgstr "keine Werkzeuge"
 
-#: datacook/app/agentchat.py:924
+#: datacook/app/agentchat.py:1360
 msgid "stopped"
 msgstr "beendet"
 
-#: datacook/app/agentchat.py:933
+#: datacook/app/agentchat.py:1369
 msgid "Its last output:"
 msgstr "Seine letzte Ausgabe:"
 
-#: datacook/app/agentchat.py:937
+#: datacook/app/agentchat.py:1373
 msgid "Ask the agent about this table…"
 msgstr "Frag den Agenten zu dieser Tabelle…"
 
-#: datacook/app/agentchat.py:942 datacook/app/agentserver.py:480
-msgid "Copy"
-msgstr "Kopieren"
+#: datacook/app/agentchat.py:1483
+msgid "Earlier conversations of this project"
+msgstr "Frühere Gespräche dieses Projekts"
 
-#: datacook/app/agentchat.py:1036
+#: datacook/app/agentchat.py:1484
 msgid "New chat"
 msgstr "Neuer Chat"
 
-#: datacook/app/agentchat.py:1038
+#: datacook/app/agentchat.py:1486
 msgid "Stop the agent (it starts again with your next message)"
 msgstr "Agent beenden (er startet mit deiner nächsten Nachricht wieder)"
 
-#: datacook/app/agentchat.py:1041
-msgid "Jump to latest"
-msgstr "Zum Neuesten"
-
-#: datacook/app/agentchat.py:1042
-msgid "You"
-msgstr "Du"
-
-#: datacook/app/agentchat.py:1051
+#: datacook/app/agentchat.py:1497
 msgid "Agent: choose or set up"
 msgstr "Agent: wählen oder einrichten"
 
-#: datacook/app/agentchat.py:1057
+#: datacook/app/agentchat.py:1503
 msgid "Uses the agent's own login (API keys are not passed)"
 msgstr ""
 "Nutzt die eigene Anmeldung des Agenten (API-Schlüssel werden nicht übergeben)"
+
+#: datacook/app/agentchat.py:1517
+#, python-brace-format
+msgid "Continue with {agent}"
+msgstr "Mit {agent} fortsetzen"
+
+#: datacook/app/agentchat.py:1521
+msgid "Show (the agent doesn't remember it)"
+msgstr "Anzeigen (der Agent erinnert sich nicht daran)"
+
+#: datacook/app/agentchat.py:1525
+msgid "No earlier conversations"
+msgstr "Keine früheren Gespräche"
+
+#: datacook/app/agentchat.py:1528
+msgid "Keep chat history"
+msgstr "Chatverlauf behalten"
+
+#: datacook/app/agentchat.py:1535
+msgid ""
+"Keep this project's conversations on this computer (texts and tool names, no "
+"table data)"
+msgstr "Die Gespräche dieses Projekts auf diesem Computer behalten (Texte und Werkzeugnamen, keine Tabellendaten)"
+
+#: datacook/app/agentchat.py:1541
+msgid "Clear history of this project…"
+msgstr "Verlauf dieses Projekts löschen…"
+
+#: datacook/app/agentchat.py:1555
+msgid "(no message)"
+msgstr "(keine Nachricht)"
+
+#: datacook/app/agentchat.py:1564
+#, python-brace-format
+msgid "Continue this conversation with {agent}"
+msgstr "Dieses Gespräch mit {agent} fortsetzen"
+
+#: datacook/app/agentchat.py:1566
+#, python-brace-format
+msgid "Show this conversation with {agent} (read only)"
+msgstr "Dieses Gespräch mit {agent} anzeigen (nur lesen)"
 
 #: datacook/app/agentserver.py:143
 msgid "Agent changes"
@@ -537,18 +770,18 @@ msgstr "{column} ist keiner von {values}"
 msgid "Keep rows with this category"
 msgstr "Zeilen mit dieser Kategorie behalten"
 
-#: datacook/app/cellactions.py:175
 #
+#: datacook/app/cellactions.py:175
 msgid "Keep rows with this value"
 msgstr "Zeilen mit diesem Wert behalten"
 
-#: datacook/app/cellactions.py:183
 #
+#: datacook/app/cellactions.py:183
 msgid "Remove rows with this category"
 msgstr "Zeilen mit dieser Kategorie entfernen"
 
-#: datacook/app/cellactions.py:185
 #
+#: datacook/app/cellactions.py:185
 msgid "Remove rows with this value"
 msgstr "Zeilen mit diesem Wert entfernen"
 
@@ -617,13 +850,13 @@ msgstr "Zeilen behalten, in denen {column} … enthält"
 msgid "Keep rows where {column} starts with…"
 msgstr "Zeilen behalten, in denen {column} mit … beginnt"
 
-#: datacook/app/cellactions.py:332
 #
+#: datacook/app/cellactions.py:332
 msgid "Rename category…"
 msgstr "Kategorie umbenennen…"
 
-#: datacook/app/cellactions.py:342
 #
+#: datacook/app/cellactions.py:342
 msgid "Replace this value…"
 msgstr "Diesen Wert ersetzen…"
 
@@ -922,7 +1155,7 @@ msgstr "Agenten-Chat"
 msgid "Chat with an AI agent that works on this project"
 msgstr "Mit einem KI-Agenten chatten, der an diesem Projekt arbeitet"
 
-#: datacook/app/docks/agentchat.py:100 datacook/app/widgets/agentsetup.py:302
+#: datacook/app/docks/agentchat.py:106 datacook/app/widgets/agentsetup.py:302
 msgid "Agent"
 msgstr "Agent"
 
@@ -1033,13 +1266,13 @@ msgstr "Als Sortierschritt hinzufügen"
 msgid "Colour numbers by value"
 msgstr "Zahlen nach Wert einfärben"
 
-#: datacook/app/docks/dataview.py:410
 #
+#: datacook/app/docks/dataview.py:410
 msgid "Copy value"
 msgstr "Wert kopieren"
 
-#: datacook/app/docks/dataview.py:415
 #
+#: datacook/app/docks/dataview.py:415
 msgid "Copy selection"
 msgstr "Auswahl kopieren"
 
@@ -1075,10 +1308,6 @@ msgstr "Nicht im Speicher"
 #: datacook/app/docks/dataview.py:504
 msgid "Recompute"
 msgstr "Neu berechnen"
-
-#: datacook/app/docks/dataview.py:516
-msgid "Failed"
-msgstr "Fehlgeschlagen"
 
 #: datacook/app/docks/dataview.py:516
 #, python-brace-format
@@ -1478,10 +1707,6 @@ msgid "Save the plot with the step (project file and exported script)."
 msgstr ""
 "Das Diagramm mit dem Schritt speichern (Projektdatei und exportiertes "
 "Skript)."
-
-#: datacook/app/docks/plots.py:851 datacook/app/docks/recipes.py:561
-msgid "Delete"
-msgstr "Löschen"
 
 #: datacook/app/docks/plots.py:852
 msgid "Delete this saved plot."
@@ -3871,10 +4096,6 @@ msgstr ""
 msgid "Start"
 msgstr "Start"
 
-#: datacook/engine/ops/rows.py:457 datacook/engine/ops/strings.py:93
-msgid "Stop"
-msgstr "Ende"
-
 #: datacook/engine/ops/rows.py:458
 msgid "Every n-th row"
 msgstr "Jede n-te Zeile"
@@ -3898,8 +4119,8 @@ msgstr "Werte"
 msgid "Keep the other rows"
 msgstr "Die übrigen Zeilen behalten"
 
-#: datacook/engine/ops/rows.py:665
 #
+#: datacook/engine/ops/rows.py:665
 msgid "Filter by comparison"
 msgstr "Nach Vergleich filtern"
 
@@ -3907,32 +4128,37 @@ msgstr "Nach Vergleich filtern"
 msgid ""
 "Keep the rows whose value in a column is equal to, different from, less or "
 "greater than a value (numbers, text, dates, times, durations)."
-msgstr "Die Zeilen behalten, deren Wert in einer Spalte gleich, ungleich, kleiner oder größer als ein Wert ist (Zahlen, Text, Datumsangaben, Uhrzeiten, Dauern)."
+msgstr ""
+"Die Zeilen behalten, deren Wert in einer Spalte gleich, ungleich, kleiner "
+"oder größer als ein Wert ist (Zahlen, Text, Datumsangaben, Uhrzeiten, "
+"Dauern)."
 
-#: datacook/engine/ops/rows.py:677
 #
+#: datacook/engine/ops/rows.py:677
 msgid "Comparison"
 msgstr "Vergleich"
 
-#: datacook/engine/ops/rows.py:745
 #
+#: datacook/engine/ops/rows.py:745
 msgid "Filter by range"
 msgstr "Nach Bereich filtern"
 
-#: datacook/engine/ops/rows.py:747
 #
+#: datacook/engine/ops/rows.py:747
 msgid ""
 "Keep the rows whose value in a column lies between two values (numbers, "
 "text, dates, times, durations)."
-msgstr "Die Zeilen behalten, deren Wert in einer Spalte zwischen zwei Werten liegt (Zahlen, Text, Datumsangaben, Uhrzeiten, Dauern)."
+msgstr ""
+"Die Zeilen behalten, deren Wert in einer Spalte zwischen zwei Werten liegt "
+"(Zahlen, Text, Datumsangaben, Uhrzeiten, Dauern)."
 
-#: datacook/engine/ops/rows.py:755
 #
+#: datacook/engine/ops/rows.py:755
 msgid "From"
 msgstr "Von"
 
-#: datacook/engine/ops/rows.py:756
 #
+#: datacook/engine/ops/rows.py:756
 msgid "To"
 msgstr "Bis"
 
@@ -3940,23 +4166,23 @@ msgstr "Bis"
 msgid "Include"
 msgstr "Inkludieren"
 
-#: datacook/engine/ops/rows.py:762
 #
+#: datacook/engine/ops/rows.py:762
 msgid "both ends"
 msgstr "beide Enden"
 
-#: datacook/engine/ops/rows.py:763
 #
+#: datacook/engine/ops/rows.py:763
 msgid "only the start"
 msgstr "nur den Anfang"
 
-#: datacook/engine/ops/rows.py:764
 #
+#: datacook/engine/ops/rows.py:764
 msgid "only the end"
 msgstr "nur das Ende"
 
-#: datacook/engine/ops/rows.py:765
 #
+#: datacook/engine/ops/rows.py:765
 msgid "neither end"
 msgstr "keines der Enden"
 
@@ -3971,13 +4197,13 @@ msgstr ""
 msgid "Drop the old index"
 msgstr "Alten Index entfernen"
 
-#: datacook/engine/ops/scalars.py:39
 #
+#: datacook/engine/ops/scalars.py:39
 msgid "Enter a date and time, e.g. 2024-03-01 12:00."
 msgstr "Datum und Uhrzeit eingeben, z. B. 2024-03-01 12:00."
 
-#: datacook/engine/ops/scalars.py:40
 #
+#: datacook/engine/ops/scalars.py:40
 msgid "Enter a date, e.g. 2024-03-01."
 msgstr "Ein Datum eingeben, z. B. 2024-03-01."
 
@@ -3989,8 +4215,8 @@ msgstr "Eine Uhrzeit eingeben, z. B. 12:30."
 msgid "Enter a duration, e.g. 1 days 02:00:00."
 msgstr "Eine Dauer eingeben, z. B. 1 days 02:00:00."
 
-#: datacook/engine/ops/scalars.py:51
 #
+#: datacook/engine/ops/scalars.py:51
 msgid "Type of the values"
 msgstr "Typ der Werte"
 
@@ -3998,7 +4224,9 @@ msgstr "Typ der Werte"
 msgid ""
 "Dates, times and durations are written as text, e.g. 2024-03-01 12:00, 12:30 "
 "or 1 days 02:00:00."
-msgstr "Datumsangaben, Uhrzeiten und Dauern werden als Text geschrieben, z. B. 2024-03-01 12:00, 12:30 oder 1 days 02:00:00."
+msgstr ""
+"Datumsangaben, Uhrzeiten und Dauern werden als Text geschrieben, z. B. "
+"2024-03-01 12:00, 12:30 oder 1 days 02:00:00."
 
 #: datacook/engine/ops/scalars.py:58
 msgid "As written (number, text, true / false)"
@@ -4008,13 +4236,13 @@ msgstr "Wie geschrieben (Zahl, Text, true / false)"
 msgid "Date"
 msgstr "Datum"
 
-#: datacook/engine/ops/scalars.py:61
 #
+#: datacook/engine/ops/scalars.py:61
 msgid "Time of day"
 msgstr "Uhrzeit"
 
-#: datacook/engine/ops/scalars.py:62
 #
+#: datacook/engine/ops/scalars.py:62
 msgid "Duration"
 msgstr "Dauer"
 
@@ -5977,9 +6205,6 @@ msgstr ""
 
 #~ msgid "Edit code in code viewer"
 #~ msgstr "Code editieren"
-
-#~ msgid "Execute recipe"
-#~ msgstr "Rezept ausführen"
 
 #~ msgid "Deletes selected rows"
 #~ msgstr "Gewählte Zeilen entfernen"
