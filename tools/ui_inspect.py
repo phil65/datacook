@@ -60,6 +60,8 @@ ALL_SCENARIOS = (
     "code-trust",
     "agents",
     "agents-console",
+    "agent-setup",
+    "agent-chat",
 )
 EMPTY_SCENARIOS = ("empty", "start", "drop")
 """Scenarios that start without the demo project (start screen)."""
@@ -346,6 +348,146 @@ def _agents_scenario(
         all_warnings.extend(warnings)
     dialog.close()
     server.stop()
+
+
+FAKE_AGENT = pathlib.Path(__file__).resolve().parents[1] / "tests" / "app" / "fake_acp_agent.py"
+FAKE_STEPS = [
+    {"op": "filter_rows", "params": {"expr": "quantity > 2"}, "name": "Big orders"},
+    {
+        "op": "groupby_aggregate",
+        "params": {"by": ["region"], "aggregations": [{"column": "quantity", "func": "sum"}]},
+        "name": "Quantity per region",
+    },
+]
+
+
+def _agent_setup_scenario(
+    qapp: QtWidgets.QApplication,
+    window: MainWindow,
+    out_dir: pathlib.Path,
+    captures: list[CaptureInfo],
+    all_warnings: list[LayoutWarning],
+    dump_tree: bool,
+) -> None:
+    """The agent dock's setup dialog (the real ACP registry) and the custom agent dialog."""
+    from prettyqt.debugging import capture, inspect_tree, pump, wait_until
+
+    from datacook.app.agentchat import AgentChat
+    from datacook.app.agentconfig import CustomAgent
+    from datacook.app.widgets.agentsetup import AgentSetupDialog, CustomAgentDialog
+
+    mine = CustomAgent(name="agentpool", command=("agentpool", "serve-acp", "agents.yml"))
+    window.app.state.update_settings(custom_agents={"agentpool": mine})
+    _raise_dock(window, "agentchat")
+    dock = window.widgets["agentchat"]
+    assert isinstance(dock, AgentChat)
+    pump(qapp, 80)
+    captures.append(
+        capture(dock, out_dir / "agent-setup_dock.png", scenario="agent-setup", target="dock")
+    )
+    dialog = dock.show_setup()
+    assert isinstance(dialog, AgentSetupDialog)
+    wait_until(lambda: not dialog._loading, timeout_ms=30_000, app=qapp)
+    dialog.select("registry:claude-acp") or dialog.select("custom:agentpool")
+    pump(qapp, 80)
+    captures.append(
+        capture(dialog, out_dir / "agent-setup_dialog.png", scenario="agent-setup", target="dialog")
+    )
+    if dump_tree:
+        lines, warnings = inspect_tree(dialog)
+        print("\n=== Widget tree: agent-setup (AgentSetupDialog) ===")
+        print("\n".join(lines))
+        all_warnings.extend(warnings)
+    custom = CustomAgentDialog(mine, dialog)
+    custom.env.setPlainText("OPENAI_API_KEY=${OPENAI_API_KEY}")
+    custom.show()
+    pump(qapp, 80)
+    captures.append(
+        capture(custom, out_dir / "agent-setup_custom.png", scenario="agent-setup", target="custom")
+    )
+    custom.close()
+    dialog.close()
+
+
+def _agent_chat_scenario(
+    qapp: QtWidgets.QApplication,
+    window: MainWindow,
+    out_dir: pathlib.Path,
+    captures: list[CaptureInfo],
+    all_warnings: list[LayoutWarning],
+    dump_tree: bool,
+) -> None:
+    """The agent dock with the scripted fake agent: a message, a permission, a Keep/Undo card."""
+    from prettyqt.custom_widgets.chat import PermissionCard
+    from prettyqt.debugging import capture, inspect_tree, pump, wait_until
+    from prettyqt.qt import QtCore
+
+    from datacook.app.agentchat import AgentChat
+    from datacook.app.agentconfig import CustomAgent
+
+    agent = CustomAgent(
+        name="Fake agent",
+        command=(sys.executable, str(FAKE_AGENT)),
+        env={"FAKE_AGENT_STEPS": json.dumps(FAKE_STEPS)},
+    )
+    window.app.state.update_settings(agent="custom:fake", custom_agents={"fake": agent})
+    if (nid := _find_node(window, "With stores")) is not None:
+        window.app.state.current = nid
+        wait_settled(qapp, window)
+    _raise_dock(window, "agentchat")
+    dock = window.widgets["agentchat"]
+    assert isinstance(dock, AgentChat)
+    chat, controller = dock.chat, dock.controller
+
+    def send(text: str) -> None:
+        chat.input.set_text(text)
+        chat.input.submit()
+
+    def idle() -> bool:
+        return controller.phase == "session" and chat.get_state() == "idle"
+
+    send("hello")
+    wait_until(idle, timeout_ms=60_000, app=qapp)
+    send("group")
+
+    def permission() -> PermissionCard | None:
+        for entry in chat.view.get_ids():
+            if isinstance(card := chat.view.get_widget(entry), PermissionCard):
+                return card
+        return None
+
+    wait_until(lambda: permission() is not None, timeout_ms=60_000, app=qapp)
+    pump(qapp, 120)
+    captures.append(
+        capture(dock, out_dir / "agent-chat_permission.png", scenario="agent-chat", target="dock")
+    )
+    card = permission()
+    assert card is not None
+    card.select("allow")
+    wait_until(lambda: bool(controller.cards) and idle(), timeout_ms=60_000, app=qapp)
+    wait_settled(qapp, window)
+    chat.view.scroll_to_bottom()
+    pump(qapp, 150)
+    captures.append(
+        capture(window, out_dir / "agent-chat_window.png", scenario="agent-chat", target="window")
+    )
+    captures.append(
+        capture(dock, out_dir / "agent-chat_dock.png", scenario="agent-chat", target="dock")
+    )
+    if dump_tree:
+        lines, warnings = inspect_tree(dock)
+        print("\n=== Widget tree: agent-chat (AgentChat) ===")
+        print("\n".join(lines))
+        all_warnings.extend(warnings)
+    qdock = window.docks["agentchat"]
+    window.resizeDocks([qdock], [250], QtCore.Qt.Orientation.Horizontal)
+    pump(qapp, 200)
+    chat.view.flush()
+    chat.view.scroll_to_bottom()
+    pump(qapp, 100)
+    captures.append(
+        capture(dock, out_dir / "agent-chat_narrow.png", scenario="agent-chat", target="narrow")
+    )
 
 
 def _make_window(
@@ -693,6 +835,12 @@ def _run_scenario(
 
             elif scenario == "agents-console":
                 _agents_console_scenario(qapp, window, out_dir, captures)
+
+            elif scenario == "agent-setup":
+                _agent_setup_scenario(qapp, window, out_dir, captures, all_warnings, dump_tree)
+
+            elif scenario == "agent-chat":
+                _agent_chat_scenario(qapp, window, out_dir, captures, all_warnings, dump_tree)
 
             elif scenario == "code-trust":
                 _code_trust_scenario(

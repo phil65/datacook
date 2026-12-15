@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING
 import platformdirs
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from datacook.app.agentconfig import CustomAgent
+
 
 if TYPE_CHECKING:
     import pathlib
@@ -61,6 +63,12 @@ class AppSettings(BaseModel):
     """Bearer token agents send (made on the first start, kept so their config stays valid)."""
     agent_code: bool = True
     """Agents may run Python code: custom code steps and the console tools."""
+    agent: str | None = None
+    """The agent dock's agent: `"registry:<id>"` (ACP registry) or `"custom:<id>"`."""
+    agent_name: str | None = None
+    """Display name of a registry agent (its entry is fetched again when it starts)."""
+    custom_agents: dict[str, CustomAgent] = Field(default_factory=dict)
+    """Agents the user added (setup dialog "Custom…"): id -> command or URL."""
     trusted_code: tuple[str, ...] = ()
     """Fingerprints (`engine.trust.fingerprint`) of file code the user ran or saved, newest
     first: opening a project / applying a recipe with this code does not ask again."""

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: 1.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 06:48+0100\n"
+"POT-Creation-Date: 2026-12-15 07:08+0100\n"
 "PO-Revision-Date: 2026-11-25 12:00+0100\n"
 "Last-Translator: Philipp Temminghoff <philipptemminghoff@gmail.com>\n"
 "Language-Team: Philipp Temminghoff <philipptemminghoff@gmail.com>\n"
@@ -69,32 +69,323 @@ msgstr "Zweite Tabelle (rechte Seite):"
 msgid "Tables to add after the current one:"
 msgstr "Tabellen, die nach der aktuellen angehängt werden:"
 
-#: datacook/app/agentserver.py:141
+#: datacook/app/agentchat.py:208
+#, python-brace-format
+msgid "The agent stopped with an error: {error}"
+msgstr "Der Agent hat mit einem Fehler aufgehört: {error}"
+
+#: datacook/app/agentchat.py:213
+msgid "Stopped."
+msgstr "Angehalten."
+
+#: datacook/app/agentchat.py:215
+msgid "The agent reached its limit."
+msgstr "Der Agent hat sein Limit erreicht."
+
+#: datacook/app/agentchat.py:217
+msgid "The agent refused to continue."
+msgstr "Der Agent hat abgelehnt, weiterzumachen."
+
+#: datacook/app/agentchat.py:221 datacook/app/agentchat.py:726
+msgid "Waiting for your answer above…"
+msgstr "Wartet auf deine Antwort oben…"
+
+#: datacook/app/agentchat.py:230
+msgid "Tool call"
+msgstr "Werkzeugaufruf"
+
+#: datacook/app/agentchat.py:266
+msgid "Plan"
+msgstr "Plan"
+
+#: datacook/app/agentchat.py:279
+#, python-brace-format
+msgid "Context {used} / {size}"
+msgstr "Kontext {used} / {size}"
+
+#: datacook/app/agentchat.py:283
+#, python-brace-format
+msgid "Last turn {tokens} tokens"
+msgstr "Letzte Runde {tokens} Tokens"
+
+#: datacook/app/agentchat.py:383
+msgid "Choose an agent first (the agent button above)."
+msgstr "Wähle zuerst einen Agenten (die Agenten-Schaltfläche oben)."
+
+#: datacook/app/agentchat.py:450
+msgid "Chat closed"
+msgstr "Chat geschlossen"
+
+#: datacook/app/agentchat.py:462
+msgid "The agent was stopped."
+msgstr "Der Agent wurde beendet."
+
+#: datacook/app/agentchat.py:512
+#, python-brace-format
+msgid ""
+"{agent} cannot use DataCook's tools (it takes neither MCP-over-ACP nor HTTP "
+"MCP servers): it can only chat, not change the project."
+msgstr ""
+"{agent} kann DataCooks Werkzeuge nicht nutzen (er nimmt weder MCP-over-ACP- "
+"noch HTTP-MCP-Server an): er kann nur chatten, das Projekt aber nicht ändern."
+
+#: datacook/app/agentchat.py:527
+msgid "Logged in."
+msgstr "Angemeldet."
+
+#: datacook/app/agentchat.py:546
+msgid "Cancelled"
+msgstr "Abgebrochen"
+
+#: datacook/app/agentchat.py:592
+#, python-brace-format
+msgid "{agent} did not start"
+msgstr "{agent} ist nicht gestartet"
+
+#: datacook/app/agentchat.py:596
+#, python-brace-format
+msgid "{agent} could not start a chat"
+msgstr "{agent} konnte keinen Chat starten"
+
+#: datacook/app/agentchat.py:601
+#, python-brace-format
+msgid "Login failed: {error}"
+msgstr "Anmeldung fehlgeschlagen: {error}"
+
+#: datacook/app/agentchat.py:605
+#, python-brace-format
+msgid "The agent did not take it: {error}"
+msgstr "Der Agent hat es nicht angenommen: {error}"
+
+#: datacook/app/agentchat.py:623
+#, python-brace-format
+msgid "{agent} stopped"
+msgstr "{agent} wurde beendet"
+
+#: datacook/app/agentchat.py:626
+#, python-brace-format
+msgid "Exit code {code}."
+msgstr "Exit-Code {code}."
+
+#: datacook/app/agentchat.py:634
+msgid "Chat with an AI agent"
+msgstr "Mit einem KI-Agenten chatten"
+
+#: datacook/app/agentchat.py:637
+msgid ""
+"An agent works on this project with DataCook's tools: you see every step it "
+"adds and keep or undo it. Choose an agent from the ACP registry, or add your "
+"own."
+msgstr ""
+"Ein Agent arbeitet mit DataCooks Werkzeugen an diesem Projekt: du siehst "
+"jeden Schritt, den er hinzufügt, und behältst ihn oder machst ihn "
+"rückgängig. Wähle einen Agenten aus der ACP-Registry oder füge einen eigenen "
+"hinzu."
+
+#: datacook/app/agentchat.py:644 datacook/app/agentchat.py:671
+#: datacook/app/agentchat.py:1008
+msgid "Choose agent…"
+msgstr "Agent wählen…"
+
+#: datacook/app/agentchat.py:649
+msgid "Describe this table"
+msgstr "Beschreibe diese Tabelle"
+
+#: datacook/app/agentchat.py:650
+msgid "Sum a column per group"
+msgstr "Summiere eine Spalte pro Gruppe"
+
+#: datacook/app/agentchat.py:651
+msgid "Find rows with missing values"
+msgstr "Finde Zeilen mit fehlenden Werten"
+
+#: datacook/app/agentchat.py:667
+msgid "Restarted"
+msgstr "Neu gestartet"
+
+#: datacook/app/agentchat.py:670
+msgid "Start again"
+msgstr "Neu starten"
+
+#: datacook/app/agentchat.py:680
+#, python-brace-format
+msgid "{method}: run `{command}` in a terminal."
+msgstr "{method}: führe `{command}` in einem Terminal aus."
+
+#: datacook/app/agentchat.py:685
+#, python-brace-format
+msgid "{agent} needs a login"
+msgstr "{agent} braucht eine Anmeldung"
+
+#: datacook/app/agentchat.py:693
+msgid "Logging in…"
+msgstr "Anmeldung läuft…"
+
+#: datacook/app/agentchat.py:702
+msgid "Trying again…"
+msgstr "Neuer Versuch…"
+
+#: datacook/app/agentchat.py:705
+msgid "Try again"
+msgstr "Erneut versuchen"
+
+#: datacook/app/agentchat.py:749
+msgid "Agent added a step"
+msgstr "Agent hat einen Schritt hinzugefügt"
+
+#: datacook/app/agentchat.py:751
+#, python-brace-format
+msgid "Agent added {count} steps"
+msgstr "Agent hat {count} Schritte hinzugefügt"
+
+#: datacook/app/agentchat.py:756
+msgid "Agent changed a step"
+msgstr "Agent hat einen Schritt geändert"
+
+#: datacook/app/agentchat.py:758
+#, python-brace-format
+msgid "Agent changed {count} steps"
+msgstr "Agent hat {count} Schritte geändert"
+
+#: datacook/app/agentchat.py:765 datacook/engine/ops/rows.py:259
+msgid "Keep"
+msgstr "Behalten"
+
+#: datacook/app/agentchat.py:767 datacook/app/mainwindow.py:259
+msgid "Undo"
+msgstr "Rückgängig"
+
+#: datacook/app/agentchat.py:769
+msgid "Undo these changes (and later agent changes after them)"
+msgstr ""
+"Diese Änderungen rückgängig machen (und spätere Änderungen des Agenten "
+"danach)"
+
+#: datacook/app/agentchat.py:775
+msgid "Kept"
+msgstr "Behalten"
+
+#: datacook/app/agentchat.py:792
+msgid "Changes made after it are in the way: undo them first (Edit > Undo)."
+msgstr ""
+"Spätere Änderungen sind im Weg: mache sie zuerst rückgängig (Bearbeiten > "
+"Rückgängig)."
+
+#: datacook/app/agentchat.py:810 datacook/app/agentchat.py:831
+msgid "Project closed"
+msgstr "Projekt geschlossen"
+
+#: datacook/app/agentchat.py:814
+msgid "Kept, then undone (Edit > Undo)"
+msgstr "Behalten, dann rückgängig gemacht (Bearbeiten > Rückgängig)"
+
+#: datacook/app/agentchat.py:816
+msgid "Undone"
+msgstr "Rückgängig gemacht"
+
+#: datacook/app/agentchat.py:819
+msgid "Redone (Edit > Redo)"
+msgstr "Wiederhergestellt (Bearbeiten > Wiederherstellen)"
+
+#: datacook/app/agentchat.py:836
+msgid "Another project: your next message starts a new chat."
+msgstr "Ein anderes Projekt: deine nächste Nachricht startet einen neuen Chat."
+
+#: datacook/app/agentchat.py:859
+#, python-brace-format
+msgid "Switched to {agent}: it starts with your next message."
+msgstr "Gewechselt zu {agent}: er startet mit deiner nächsten Nachricht."
+
+#: datacook/app/agentchat.py:861
+msgid "No agent chosen: the agent was stopped."
+msgstr "Kein Agent gewählt: der Agent wurde beendet."
+
+#: datacook/app/agentchat.py:868
+msgid "The agent did not confirm the stop."
+msgstr "Der Agent hat das Anhalten nicht bestätigt."
+
+#: datacook/app/agentchat.py:873
+msgid "starting…"
+msgstr "startet…"
+
+#: datacook/app/agentchat.py:875
+msgid "connected"
+msgstr "verbunden"
+
+#: datacook/app/agentchat.py:878
+msgid "tools over MCP-over-ACP"
+msgstr "Werkzeuge über MCP-over-ACP"
+
+#: datacook/app/agentchat.py:879
+msgid "tools over HTTP"
+msgstr "Werkzeuge über HTTP"
+
+#: datacook/app/agentchat.py:880
+msgid "no tools"
+msgstr "keine Werkzeuge"
+
+#: datacook/app/agentchat.py:882
+msgid "stopped"
+msgstr "beendet"
+
+#: datacook/app/agentchat.py:891
+msgid "Its last output:"
+msgstr "Seine letzte Ausgabe:"
+
+#: datacook/app/agentchat.py:895
+msgid "Ask the agent about this table…"
+msgstr "Frag den Agenten zu dieser Tabelle…"
+
+#: datacook/app/agentchat.py:900 datacook/app/agentserver.py:480
+msgid "Copy"
+msgstr "Kopieren"
+
+#: datacook/app/agentchat.py:994
+msgid "New chat"
+msgstr "Neuer Chat"
+
+#: datacook/app/agentchat.py:996
+msgid "Stop the agent (it starts again with your next message)"
+msgstr "Agent beenden (er startet mit deiner nächsten Nachricht wieder)"
+
+#: datacook/app/agentchat.py:999
+msgid "Jump to latest"
+msgstr "Zum Neuesten"
+
+#: datacook/app/agentchat.py:1000
+msgid "You"
+msgstr "Du"
+
+#: datacook/app/agentchat.py:1009
+msgid "Agent: choose or set up"
+msgstr "Agent: wählen oder einrichten"
+
+#: datacook/app/agentserver.py:143
 msgid "Agent changes"
 msgstr "Änderungen eines Agenten"
 
-#: datacook/app/agentserver.py:141
+#: datacook/app/agentserver.py:143
 #, python-brace-format
 msgid "Agent: {steps}"
 msgstr "Agent: {steps}"
 
-#: datacook/app/agentserver.py:460
+#: datacook/app/agentserver.py:467
 msgid "Serve to agents"
 msgstr "Für Agenten bereitstellen"
 
-#: datacook/app/agentserver.py:461
+#: datacook/app/agentserver.py:468
 msgid "Claude Code:"
 msgstr "Claude Code:"
 
-#: datacook/app/agentserver.py:462
+#: datacook/app/agentserver.py:469
 msgid "Other agents (MCP config, streamable HTTP):"
 msgstr "Andere Agenten (MCP-Konfiguration, Streamable HTTP):"
 
-#: datacook/app/agentserver.py:463
+#: datacook/app/agentserver.py:470 datacook/app/widgets/agentsetup.py:280
 msgid "Agents may run code"
 msgstr "Agenten dürfen Code ausführen"
 
-#: datacook/app/agentserver.py:467
+#: datacook/app/agentserver.py:474 datacook/app/widgets/agentsetup.py:284
 msgid ""
 "Custom code steps and the console run Python on this computer. Code steps of "
 "project files you have not approved stay blocked either way."
@@ -103,23 +394,19 @@ msgstr ""
 "Schritte aus Projektdateien, die Sie nicht freigegeben haben, bleiben in "
 "jedem Fall gesperrt."
 
-#: datacook/app/agentserver.py:473
-msgid "Copy"
-msgstr "Kopieren"
-
-#: datacook/app/agentserver.py:474
+#: datacook/app/agentserver.py:481
 msgid "Close"
 msgstr "Schließen"
 
-#: datacook/app/agentserver.py:476
+#: datacook/app/agentserver.py:483
 msgid "Start serving"
 msgstr "Bereitstellen"
 
-#: datacook/app/agentserver.py:476
+#: datacook/app/agentserver.py:483
 msgid "Stop serving"
 msgstr "Bereitstellung beenden"
 
-#: datacook/app/agentserver.py:481
+#: datacook/app/agentserver.py:488
 #, python-brace-format
 msgid ""
 "Agents can now work on this project at {url}: they add steps you see in the "
@@ -131,48 +418,48 @@ msgstr ""
 "können jede ihrer Änderungen rückgängig machen. Sie sehen den Schritt, den "
 "Sie auswählen."
 
-#: datacook/app/agentserver.py:490
+#: datacook/app/agentserver.py:497
 msgid "Not serving. Start to let agents (Claude Code, …) work on this project."
 msgstr ""
 "Nicht bereitgestellt. Starten Sie, damit Agenten (Claude Code, …) an diesem "
 "Projekt arbeiten können."
 
-#: datacook/app/agentserver.py:505
+#: datacook/app/agentserver.py:512
 #, python-brace-format
 msgid "Serving to agents needs the extra 'mcp' (datacook-app[mcp]): {error}"
 msgstr ""
 "Die Bereitstellung für Agenten braucht das Extra 'mcp' (datacook-app[mcp]): "
 "{error}"
 
-#: datacook/app/agentserver.py:509
+#: datacook/app/agentserver.py:516
 #, python-brace-format
 msgid "Cannot serve to agents: {error}"
 msgstr "Bereitstellung für Agenten nicht möglich: {error}"
 
-#: datacook/app/agentserver.py:512 datacook/app/agentserver.py:541
+#: datacook/app/agentserver.py:519 datacook/app/agentserver.py:548
 #, python-brace-format
 msgid "Serving to agents at {url}"
 msgstr "Für Agenten bereitgestellt unter {url}"
 
-#: datacook/app/agentserver.py:540
+#: datacook/app/agentserver.py:547
 #, python-brace-format
 msgid "Agents: port {port}"
 msgstr "Agenten: Port {port}"
 
-#: datacook/app/agentserver.py:543
+#: datacook/app/agentserver.py:550
 #, python-brace-format
 msgid "Last change: {text}"
 msgstr "Letzte Änderung: {text}"
 
-#: datacook/app/agentserver.py:568
+#: datacook/app/agentserver.py:575
 msgid "Serve to agents…"
 msgstr "Für Agenten bereitstellen…"
 
-#: datacook/app/agentserver.py:569
+#: datacook/app/agentserver.py:576
 msgid "Let agents (Claude Code, …) build steps in this project"
 msgstr "Agenten (Claude Code, …) Schritte in diesem Projekt erstellen lassen"
 
-#: datacook/app/agentserver.py:582
+#: datacook/app/agentserver.py:589
 msgid "Agents"
 msgstr "Agenten"
 
@@ -220,15 +507,15 @@ msgstr "Schritt umbenennen"
 msgid "Edit comment"
 msgstr "Kommentar bearbeiten"
 
-#: datacook/app/controllers/command.py:95 datacook/mcp/plottools.py:182
+#: datacook/app/controllers/command.py:97 datacook/mcp/plottools.py:182
 msgid "Save plot"
 msgstr "Diagramm speichern"
 
-#: datacook/app/controllers/command.py:108 datacook/mcp/plottools.py:182
+#: datacook/app/controllers/command.py:110 datacook/mcp/plottools.py:182
 msgid "Edit plot"
 msgstr "Diagramm bearbeiten"
 
-#: datacook/app/controllers/command.py:118 datacook/mcp/plottools.py:217
+#: datacook/app/controllers/command.py:120 datacook/mcp/plottools.py:217
 msgid "Delete plot"
 msgstr "Diagramm löschen"
 
@@ -456,6 +743,33 @@ msgstr "marimo-Notebook…"
 msgid "&Import notebook or script…"
 msgstr "Notebook oder Skript &importieren…"
 
+#: datacook/app/docks/agentchat.py:57
+msgid ""
+"Chatting with an AI agent needs the extra 'agents':\n"
+"\n"
+"pip install 'datacook-app[agents]'\n"
+"\n"
+"(or uv tool install 'datacook-app[agents]'). The standalone app includes it."
+msgstr ""
+"Der Chat mit einem KI-Agenten braucht das Extra 'agents':\n"
+"\n"
+"pip install 'datacook-app[agents]'\n"
+"\n"
+"(oder uv tool install 'datacook-app[agents]'). Die eigenständige App enthält "
+"es."
+
+#: datacook/app/docks/agentchat.py:83
+msgid "Agent chat"
+msgstr "Agenten-Chat"
+
+#: datacook/app/docks/agentchat.py:84
+msgid "Chat with an AI agent that works on this project"
+msgstr "Mit einem KI-Agenten chatten, der an diesem Projekt arbeitet"
+
+#: datacook/app/docks/agentchat.py:100 datacook/app/widgets/agentsetup.py:271
+msgid "Agent"
+msgstr "Agent"
+
 #: datacook/app/docks/code.py:208 datacook/app/docks/schema.py:68
 #: datacook/engine/categories.py:30 datacook/engine/ops/code.py:98
 msgid "Code"
@@ -604,7 +918,7 @@ msgstr "Schritt {name} fehlgeschlagen"
 msgid "Go to step"
 msgstr "Zum Schritt"
 
-#: datacook/app/docks/dataview.py:364
+#: datacook/app/docks/dataview.py:364 datacook/app/widgets/agentsetup.py:275
 msgid "Retry"
 msgstr "Erneut versuchen"
 
@@ -968,6 +1282,7 @@ msgstr "DataCook-Rezept"
 
 #: datacook/app/docks/recipes.py:113 datacook/app/docks/recipes.py:294
 #: datacook/app/docks/schema.py:55 datacook/app/docks/tables.py:35
+#: datacook/app/widgets/agentsetup.py:99
 msgid "Name"
 msgstr "Name"
 
@@ -1265,10 +1580,6 @@ msgstr "Vollbild"
 msgid "Reset layout"
 msgstr "Layout zurücksetzen"
 
-#: datacook/app/mainwindow.py:259
-msgid "Undo"
-msgstr "Rückgängig"
-
 #: datacook/app/mainwindow.py:260
 msgid "Redo"
 msgstr "Wiederholen"
@@ -1276,6 +1587,151 @@ msgstr "Wiederholen"
 #: datacook/app/mainwindow.py:364
 msgid "Untitled"
 msgstr "Unbenannt"
+
+#: datacook/app/widgets/agentsetup.py:62
+msgid "Custom agent"
+msgstr "Eigener Agent"
+
+#: datacook/app/widgets/agentsetup.py:65
+msgid "Command (runs on this computer)"
+msgstr "Befehl (läuft auf diesem Computer)"
+
+#: datacook/app/widgets/agentsetup.py:67
+msgid "URL (a remote agent)"
+msgstr "URL (ein entfernter Agent)"
+
+#: datacook/app/widgets/agentsetup.py:86
+#, python-brace-format
+msgid ""
+"The agent must speak the Agent Client Protocol (ACP). ${VAR} in the "
+"environment and the headers is replaced with the environment variable VAR."
+msgstr ""
+"Der Agent muss das Agent Client Protocol (ACP) sprechen. ${VAR} in der "
+"Umgebung und den Headern wird durch die Umgebungsvariable VAR ersetzt."
+
+#: datacook/app/widgets/agentsetup.py:101
+msgid "Command"
+msgstr "Befehl"
+
+#: datacook/app/widgets/agentsetup.py:102
+msgid "Environment"
+msgstr "Umgebung"
+
+#: datacook/app/widgets/agentsetup.py:104
+msgid "URL"
+msgstr "URL"
+
+#: datacook/app/widgets/agentsetup.py:105
+msgid "Headers"
+msgstr "Header"
+
+#: datacook/app/widgets/agentsetup.py:146
+msgid "Give the agent a name."
+msgstr "Gib dem Agenten einen Namen."
+
+#: datacook/app/widgets/agentsetup.py:151
+#, python-brace-format
+msgid "The command is not valid: {error}"
+msgstr "Der Befehl ist ungültig: {error}"
+
+#: datacook/app/widgets/agentsetup.py:153
+msgid "Enter the command that starts the agent."
+msgstr "Gib den Befehl ein, der den Agenten startet."
+
+#: datacook/app/widgets/agentsetup.py:157
+#, python-brace-format
+msgid "Environment: write NAME=value per line ({line})"
+msgstr "Umgebung: NAME=Wert pro Zeile ({line})"
+
+#: datacook/app/widgets/agentsetup.py:162
+msgid "The URL must start with http(s):// or ws(s)://."
+msgstr "Die URL muss mit http(s):// oder ws(s):// beginnen."
+
+#: datacook/app/widgets/agentsetup.py:166
+#, python-brace-format
+msgid "Headers: write Name: value per line ({line})"
+msgstr "Header: Name: Wert pro Zeile ({line})"
+
+#: datacook/app/widgets/agentsetup.py:272
+msgid "Filter agents"
+msgstr "Agenten filtern"
+
+#: datacook/app/widgets/agentsetup.py:273
+msgid "ACP registry"
+msgstr "ACP-Registry"
+
+#: datacook/app/widgets/agentsetup.py:274
+msgid "Your agents"
+msgstr "Eigene Agenten"
+
+#: datacook/app/widgets/agentsetup.py:276
+msgid "Custom…"
+msgstr "Eigener…"
+
+#: datacook/app/widgets/agentsetup.py:277
+msgid "Add an agent: a command or a URL"
+msgstr "Einen Agenten hinzufügen: ein Befehl oder eine URL"
+
+#: datacook/app/widgets/agentsetup.py:278
+msgid "Edit…"
+msgstr "Bearbeiten…"
+
+#: datacook/app/widgets/agentsetup.py:279
+msgid "Remove"
+msgstr "Entfernen"
+
+#: datacook/app/widgets/agentsetup.py:291
+msgid "Use this agent"
+msgstr "Diesen Agenten verwenden"
+
+#: datacook/app/widgets/agentsetup.py:294
+msgid "Cancel"
+msgstr "Abbrechen"
+
+#: datacook/app/widgets/agentsetup.py:346
+msgid "Loading the ACP registry…"
+msgstr "ACP-Registry wird geladen…"
+
+#: datacook/app/widgets/agentsetup.py:348
+#, python-brace-format
+msgid "The ACP registry could not be loaded: {error}"
+msgstr "Die ACP-Registry konnte nicht geladen werden: {error}"
+
+#: datacook/app/widgets/agentsetup.py:461
+msgid ""
+"Agents from the ACP registry start with npx (Node.js), uvx (uv) or as a "
+"program DataCook downloads once. Your own agents: Custom…"
+msgstr ""
+"Agenten aus der ACP-Registry starten mit npx (Node.js), uvx (uv) oder als "
+"Programm, das DataCook einmal herunterlädt. Eigene Agenten: Eigener…"
+
+#: datacook/app/widgets/agentsetup.py:471
+#, python-brace-format
+msgid "Connects to {url}"
+msgstr "Verbindet mit {url}"
+
+#: datacook/app/widgets/agentsetup.py:471
+#, python-brace-format
+msgid "Runs {command}"
+msgstr "Führt {command} aus"
+
+#: datacook/app/widgets/agentsetup.py:479
+#, python-brace-format
+msgid "Runs with npx ({package}): needs Node.js."
+msgstr "Läuft mit npx ({package}): braucht Node.js."
+
+#: datacook/app/widgets/agentsetup.py:480
+#, python-brace-format
+msgid "Runs with uvx ({package}): needs uv."
+msgstr "Läuft mit uvx ({package}): braucht uv."
+
+#: datacook/app/widgets/agentsetup.py:481
+msgid "DataCook downloads it once (cached)."
+msgstr "DataCook lädt ihn einmal herunter (zwischengespeichert)."
+
+#: datacook/app/widgets/agentsetup.py:482
+msgid "Not available for this computer."
+msgstr "Für diesen Computer nicht verfügbar."
 
 #: datacook/app/widgets/codetrust.py:49
 msgid "Code from a file"
@@ -3102,10 +3558,6 @@ msgid "Remove duplicate rows (optionally compared on a subset of columns)."
 msgstr ""
 "Doppelte Zeilen entfernen (optional nur über einige Spalten verglichen)."
 
-#: datacook/engine/ops/rows.py:259
-msgid "Keep"
-msgstr "Behalten"
-
 #: datacook/engine/ops/rows.py:407
 msgid "Last rows"
 msgstr "Letzte Zeilen"
@@ -4718,9 +5170,6 @@ msgstr ""
 #~ msgid "Preview (first rows)"
 #~ msgstr "Vorschau (erste Zeilen)"
 
-#~ msgid "Cancel"
-#~ msgstr "Abbrechen"
-
 #~ msgid "No operation"
 #~ msgstr "Keine Operation"
 
@@ -4832,9 +5281,6 @@ msgstr ""
 
 #~ msgid "Add suffix to features"
 #~ msgstr "Suffix zu Merkmalen hinzufügen"
-
-#~ msgid "Remove"
-#~ msgstr "Entfernen"
 
 #~ msgid "Presents the data as a table in a dedicated tab"
 #~ msgstr "Daten als Tabelle in separatem Tab anzeigen"
@@ -4965,9 +5411,6 @@ msgstr ""
 #~ msgid "Show mean, min, max and quantile values"
 #~ msgstr "Zeige Mittel-, Minimum-, Maximum- und Quantilswerte"
 
-#~ msgid "Descriptive stats"
-#~ msgstr "Deskriptive Statistik"
-
 #~ msgid "Set as index"
 #~ msgstr "Als Index setzen"
 
@@ -5040,9 +5483,6 @@ msgstr ""
 
 #~ msgid "Amount"
 #~ msgstr "Menge"
-
-#~ msgid "Filter largest"
-#~ msgstr "Größte Werte herausfiltern"
 
 #~ msgid "Descriptive stats for selected groups."
 #~ msgstr "Deskriptive Statistiken für gewählte Gruppen"
@@ -5482,9 +5922,6 @@ msgstr ""
 #~ msgid "Supported filetypes"
 #~ msgstr "unterstützte Dateitypen"
 
-#~ msgid "Toolbar"
-#~ msgstr "Toolbar"
-
 #~ msgid "Calculations"
 #~ msgstr "Berechnungen"
 
@@ -5602,9 +6039,6 @@ msgstr ""
 
 #~ msgid "Filter by"
 #~ msgstr "Filtern nach.."
-
-#~ msgid "Project name"
-#~ msgstr "Projektname"
 
 #~ msgid "Add custom recipe"
 #~ msgstr "Benutzerdefiniertes Rezept hinzufügen"

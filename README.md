@@ -40,8 +40,8 @@ Download the binary for your platform from the
 | Linux (x86_64) | `datacook-linux-x86_64` |
 
 On first launch, the executable automatically sets up an isolated Python 3.15 environment
-with the extras `excel`, `plots`, `console` and `mcp` using `uv` (so "Serve to agents" and the
-Console dock work; scikit-learn ops need the Python install below). Built-in management commands:
+with the extras `excel`, `plots`, `console`, `mcp` and `agents` using `uv` (so the Agent dock,
+"Serve to agents" and the Console dock work; scikit-learn ops need the Python install below). Built-in management commands:
 
 ```bash
 datacook self update   # update to the latest PyPI release
@@ -69,7 +69,8 @@ datacook
 
 Extras: `excel` (Excel files), `plots` (draw plots in the Plot dock, pyqtgraph), `console`
 (IPython console for a step's table), `sklearn` (clustering and other estimators), `samples`
-(sample datasets), `mcp` (serve DataCook to agents, see below); e.g.
+(sample datasets), `mcp` (serve DataCook to agents, see below), `agents` (the Agent dock: chat
+with an ACP agent in the app); e.g.
 `uv tool install "datacook-app[excel,plots]"`.
 
 ## The app
@@ -150,6 +151,21 @@ The UI is available in English and German (View > Language, switches at runtime)
 ## Use with agents
 
 <!-- mcp-name: io.github.phil65/datacook -->
+
+**In the app: the Agent dock** (extra `agents`; right side, next to Operations; Ctrl+Shift+A).
+Chat with any agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com)
+(ACP): pick one from the official ACP registry (Claude Agent, Codex, Gemini CLI, goose,
+OpenCode, ...; it starts with `npx`, `uvx` or as a program DataCook downloads once) or add your
+own with "Custom…" (a command with its environment, or a URL with HTTP headers; `${VAR}` is
+replaced with the environment variable). The agent works on the open project with DataCook's
+tools (below), handed to it over the ACP connection itself (MCP-over-ACP; agents without it
+get the in-app HTTP server, and agents with neither can only chat). Every batch of steps it
+adds shows up as a card in the chat ("Agent added 2 steps: Filter rows, Group and aggregate")
+with **Keep** and **Undo**, and its new step is selected so you see the table. Permission
+requests, the agent's plan, tool calls, thoughts, its slash commands and the token usage show
+in the chat; Stop cancels the turn. The session runs in the project's folder; a new project
+starts a new chat, and the agent ends with the window. "Agents may run code" applies (setup
+dialog or File > Serve to agents…).
 
 DataCook is also an MCP server: an agent (Claude Code, Codex, any MCP client) builds the
 analysis with DataCook's ops, and you see the steps and the pandas code they make. The agent

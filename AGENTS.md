@@ -11,8 +11,8 @@ standalone binaries on GitHub releases. The rebuild of the old app (plan: owner'
 `DATACOOK_PLAN.md`, "Status and next steps" at its top) is done: a Qt-free engine (tree of typed
 op records, code generated from them and parsed back, frames materialized on demand) with a Qt
 app on top (prettyqt + cutepandas). 105 ops, recipes, plots, IPython console, an MCP server
-(headless and in the app, WP6.2). Open: the rest of the plan's phase 6 (in-app agent dock) and
-the open groups of the feature inventory (O4 group browser, O5 editing in
+(headless and in the app, WP6.2), the in-app agent dock (WP6.3: any ACP agent, DataCook's tools
+over MCP-over-ACP). Open: the open groups of the feature inventory (O4 group browser, O5 editing in
 views, O10-O12 autosave / settings / window layout).
 
 `datacook [project.datacook | data file]` (GUI script, or `python -m datacook.app`) starts the
@@ -148,6 +148,22 @@ feature without a row saying where it went or which owner decision dropped it. O
   (headless kernel), `tests/test_mcp_recipes.py`, `tests/test_mcp_plots.py`,
   `tests/app/test_agentserver.py` (HTTP, undo), `tests/app/test_agent_recipes_plots.py`,
   `tests/app/test_agentconsole.py` (visible cells, queue, timeout).
+- Agent dock (WP6.3, extra `agents`: aclientp + prettyqt's chat widget): `app/docks/agentchat.py`
+  registers it (without the extra: how to get it); `app/agentchat.py` = the dock
+  (`AgentChat`: header + prettyqt `ChatWidget`), `AgentController` (agent lifecycle, events ->
+  chat, Keep / Undo card per agent batch: `undo` = the batch's `EditsCommand` off the undo stack,
+  later agent batches with it, not past a user change), `ChatAdapter` (ACP v2 session updates ->
+  chat entries), `DockBackend` (the `AppBackend` whose `committed` hook makes the cards; its new
+  step is always selected). `app/acpclient.py` (Qt-free): `AcpClient` = aclientp v2 client on an
+  asyncio thread of its own (spawn / remote transport, `wrap_v1_compat`, `initialize`,
+  `session/new` with DataCook's FastMCP server as an `acp` MCP server through
+  `aclientp.mcp_fastmcp.FastMCPHandler`, else the "Serve to agents" HTTP server; permissions,
+  cancel, login), events as dataclasses relayed to the GUI thread by a queued signal.
+  `app/agentconfig.py` (Qt-free): the choice (`AppSettings.agent` = `registry:<id>` /
+  `custom:<id>`, `custom_agents`), ACP registry (`aclientp.registry`), `${VAR}` expansion.
+  `app/widgets/agentsetup.py`: setup dialog (registry + your agents, "Custom…").
+  Tests: `tests/app/test_agentchat.py` with a scripted ACP v2 agent subprocess
+  (`tests/app/fake_acp_agent.py`), `tests/test_agentconfig.py` (registry mocked).
 - `src/datacook/kernel.py` (Qt-free): the console's kernel: command line, `Execution`
   (outputs of one request from the iopub messages), `user_variables` (runs in the kernel),
   `HeadlessKernel` (`jupyter_client`, no Qt; timeout -> interrupt).
@@ -186,6 +202,7 @@ feature without a row saying where it went or which owner decision dropped it. O
 | Whole-app behaviour, memory numbers | `tests/app/test_smoke.py` (smoke test; `DATACOOK_MEMORY_SCENARIO=1` for the 3M-row memory scenario) |
 | Recipes, delete a middle step | `engine/recipes.py`, `engine/restructure.py`, `app/docks/recipes.py`, `tests/test_recipes.py`, `tests/app/test_recipes.py` |
 | MCP server / agent tools | `src/datacook/mcp/`, `app/agentserver.py`, `app/agentconsole.py`, `kernel.py`, `tests/test_mcp*.py`, `tests/app/test_agent*.py` |
+| Agent dock (ACP client, chat, Keep / Undo) | `app/agentchat.py`, `app/acpclient.py`, `app/agentconfig.py`, `app/widgets/agentsetup.py`, `tests/app/test_agentchat.py` (fake agent: `tests/app/fake_acp_agent.py`) |
 | Generated code / code parser | `codegen.py`, `parser.py`, `tests/test_codegen.py` |
 | Notebooks (marimo / Jupyter export, import) | `engine/notebooks.py`, `tests/test_notebooks.py` (marimo itself via `uvx marimo@<MARIMO_VERSION>` check + export script; IPython kernel run with the `console` extra) |
 | Old ops / readers to port | `legacy/methods/`, `legacy/plugins/`, status in `docs/feature-inventory.md` |

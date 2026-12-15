@@ -58,6 +58,7 @@ UI_MODULES: tuple[str, ...] = (
     "datacook.app.docks.plots",  # WP5.1 (bottom, tab with code; drawing: `plots` extra)
     "datacook.app.docks.console",  # WP5.1 (bottom, tab with code; `console` extra)
     "datacook.app.agentserver",  # WP6.2 (status; File > Serve to agents: `mcp` extra)
+    "datacook.app.docks.agentchat",  # WP6.3 (right, tab with params; `agents` extra)
 )
 
 

@@ -85,6 +85,8 @@ class AppBackend(Backend):
         self.session = cast("Session", app.session)
         self.changed: Callable[[str], None] | None = None
         """Called on the GUI thread with the undo text of each committed batch."""
+        self.committed: Callable[[Sequence[Edit], QtGui.QUndoCommand], None] | None = None
+        """Called on the GUI thread with each committed batch and its undo command."""
         self._console: AgentConsole | None = None
         self._console_lock = threading.Lock()
 
@@ -139,9 +141,11 @@ class AppBackend(Backend):
         ):
             return
         text = str(_("Agent: {steps}")).format(steps=label) if label else str(_("Agent changes"))
-        self.app.commands.push_applied(applied, text)
+        command = self.app.commands.push_applied(applied, text)
         if self.changed is not None:
             self.changed(text)
+        if self.committed is not None:
+            self.committed(applied, command)
 
     def selection(self) -> Selection:
         state = self.app.state
@@ -260,6 +264,8 @@ class AgentServer(QtCore.QObject):
     """Started or stopped."""
     changed = QtCore.Signal(str)
     """An agent's batch went onto the undo stack (its undo text)."""
+    committed = QtCore.Signal(object, object)
+    """(edits, undo command) of the same batch (the agent dock's Keep / Undo card)."""
 
     def __init__(self, app: AppController, window: MainWindow) -> None:
         super().__init__(window)
@@ -301,6 +307,7 @@ class AgentServer(QtCore.QObject):
 
         backend = self._backend = AppBackend(self.app, self.window)
         backend.changed = self._on_changed
+        backend.committed = self.committed.emit
         mcp = create_server(backend, name=SERVER_NAME)
         asgi = mcp.http_app(
             path=PATH,
