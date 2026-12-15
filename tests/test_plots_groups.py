@@ -5,6 +5,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pytest
 
 from datacook.engine import frames
@@ -56,8 +57,13 @@ def _calls(record: PlotRecord, frame: pd.DataFrame) -> list[tuple[Any, str, dict
         np.array([2.0, 1.0, np.nan, 2.0, 3.0, 2.0, 1.0]),
         pd.Categorical(["b", "a", None, "b", "c", "b", "a"]),
         np.array(["b", "a", None, "b", "c", "b", "a"], dtype=object),
+        # a Categorical read back from Parquet: groupby keeps unused dictionary values
+        pd.array(
+            pa.array(["b", "a", None, "b", "c", "b", "a"]).dictionary_encode(),
+            dtype=pd.ArrowDtype(pa.dictionary(pa.int32(), pa.string())),
+        ),
     ],
-    ids=["arrow-str", "arrow-int", "float", "categorical", "object"],
+    ids=["arrow-str", "arrow-int", "float", "categorical", "object", "arrow-dictionary"],
 )
 def test_category_codes_match_value_counts_and_isin(values: Any) -> None:
     frame = pd.DataFrame({"g": values})
@@ -66,9 +72,10 @@ def test_category_codes_match_value_counts_and_isin(values: Any) -> None:
     top = frame["g"].value_counts().index[:2]
     assert labels == [str(v) for v in top]
     assert codes.dtype == np.int16
+    column = frame["g"].astype(object)  # pandas' isin fails on arrow dictionary columns
     for k, value in enumerate(top):
-        np.testing.assert_array_equal(codes == k, frame["g"].isin([value]).to_numpy(bool))
-    np.testing.assert_array_equal(codes < 0, (~frame["g"].isin(top)).to_numpy(bool))
+        np.testing.assert_array_equal(codes == k, column.isin([value]).to_numpy(bool))
+    np.testing.assert_array_equal(codes < 0, (~column.isin(list(top))).to_numpy(bool))
 
 
 def test_plot_source_groups_are_memoized_and_swept() -> None:

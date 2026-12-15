@@ -1,6 +1,7 @@
 """Generate demo data and a demo project for the app.
 
     uv run python tools/demo_data.py <dir> [--rows 1500000]
+    uv run python tools/demo_data.py <dir> --large [--rows 10000000]
 
 Writes into `<dir>`:
 
@@ -9,6 +10,14 @@ Writes into `<dir>`:
 - `stores.csv`: 40 stores (city, region, opening year),
 - `demo.datacook`: a project with two readers, a fill / filter / join / group / sort chain,
   a branch ("Top discounts") and a merge (orders x stores).
+
+With `--large` instead (plot renderers on big data, the Plot dock's "Renderer" switch):
+
+- `sensors.parquet`: `--rows` (default 10M) readings, one per second: `time`, a random
+  walk `temperature`, `humidity`, `pressure` (floats), `sensor` (8 values) and `weekday`,
+- `large.datacook`: the readings with saved plots (a line of every row, a histogram, a
+  heatmap of mean temperature per sensor and weekday) and a "2M sample" step with a
+  scatter of 2M points coloured by sensor.
 
 Paths in the project are absolute, so it opens from any working directory.
 """
@@ -21,6 +30,7 @@ import pandas as pd
 
 from datacook.engine import Session, project
 from datacook.engine.ops import combine, missing, rows, sources
+from datacook.engine.plots.kinds import HeatmapPlot, HistogramPlot, LinePlot, ScatterPlot
 
 
 MISSING_DISCOUNTS = 0.08
@@ -133,13 +143,68 @@ def demo_project(directory: pathlib.Path) -> Session:
     return session
 
 
+SENSORS = ("north", "south", "east", "west", "roof", "cellar", "lab", "yard")
+WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+def sensor_readings(rows_: int, seed: int = 0) -> pd.DataFrame:
+    """One reading per second, float32 noise in float64 columns (numpy only: 10M in ~2 s)."""
+    rng = np.random.default_rng(seed)
+    seconds = np.arange(rows_, dtype=np.int64)
+    time = np.datetime64("2024-01-01T00:00:00", "s") + seconds.astype("timedelta64[s]")
+    day = (seconds // 86_400) % 7  # 2024-01-01 was a Monday
+    daily = np.sin(seconds * (2 * np.pi / 86_400))
+    walk = np.cumsum(rng.standard_normal(rows_, dtype=np.float32), dtype=np.float64) * 0.01
+    sensor = rng.integers(0, len(SENSORS), rows_, dtype=np.int8)
+    return pd.DataFrame({
+        "time": time,
+        "temperature": 15 + 6 * daily + walk + np.asarray(sensor, dtype=np.float64) * 0.4,
+        "humidity": 55 - 10 * daily + rng.standard_normal(rows_, dtype=np.float32) * 4,
+        "pressure": 1013 + np.cumsum(rng.standard_normal(rows_), dtype=np.float64) * 0.002,
+        "sensor": pd.Categorical.from_codes(sensor, SENSORS),
+        "weekday": pd.Categorical.from_codes(day.astype(np.int8), WEEKDAYS),
+    })
+
+
+def large_project(directory: pathlib.Path) -> Session:
+    session = Session()
+    readings = session.add(
+        sources.ReadParquet.record(path=str(directory / "sensors.parquet")), name="Readings"
+    )
+    session.update(
+        readings.id,
+        plots=[
+            LinePlot.record(x="time", y=["temperature"]),
+            HistogramPlot.record(column="humidity", bins=100),
+            HeatmapPlot.record(x="weekday", y="sensor", value="temperature", agg="mean"),
+        ],
+    )
+    sample = session.add(rows.Head.record(n=2_000_000), [readings.id], name="2M sample")
+    session.update(
+        sample.id,
+        plots=[ScatterPlot.record(x="temperature", y="humidity", color="sensor")],
+    )
+    return session
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("directory", type=pathlib.Path)
-    parser.add_argument("--rows", type=int, default=1_500_000)
+    parser.add_argument("--rows", type=int, default=None)
+    parser.add_argument(
+        "--large", action="store_true", help="10M sensor readings with saved plots instead"
+    )
     args = parser.parse_args()
     directory: pathlib.Path = args.directory.resolve()
     directory.mkdir(parents=True, exist_ok=True)
+    if args.large:
+        n = args.rows or 10_000_000
+        sensor_readings(n).to_parquet(directory / "sensors.parquet", index=False)
+        with large_project(directory) as session:
+            project.save(session, directory / "large.datacook")
+        print(f"wrote {directory}: sensors.parquet ({n:,} rows), large.datacook")
+        return
+    args.rows = args.rows or 1_500_000
     stores().to_csv(directory / "stores.csv", index=False)
     sales(args.rows).to_parquet(directory / "sales.parquet", index=False)
     sales(2_000, seed=2).to_csv(directory / "sales_small.csv", index=False)

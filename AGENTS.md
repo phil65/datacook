@@ -117,7 +117,7 @@ feature without a row saying where it went or which owner decision dropped it. O
   `eventqueue`, `jobs`, `testing` (`FakeSession`). Memory invariant: views hold full frames
   only of pinned nodes (`app.held_ids() <= app.pins.pinned_ids()`). Docks in `docks/`
   (`tables`, `nodetree`, `dataview`, `params`, `schema`, `code`, `messages`, `recipes`, `plots`: pyqtgraph from
-  the extra `plots`, `console`: IPython in its own process, extra `console`), widgets in
+  the extra `plots` or fastplotlib on the GPU from `gpuplots` (`widgets/plotbackends.py`), `console`: IPython in its own process, extra `console`), widgets in
   `widgets/`, `actions.py` (Steps menu, command palette and the "Transform '<column>'" menu of the column header and the Columns list, from the op registry; `OpActions.start` is the one way to start an op), the "Operations" dock `docks/params.py` (browse: prettyqt's `FilterTree`, groups from `widgets/opbrowser.py`; edit: the params form), `controllers/project.py`
   (File menu, project files, reader dialog, exports, unsaved-changes prompt). The app runs on
   a plain `QApplication` (why: `application.py` docstring).
@@ -199,6 +199,7 @@ feature without a row saying where it went or which owner decision dropped it. O
 | --- | --- |
 | Add an op | `src/datacook/engine/ops/` + entry point in `pyproject.toml` + a case in `tests/op_cases.py` / golden code in `tests/test_ops.py` |
 | Add a plot kind | `src/datacook/engine/plots/kinds.py` + entry point `datacook.plots` + golden code / data check in `tests/test_plots.py` |
+| Plot dock renderers (pyqtgraph / fastplotlib GPU) | `app/widgets/plotbackends.py` (interface, GPU probe), `plotview.py`, `gpuplotview.py`, `tests/app/test_plot_backends.py`, `tools/bench_plot_backends.py`, screenshots: `tools/ui_inspect.py --scenario plots-backends` |
 | Add a reader / writer | `ops/sources.py` (reader op) / `formats.py` (writer) + entry point |
 | Cache, events, threading | `src/datacook/engine/session.py`, `cache.py` |
 | App state / sync, a new dock | `src/datacook/app/README.md`, `uimodules.py`, `tests/app/test_flows.py` |
@@ -222,6 +223,7 @@ uv run mknodes build          # docs (README + auto-generated pages)
 uv build
 uv run duty lang              # gettext: rescan, merge, compile, stats (needs GNU gettext)
 uv run python tools/demo_data.py demo   # demo data + project in ./demo
+uv run python tools/demo_data.py big --large   # 10M sensor rows + saved plots (big/large.datacook)
 uv run datacook-app mcp demo/demo.datacook   # headless MCP server (stdio) on the demo
 uv run python tools/ui_inspect.py --scenario all --tree --out /tmp/dc-ui  # UI screenshots
 ARROW_DEFAULT_MEMORY_POOL=system uv run python tools/bench_memory.py engine_keep
@@ -286,6 +288,11 @@ Docs: `documentation.yml` -> GitHub Pages.
   `"float32[pyarrow]"` etc. to keep arrow memory sharing.
 - Arrow memory: with the default pyarrow pool (jemalloc/mimalloc) RSS keeps freed memory;
   `ARROW_DEFAULT_MEMORY_POOL=system` for measurements.
+- The GPU plot stack (`rendercanvas`, `fastplotlib`, `pygfx`, `wgpu`) is imported only after
+  the `QApplication` exists and only when the user picks it (`plotbackends.probe_gpu` on the
+  view pool): `rendercanvas.qt` switches Qt to XWayland if imported before the app on
+  Wayland, and the import costs ~2 s (`test_the_app_does_not_import_the_gpu_stack_until_asked`).
+  fastplotlib positions are float32: `gpuplotview` draws relative to an origin.
 - New UI strings: add the German translation (`uv run duty lang`, edit
   `locales/de/LC_MESSAGES/datacook.po`, compile) or `test_german_catalog_is_complete` fails.
 - Tests that close a `MainWindow` with unsaved changes rely on the autouse fixture in

@@ -176,7 +176,7 @@ def test_hidden_dock_does_no_work_until_shown(qtbot, app, fake) -> None:
 
 
 def test_without_pyqtgraph_the_dock_still_gives_the_code(qtbot, app, fake, monkeypatch) -> None:
-    monkeypatch.setattr(plots, "plot_view_class", lambda: None)
+    monkeypatch.setattr(plots, "plot_view_class", lambda *_a: None)
     dock = plots.PlotDock(app)
     qtbot.addWidget(dock)
     dock.show()

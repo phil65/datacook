@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: DataCook\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 08:41+0100\n"
+"POT-Creation-Date: 2026-12-15 09:26+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1160,78 +1160,127 @@ msgstr ""
 msgid "Preview: first {rows} rows, {cols} columns"
 msgstr ""
 
-#: datacook/app/docks/plots.py:403
+#: datacook/app/docks/plots.py:441
 msgid "Unsaved plot"
 msgstr ""
 
-#: datacook/app/docks/plots.py:518
+#: datacook/app/docks/plots.py:536 datacook/app/docks/plots.py:816
+msgid "Loading GPU plots…"
+msgstr ""
+
+#: datacook/app/docks/plots.py:568
 msgid "Preparing plot…"
 msgstr ""
 
-#: datacook/app/docks/plots.py:558
+#: datacook/app/docks/plots.py:660
+#, python-brace-format
+msgid "Install the \"{extra}\" extra (pip install \"datacook-app[{extra}]\")."
+msgstr ""
+
+#: datacook/app/docks/plots.py:664
+#, python-brace-format
+msgid "No GPU plots: {error}"
+msgstr ""
+
+#: datacook/app/docks/plots.py:666
+#, python-brace-format
+msgid "GPU: {adapter}"
+msgstr ""
+
+#: datacook/app/docks/plots.py:668
+msgid "Draws on the GPU (the adapter is checked when chosen)."
+msgstr ""
+
+#: datacook/app/docks/plots.py:670
+msgid "Draws on the CPU; large data is reduced to the pixels."
+msgstr ""
+
+#: datacook/app/docks/plots.py:721
+msgid "fastplotlib cannot be imported"
+msgstr ""
+
+#: datacook/app/docks/plots.py:760
 #, python-brace-format
 msgid "Cannot plot: {error}"
 msgstr ""
 
-#: datacook/app/docks/plots.py:563
+#: datacook/app/docks/plots.py:767
+msgid "drawn with pyqtgraph (the GPU renderer cannot draw this plot)"
+msgstr ""
+
+#: datacook/app/docks/plots.py:779
+#, python-brace-format
+msgid "the GPU renderer failed ({error}): drawn with pyqtgraph"
+msgstr ""
+
+#: datacook/app/docks/plots.py:783
 msgid "preview: first {rows:,} rows"
 msgstr ""
 
-#: datacook/app/docks/plots.py:563
+#: datacook/app/docks/plots.py:783
 msgid "{rows:,} rows"
 msgstr ""
 
-#: datacook/app/docks/plots.py:567
+#: datacook/app/docks/plots.py:787
 msgid "{points:,} drawn"
 msgstr ""
 
-#: datacook/app/docks/plots.py:578
+#: datacook/app/docks/plots.py:794
+#, python-brace-format
+msgid "GPU plots unavailable ({error}): drawn with pyqtgraph."
+msgstr ""
+
+#: datacook/app/docks/plots.py:813
 msgid ""
 "Install the \"plots\" extra (pip install \"datacook-app[plots]\") to draw "
 "plots."
 msgstr ""
 
-#: datacook/app/docks/plots.py:581
+#: datacook/app/docks/plots.py:818
 msgid "Select a step to plot its data."
 msgstr ""
 
-#: datacook/app/docks/plots.py:583
+#: datacook/app/docks/plots.py:820
 msgid "Choose the columns to plot."
 msgstr ""
 
-#: datacook/app/docks/plots.py:602
+#: datacook/app/docks/plots.py:839
 msgid "Plot code copied to the clipboard."
 msgstr ""
 
-#: datacook/app/docks/plots.py:608
+#: datacook/app/docks/plots.py:845
 msgid "Follow selected column"
 msgstr ""
 
-#: datacook/app/docks/plots.py:609
+#: datacook/app/docks/plots.py:846
 msgid "Copy code"
 msgstr ""
 
-#: datacook/app/docks/plots.py:610
+#: datacook/app/docks/plots.py:847
 msgid "Save"
 msgstr ""
 
-#: datacook/app/docks/plots.py:612
+#: datacook/app/docks/plots.py:849
 msgid "Save the plot with the step (project file and exported script)."
 msgstr ""
 
-#: datacook/app/docks/plots.py:614 datacook/app/docks/recipes.py:561
+#: datacook/app/docks/plots.py:851 datacook/app/docks/recipes.py:561
 msgid "Delete"
 msgstr ""
 
-#: datacook/app/docks/plots.py:615
+#: datacook/app/docks/plots.py:852
 msgid "Delete this saved plot."
 msgstr ""
 
-#: datacook/app/docks/plots.py:617
+#: datacook/app/docks/plots.py:854
 msgid "Fit"
 msgstr ""
 
-#: datacook/app/docks/plots.py:640
+#: datacook/app/docks/plots.py:855
+msgid "Renderer:"
+msgstr ""
+
+#: datacook/app/docks/plots.py:879
 msgid "Plot"
 msgstr ""
 
@@ -1408,7 +1457,7 @@ msgstr ""
 #: datacook/engine/ops/rows.py:197 datacook/engine/ops/rows.py:212
 #: datacook/engine/ops/rows.py:424 datacook/engine/ops/timeseries.py:624
 #: datacook/engine/ops/timeseries.py:638 datacook/engine/ops/timeseries.py:651
-#: datacook/engine/plots/kinds.py:664
+#: datacook/engine/plots/kinds.py:694
 msgid "Rows"
 msgstr ""
 
@@ -1450,7 +1499,7 @@ msgid "Items"
 msgstr ""
 
 #: datacook/app/docks/schema.py:374 datacook/engine/categories.py:21
-#: datacook/engine/ops/categorical.py:99 datacook/engine/plots/kinds.py:500
+#: datacook/engine/ops/categorical.py:99 datacook/engine/plots/kinds.py:530
 msgid "Categories"
 msgstr ""
 
@@ -1468,7 +1517,7 @@ msgstr ""
 #: datacook/engine/ops/sources.py:775 datacook/engine/ops/sources.py:1550
 #: datacook/engine/ops/timeseries.py:669 datacook/engine/ops/values.py:144
 #: datacook/engine/ops/values.py:163 datacook/engine/ops/values.py:226
-#: datacook/engine/plots/kinds.py:663
+#: datacook/engine/plots/kinds.py:693
 msgid "Columns"
 msgstr ""
 
@@ -1789,7 +1838,7 @@ msgstr ""
 #: datacook/engine/ops/dates.py:114 datacook/engine/ops/rows.py:500
 #: datacook/engine/ops/strings.py:196 datacook/engine/ops/strings.py:369
 #: datacook/engine/ops/strings.py:423 datacook/engine/ops/timeseries.py:417
-#: datacook/engine/plots/kinds.py:441
+#: datacook/engine/plots/kinds.py:471
 msgid "Column"
 msgstr ""
 
@@ -2016,6 +2065,19 @@ msgstr ""
 
 #: datacook/app/widgets/paramsform.py:621
 msgid "More options"
+msgstr ""
+
+#: datacook/app/widgets/plotbackends.py:109
+msgid "pyqtgraph (CPU)"
+msgstr ""
+
+#: datacook/app/widgets/plotbackends.py:110
+msgid "fastplotlib (GPU)"
+msgstr ""
+
+#: datacook/app/widgets/plotbackends.py:140
+#, python-brace-format
+msgid "{adapter}, software rendering"
 msgstr ""
 
 #: datacook/app/widgets/readerdialog.py:135
@@ -3512,7 +3574,7 @@ msgid "Keep the rows whose value in a column is one of the given values."
 msgstr ""
 
 #: datacook/engine/ops/rows.py:501 datacook/engine/ops/values.py:223
-#: datacook/engine/plots/kinds.py:156 datacook/engine/plots/kinds.py:564
+#: datacook/engine/plots/kinds.py:156 datacook/engine/plots/kinds.py:594
 msgid "Values"
 msgstr ""
 
@@ -4227,7 +4289,7 @@ msgid ""
 "given edges (histogram classes)."
 msgstr ""
 
-#: datacook/engine/ops/stats.py:396 datacook/engine/plots/kinds.py:442
+#: datacook/engine/ops/stats.py:396 datacook/engine/plots/kinds.py:472
 msgid "Bins"
 msgstr ""
 
@@ -4664,137 +4726,141 @@ msgstr ""
 msgid "X axis (empty: row number)"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:198 datacook/engine/plots/kinds.py:260
+#: datacook/engine/plots/kinds.py:202 datacook/engine/plots/kinds.py:273
 msgid "row"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:256 datacook/engine/plots/kinds.py:619
+#: datacook/engine/plots/kinds.py:269 datacook/engine/plots/kinds.py:649
 msgid "{rows:,} rows in other groups not drawn"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:298
+#: datacook/engine/plots/kinds.py:316
+msgid "every row, drawn by the GPU"
+msgstr ""
+
+#: datacook/engine/plots/kinds.py:321
 msgid "min / max per pixel"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:299
+#: datacook/engine/plots/kinds.py:322
 msgid "x not sorted: every k-th row"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:306
+#: datacook/engine/plots/kinds.py:329
 msgid "Scatter"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:308
+#: datacook/engine/plots/kinds.py:331
 msgid ""
 "One point per row; with more points than the limit, points per pixel "
 "(density)."
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:315
+#: datacook/engine/plots/kinds.py:338
 msgid "X axis"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:316
+#: datacook/engine/plots/kinds.py:339
 msgid "Y axis"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:320
+#: datacook/engine/plots/kinds.py:343
 msgid "Points before density"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:321
+#: datacook/engine/plots/kinds.py:344
 msgid "More points in view than this: drawn as points per pixel."
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:352
+#: datacook/engine/plots/kinds.py:378
 msgid "{points:,} points: points per pixel"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:403
+#: datacook/engine/plots/kinds.py:432
 msgid "{points:,} points: points per pixel, coloured by group"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:435
+#: datacook/engine/plots/kinds.py:465
 msgid "Histogram"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:436
+#: datacook/engine/plots/kinds.py:466
 msgid "Distribution of one numeric column: rows per value range."
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:463 datacook/engine/plots/kinds.py:527
-#: datacook/engine/plots/kinds.py:705 datacook/engine/plots/kinds.py:714
+#: datacook/engine/plots/kinds.py:493 datacook/engine/plots/kinds.py:557
+#: datacook/engine/plots/kinds.py:735 datacook/engine/plots/kinds.py:744
 msgid "rows"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:487
+#: datacook/engine/plots/kinds.py:517
 msgid "Bar"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:489
+#: datacook/engine/plots/kinds.py:519
 msgid ""
 "One bar per category: rows per value, or an aggregate of a value column; the "
 "largest bars first."
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:502 datacook/engine/plots/kinds.py:666
+#: datacook/engine/plots/kinds.py:532 datacook/engine/plots/kinds.py:696
 msgid "Values (empty: rows)"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:504 datacook/engine/plots/kinds.py:668
+#: datacook/engine/plots/kinds.py:534 datacook/engine/plots/kinds.py:698
 msgid "Aggregation"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:505
+#: datacook/engine/plots/kinds.py:535
 msgid "Bars"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:506
+#: datacook/engine/plots/kinds.py:536
 msgid "Order"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:555
+#: datacook/engine/plots/kinds.py:585
 msgid "Box plot"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:557
+#: datacook/engine/plots/kinds.py:587
 msgid ""
 "Quartiles, whiskers (1.5 IQR) and outliers of a numeric column, per value of "
 "a category column (the most frequent ones)."
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:566
+#: datacook/engine/plots/kinds.py:596
 msgid "Group by (empty: one box)"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:568
+#: datacook/engine/plots/kinds.py:598
 msgid "Boxes"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:613
+#: datacook/engine/plots/kinds.py:643
 msgid ""
 "quartiles of boxes over {limit:,} values from a random sample of as many"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:616
+#: datacook/engine/plots/kinds.py:646
 msgid "{drawn:,} of {total:,} outliers drawn (the most extreme)"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:653
+#: datacook/engine/plots/kinds.py:683
 msgid "Heatmap"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:655
+#: datacook/engine/plots/kinds.py:685
 msgid ""
 "A table of two category columns (the most frequent values of each): rows per "
 "cell, or an aggregate of a value column, as colours."
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:669
+#: datacook/engine/plots/kinds.py:699
 msgid "Values per axis"
 msgstr ""
 
-#: datacook/engine/plots/kinds.py:713
+#: datacook/engine/plots/kinds.py:743
 msgid "{agg}: {low:,.4g} to {high:,.4g}"
 msgstr ""
 

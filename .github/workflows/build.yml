@@ -27,6 +27,11 @@ jobs:
         if: runner.os == 'Linux'
         uses: tlambert03/setup-qt-libs@v1
 
+      # lavapipe (Mesa's Vulkan on the CPU): a GPU adapter for the fastplotlib plot tests
+      - name: Install a software Vulkan driver
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
+
       - name: Set up Python ${{ matrix.python_version }}
         uses: actions/setup-python@v7
         with:

@@ -3,7 +3,9 @@
 Status: research note and prototype (WP5.1 "plots"), 2026-12-11. Prototype: branch
 `autorun/visualization` (engine `datacook.engine.plots`, dock `datacook.app.docks.plots`).
 Round 2 (branch `autorun/visualization-2`): saved plots (project files, exported script),
-colour by category, box plot, heatmap; the kinds table below.
+colour by category, box plot, heatmap; the kinds table below. Round 3 (2026-12-15, branch
+`feat/fastplotlib-backend`): fastplotlib as a second, switchable renderer of the Plot dock
+([GPU renderer](#gpu-renderer-fastplotlib)).
 
 ## Summary
 
@@ -22,6 +24,11 @@ colour by category, box plot, heatmap; the kinds table below.
   and 1.1 GB for 10,000 points; line: 16 s for 1M points) and needs QML. QtCharts is
   deprecated and slow without its OpenGL mode. Both Qt C++ modules are licensed **GPL-3.0
   or commercial**, not LGPL (the PySide6 wheel metadata only says LGPL).
+- **A GPU renderer next to it** (round 3): fastplotlib (wgpu) in the same dock, chosen in a
+  "Renderer" combo, optional extra `gpuplots`. It gets *every row* of a line or scatter up
+  to `AppSettings.gpu_plot_points` (10M), so zooming shows the real points at once and
+  needs no new reduction. All six kinds draw in both renderers. The agent images and
+  standalone binaries keep pyqtgraph / matplotlib.
 - **Plots are records with code**, like steps: a `PlotRecord` (kind id + frozen pydantic
   params with the usual column hints) on a node; `prepare()` (engine, Qt-free, view pool)
   gives `PlotData`; `to_code()` gives pandas / matplotlib code, so "Copy code" produces a
@@ -312,6 +319,162 @@ frames.plot_values / category_values (the only pandas access)
   generated plot code runnable). Not the generated code on the whole frame: drawing the
   reduced data costs what the pixels cost (a 10M-row scatter is a density image), and the
   agent sees what the user sees in the dock. Palette: `plots.COLORS` / `MUTED`, shared.
+
+## GPU renderer (fastplotlib)
+
+Round 3: fastplotlib 0.7.0 (pygfx 0.17, wgpu-py 0.33 = wgpu-native: Vulkan / Metal / DX12,
+rendercanvas 3.1 for Qt) as a second renderer of the Plot dock, side by side with
+pyqtgraph. Python 3.15: every wheel of the stack is pure Python or abi3 (uharfbuzz,
+freetype-py, wgpu-native bundled), nothing blocks 3.15. On 3.16 cffi has no wheel yet and
+fails to build (already the case on main, through other dependencies).
+
+```
+app/widgets/plotbackends.py   PlotCanvas (protocol: data, view(), show_data(), fit(),
+                              clear(), grab_image(), LAYERS, view_changed), BACKENDS,
+                              probe_gpu() (adapter + device + warm-up, any thread)
+app/widgets/plotview.py       PlotView: pyqtgraph (unchanged drawing, + palette changes)
+app/widgets/gpuplotview.py    GpuPlotView: fastplotlib Figure on a rendercanvas QRenderWidget
+engine View.raw_points        "the renderer draws up to N points itself": line / scatter hand
+                              over every row (PlotData.exact), no reduction, no copy
+```
+
+- **Every layer type draws** (`GpuPlotView.LAYERS` = all seven). fastplotlib 0.7 has no bar
+  or box graphic: bars, histogram bins and boxes are rectangles in one flat `MeshGraphic`,
+  outlines / medians / whiskers one `LineGraphic` of NaN-separated segments, outliers a
+  `ScatterGraphic`. Densities and the heatmap are RGBA `ImageGraphic`s (viridis, empty
+  cells transparent), scaled onto the data ranges. Category labels are explicit ruler
+  ticks; a time axis is a tick formatter (UTC: the naive timestamps as they are). Legend
+  and colour bar are small Qt widgets over / next to the canvas. A layer type it did not
+  know would go to pyqtgraph with a note (`plotbackends.can_draw`); none does today.
+- **float32 on the GPU.** Positions are float32: epoch seconds (1.7e9) would be rounded to
+  about two minutes. The view draws relative to an origin (the lower data bound) and the
+  rulers add it back (`Axes.offset`). Building the (n, 3) float32 array is the one copy
+  (12 bytes per point, with the subtraction in float64 inside the ufunc); fastplotlib takes
+  it without another copy, and the y values come zero-copy from the arrow column
+  (`PlotSource`), as before.
+- **Full resolution.** `View.raw_points` (the dock: `AppSettings.gpu_plot_points` for the
+  GPU, 0 for pyqtgraph): a line with `rows x columns <= raw_points`, or a scatter with
+  `rows <= raw_points`, hands over every row (`PlotData.exact`, status "every row, drawn by
+  the GPU"); the dock then skips the re-prepare on zoom. Above it the GPU gets the same
+  reduced data as pyqtgraph, and a zoomed scatter shows markers up to `raw_points` points
+  in view instead of `max_points`.
+- **Loading.** Nothing of the GPU stack is imported until the user picks the renderer:
+  `rendercanvas.qt` moves the app to XWayland when imported before the `QApplication`
+  exists (Wayland, no `QT_QPA_PLATFORM`), and the import takes about 2 s. `probe_gpu()` runs
+  on the view pool: imports wgpu + pygfx, enumerates adapters, creates pygfx's shared device
+  and renders a tiny scene off screen. That warm-up matters: the first frame of a process
+  costs about 2 s, three quarters of it cffi parsing wgpu-native's C struct declarations on
+  their first use (pycparser), the rest pipeline compilation; after the warm-up the first
+  frame on the GUI thread is 0.2 to 0.3 s. Meanwhile the dock says "Loading GPU plots…";
+  fastplotlib itself (0.3 s more) is imported on the GUI thread after the probe.
+- **Adapter.** The combo item's tooltip names it ("AMD Radeon 780M Graphics (RADV PHOENIX)
+  (Vulkan)"); a CPU adapter (lavapipe / llvmpipe, WARP) is labelled "software rendering".
+  No adapter, or a stack that fails to load: the item is disabled with the reason, pyqtgraph
+  draws, the status line says why, the setting stays (the next start tries again). A plot
+  the GPU renderer fails to draw goes to pyqtgraph (re-prepared, never every row), the next
+  plot tries the GPU again.
+- **Theme.** GPU text does not see the Qt palette: background, rulers, grid and legend are
+  set from it, also on a palette change (pyqtgraph now follows palette changes too).
+- **Rulers.** fastplotlib places its rulers from the size of their labels, known only after
+  a frame was drawn; the view draws settle frames after new data and fits again while the
+  measured margins change (else long category labels end up over a heatmap). fastplotlib
+  draws both rulers across the whole viewport, crossing at the margins (negative ticks
+  below the x ruler); the view starts them at their crossing, like a plot frame.
+- **Drawing on request only.** fastplotlib's draw function asks for the next frame at its
+  end, so a figure re-renders (and is read back) continuously, also idle or hidden: about
+  18 frames a second here, each a full upload-free render of up to 10M points plus the
+  read-back. The view sets its own draw function (`_render(draw=False)`): frames come from
+  Qt paint / resize, `request_draw` (new data, settle frames) and the controllers' pan /
+  zoom; idle: 0 frames.
+- **Presenting.** rendercanvas' Qt widget renders off screen and paints the read-back image
+  (`"bitmap"` present, its default on Qt): it composes like any widget in docks and tabs,
+  and `grab()` works (screenshots, `grab_image`).
+
+![The same plots of the demo project in both renderers (`tools/ui_inspect.py --scenario
+plots-backends`): line over time, scatter coloured by category, histogram, bar, box plot,
+heatmap](img/plot-backends.png)
+
+### Measurements
+
+`tools/bench_plot_backends.py` (one subprocess per case; Radeon 780M iGPU, RADV / Vulkan,
+offscreen Qt; load average 7 to 13 from other work, ±30 %). *prepare*: the kind's prepare
+for a 1200 × 700 view (pyqtgraph: reduced; fastplotlib: every row). *first frame*: prepare +
+`show_data` + one rendered frame, after the probe (which runs off the GUI thread in the
+app; its time in brackets). *zoom step*: median of 20 random 10 % windows, rendered
+(pyqtgraph: the dock's re-prepare for the window + redraw; fastplotlib: the camera only).
+*+RSS*: resident memory the plot added (process RSS; GPU memory on this iGPU is not in it).
+
+| renderer | kind | rows | points drawn | prepare | first frame | zoom step | +RSS |
+|---|---|---:|---:|---:|---:|---:|---:|
+| pyqtgraph | line | 1M | 4,652 (min / max) | 10 ms | 26 ms | 11 ms | 45 MB |
+| fastplotlib | line | 1M | 1,000,000 | 8 ms | 217 ms (probe 2.4 s) | 19 ms | 49 MB |
+| pyqtgraph | scatter | 1M | 788,514 cells | 53 ms | 106 ms | 24 ms | 70 MB |
+| fastplotlib | scatter | 1M | 1,000,000 | 11 ms | 264 ms (probe 2.4 s) | 20 ms | 49 MB |
+| pyqtgraph | line | 10M | 4,652 (min / max) | 280 ms | 325 ms | 33 ms | 43 MB |
+| fastplotlib | line | 10M | 10,000,000 | 57 ms | 688 ms (probe 2.6 s) | 85 ms | 152 MB |
+| pyqtgraph | scatter | 10M | 788,514 cells | 1,311 ms | 1,460 ms | 423 ms | 60 MB |
+| fastplotlib | scatter | 10M | 10,000,000 | 44 ms | 1,674 ms (probe 4.0 s) | 74 ms | 152 MB |
+
+Software rendering (Mesa's lavapipe, `PYGFX_WGPU_ADAPTER_NAME=llvmpipe`, what a machine
+without a GPU or the Linux CI runner gets): unusable for full resolution at these sizes,
+hence `plotbackends.SOFTWARE_RAW_POINTS` = 200k on a CPU adapter (reduced data draws fine).
+
+| renderer | kind | rows | first frame | zoom step | +RSS |
+|---|---|---:|---:|---:|---:|
+| fastplotlib, lavapipe | line | 1M | 2,854 ms | 390 ms | 930 MB |
+| fastplotlib, lavapipe | scatter | 1M | 1,332 ms | 201 ms | 189 MB |
+| fastplotlib, lavapipe | line | 10M | 32,356 ms | 6,814 ms | 2,715 MB |
+| fastplotlib, lavapipe | scatter | 10M | 8,440 ms | 2,003 ms | 625 MB |
+
+In the app with the large demo (`tools/demo_data.py <dir> --large`: 10M sensor rows,
+Parquet, saved plots; the measuring script drives `MainWindow` off screen; "load + plot"
+includes reading the Parquet file and, for fastplotlib, the GPU probe at first use; RSS of
+the whole process):
+
+| step | pyqtgraph | fastplotlib |
+|---|---:|---:|
+| select "Readings": load 10M rows + saved line | 1.5 s, 5,200 points | 5.2 to 7.4 s (probe ~3 s), every row |
+| histogram, 10M | 0.6 s | 0.9 s |
+| heatmap mean per sensor × weekday, 10M | 2.4 s | 3.6 to 4.7 s |
+| back to the line (time column converted again) | 0.4 s | 1.3 s ¹ |
+| "2M sample": scatter coloured by sensor | 0.8 s, density image | 1.0 s, 2M markers |
+| process RSS after the line | 807 MB | 1,034 MB |
+
+¹ The time column conversion both pay, then 0.22 s to build and upload 10M positions and
+0.17 s per frame (the first frame plus one settle frame for the ruler labels). Histogram /
+heatmap times are the engine's (the same work for both renderers; the differences are
+noise from the machine's load, average 7 to 13).
+
+What the numbers say:
+
+- **Lines: the reduction stays the faster path**, the GPU the more exact one. min / max per
+  pixel draws the same picture at that zoom, and a pyqtgraph zoom step (re-prepare + draw)
+  is 11 to 33 ms plus the dock's 80 ms debounce. The GPU draws every row at 20 ms (1M) to
+  85 ms (10M) per frame: smooth up to a few million rows, about 12 frames a second at 10M on
+  this iGPU, and no wait for the detail after a zoom.
+- **Scatters are where the GPU wins.** A big scatter in pyqtgraph is a density image
+  (points per pixel), re-binned on every zoom (0.4 s at 10M), and real markers only appear
+  below `max_points` in view. The GPU draws 10M markers at 74 ms per frame and keeps them
+  while panning.
+- **Memory**: 12 bytes per point in the process (the float32 positions) plus the same on the
+  GPU; 10M points: about 150 MB more than the reduced path. That, and frame times around
+  80 ms at 10M, set the default limit `gpu_plot_points` = 10M.
+- **First use costs 2.5 to 4 s** (probe, off the GUI thread), each later first frame 0.2 to
+  0.7 s for 1M to 10M points (upload). pyqtgraph has no such start-up cost.
+
+### fastplotlib gaps (0.7.0)
+
+No bar / box / area graphic (meshes here), no legend or colour bar widget (Qt here), no
+date axis (a formatter on uniform ticks: tick positions are not on day / month
+boundaries), rulers that need a drawn frame before they know their label size (settle
+frames) and run across the whole viewport (clipped here), a draw function that renders
+continuously (replaced here), a subplot laid out with a
+negative size in a canvas under about 40 px (wgpu rejects every frame; minimum canvas size
+here), no zero-size buffers (empty lines / scatters are skipped here), the subplot title row takes 24 px even when empty, `Figure.add_animations` warns
+for bound methods without a parameter, `Figure.export` needs imageio (not a dependency;
+`grab()` here), pygfx pinned to 0.17 (0.18 is current), `Figure.show()` flips the y axis
+when an image is present at that moment (not used here: the figure is shown empty).
+Hover readout and image export: neither renderer has them in the dock today.
 
 ### What belongs where
 

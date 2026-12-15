@@ -81,6 +81,10 @@ class View:
     height: int = 600
     x_range: tuple[float, float] | None = None
     y_range: tuple[float, float] | None = None
+    raw_points: int = 0
+    """The renderer draws up to this many points of a line / scatter itself (a GPU
+    backend): with at most that many rows the kinds hand over every row, unreduced
+    (`PlotData.exact`). 0: always reduce to the pixels."""
 
 
 # --- what renderers draw -----------------------------------------------------------------
@@ -240,6 +244,8 @@ class PlotData:
     """How the data was reduced, for a status line (e.g. "min / max per pixel")."""
     points: int = field(default=0)
     """Points / bars / cells handed to the renderer."""
+    exact: bool = False
+    """Every row is drawn as is (`View.raw_points`): a zoom needs no new prepare."""
 
 
 # --- frame access ------------------------------------------------------------------------
