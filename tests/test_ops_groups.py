@@ -622,3 +622,38 @@ def test_expression_filter_rejects(expr: str, message: str) -> None:
 )
 def test_other_expression_code_stays_custom(text: str) -> None:
     assert _parse(text) == "custom_code"
+
+
+# --- review fixes (#99) -------------------------------------------------------------------------
+
+
+def test_long_range_code_with_minus_in_names() -> None:
+    """A long range wraps between its two halves, never inside a name containing " - "."""
+    frame = pd.DataFrame({
+        "region - eu": ["a", "a", "b"],
+        "price - usd": [1.0, 5.0, 2.0],
+    })
+    params = groups.FilterGroupsByExpression.Params(
+        by=["region - eu"], expr="`price - usd_range` > 1 and size > 1"
+    )
+    code = groups.FilterGroupsByExpression.to_code(params, ["df"], "df")
+    compile(code, "<step>", "exec")  # was a SyntaxError
+    namespace = {"pd": pd, "df": frame}
+    exec(code, namespace)
+    expected = groups.FilterGroupsByExpression.apply(params, frame)
+    pd.testing.assert_frame_equal(namespace["df"], expected)
+    assert expected["region - eu"].tolist() == ["a", "a"]
+    record = groups.FilterGroupsByExpression.record(params)
+    assert parser.parse(code, default_ops(), ["df"]).records == [record]
+
+
+def test_two_statements_are_no_condition() -> None:
+    with pytest.raises(pydantic.ValidationError, match="one line"):
+        groups.FilterGroupsByExpression.Params(by=["g"], expr="size > 0; x_mean > 0")
+
+
+def test_correlation_columns_cannot_be_keys() -> None:
+    with pytest.raises(pydantic.ValidationError, match="Key columns cannot be matrix columns"):
+        groups.GroupCorrelation.Params(by=["k"], columns=["k", "x"])
+    with pytest.raises(pydantic.ValidationError, match="Key columns cannot be matrix columns"):
+        groups.GroupCorrelation.Params(time_column="t", freq="1D", columns=["t", "x"])

@@ -277,6 +277,8 @@ class GroupsDock(QtWidgets.QWidget):
             edit.returnPressed.connect(self._on_option_changed)
         self.view.selectionModel().selectionChanged.connect(self._update_buttons)
         self.view.selectionModel().selectionChanged.connect(self._on_selection_changed)
+        # a new table (or none) resets the model: its selection goes without selectionChanged
+        self.model.modelReset.connect(self._clear_marks)
         app.nodes.slot.holder.changed.connect(self._on_frame_changed)
         app.nodes.slot.state_changed.connect(self._on_frame_changed)
         app.state.language_changed.connect(self.retranslate)
@@ -497,6 +499,7 @@ class GroupsDock(QtWidgets.QWidget):
         if self._key is not None:
             self.app.jobs.cancel(GROUPS_SLOT)
         self._key = None
+        self._clear_marks()
 
     def _on_done(
         self,
@@ -630,17 +633,15 @@ class GroupsDock(QtWidgets.QWidget):
         if key == self._marks_key:
             return
         self._marks_key = key
-        self.app.jobs.submit_view(
+        self.app.jobs.submit_view(  # on_done holds no frame (freed on the release thread)
             MARKS_SLOT,
             groups.group_rows,
             params,
             frame,
-            on_done=functools.partial(self._on_marks, key, frame),
+            on_done=functools.partial(self._on_marks, key),
         )
 
-    def _on_marks(
-        self, key: tuple[Any, ...], frame: Any, future: concurrent.futures.Future[Any]
-    ) -> None:
+    def _on_marks(self, key: tuple[Any, ...], future: concurrent.futures.Future[Any]) -> None:
         if not self._alive[0] or key != self._marks_key:
             return
         holder = self._holder()
@@ -649,8 +650,9 @@ class GroupsDock(QtWidgets.QWidget):
         except Exception:
             logger.debug("cannot mark the selected groups", exc_info=True)
             return
-        if holder is not None and holder.df is frame:  # still the frame they are rows of
-            holder.set_row_marks(marks, origin=self)
+        frame = None if holder is None else holder.df
+        if frame is not None and (id(frame), self.app.nodes.slot.generation) == key[:2]:
+            holder.set_row_marks(marks, origin=self)  # still the frame they are rows of
 
     def marks(self) -> Any:
         """The data view's marked rows (boolean mask) or None (tests)."""

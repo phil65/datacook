@@ -205,7 +205,10 @@ def names(expression: str) -> list[str]:
 
 
 def is_condition(expression: str) -> bool:
-    """Whether the expression is one line without assignments (a `query` condition)."""
+    """Whether the expression is one expression on one line (a `query` condition).
+
+    No assignment, no second statement (`a > 0; b > 0`: `eval` rejects it).
+    """
     lines = list(_lines(expression))
     if len(lines) != 1:
         return False
@@ -213,7 +216,7 @@ def is_condition(expression: str) -> bool:
         tree = ast.parse(_pandas_source(lines[0]))
     except SyntaxError, tokenize.TokenError, ValueError:
         return False
-    return not any(isinstance(node, ast.Assign) for node in ast.walk(tree))
+    return len(tree.body) == 1 and isinstance(tree.body[0], ast.Expr)
 
 
 def empty_scope() -> dict[str, Any]:

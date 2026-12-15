@@ -64,6 +64,9 @@ class CodeStep:
 
 
 CUSTOM_CODE = "custom_code"
+SAFE_EXPRESSION = "True"
+"""Stands in for a rejected expression while the other params of its step are checked (a
+condition: ops with other params than the expression filter, `filter_groups_expr`)."""
 
 
 def record_from_file(
@@ -92,10 +95,18 @@ def _as_custom_code(entry: Mapping[str, Any], registry: Registry[type[Op]]) -> O
     if field is None or CUSTOM_CODE not in registry or not isinstance(params, dict):
         return None
     value = params.get(field)
-    if set(params) != {field} or not isinstance(value, str) or expressions.is_safe(value):
+    if not isinstance(value, str) or expressions.is_safe(value):
         return None  # invalid for another reason
-    # not validated (that is what failed): only used to generate the call's code
-    code = op.to_code(op.Params.model_construct(**{field: value}), ["df"], "df")
+    if set(params) == {field}:  # the expression alone (filter rows, calculate columns)
+        # not validated (that is what failed): only used to generate the call's code
+        record = op.Params.model_construct(**{field: value})
+    else:  # with other params (group keys): those must be valid, the expression aside
+        try:
+            valid = op.Params.model_validate({**params, field: SAFE_EXPRESSION})
+        except ValueError:
+            return None
+        record = valid.model_copy(update={field: value})
+    code = op.to_code(record, ["df"], "df")
     custom = registry[CUSTOM_CODE]
     return OpRecord(custom.id, custom.Params.model_validate({"code": code}))
 

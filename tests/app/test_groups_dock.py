@@ -397,3 +397,49 @@ def test_data_view_scrolls_to_a_marked_row(qtbot, app, fake, dock) -> None:
     color = model.data(model.index(500, 0), QtCore.Qt.ItemDataRole.BackgroundRole)
     assert color == model.mark_color
     assert model.data(model.index(499, 0), QtCore.Qt.ItemDataRole.BackgroundRole) is None
+
+
+@marks_needed
+def test_marks_go_with_the_table(qtbot, app, fake, dock) -> None:
+    """A table reset (no keys, another step) clears marks; the same group marks again."""
+    root = _root(app, fake)
+    dock.set_options(by=["region"])
+    _wait(qtbot, app, dock)
+    dock.select_rows([0])
+    assert _marked(qtbot, app, dock) == [0, 2, 5]
+    dock.set_options(by=[])  # no keys: no table, selection reset without selectionChanged
+    assert dock.marks() is None
+    dock.set_options(by=["region"])
+    _wait(qtbot, app, dock)
+    dock.select_rows([0])
+    assert _marked(qtbot, app, dock) == [0, 2, 5]
+    other = app.commands.add_node(rows.Head.record(n=3), (root,))
+    app.state.current = other  # not computed: no frame, no table
+    drain(app)
+    app.state.current = root  # back: the same group marks again
+    drain(app)
+    _wait(qtbot, app, dock)
+    dock.select_rows([0])
+    assert _marked(qtbot, app, dock) == [0, 2, 5]
+
+
+@marks_needed
+def test_marks_job_does_not_hold_the_frame(qtbot, app, fake, dock, monkeypatch) -> None:
+    """Its done callback keeps no frame (freed on the release thread, not the GUI thread)."""
+    _root(app, fake)
+    dock.set_options(by=["region"])
+    _wait(qtbot, app, dock)
+    callbacks: list[Any] = []
+    submit = app.jobs.submit_view
+
+    def spy(slot: str, fn: Any, *args: Any, on_done: Any) -> Any:
+        if slot == MARKS_SLOT:
+            callbacks.append(on_done)
+        return submit(slot, fn, *args, on_done=on_done)
+
+    monkeypatch.setattr(app.jobs, "submit_view", spy)
+    dock.select_rows([0])
+    assert _marked(qtbot, app, dock) == [0, 2, 5]
+    assert callbacks
+    held = [*callbacks[0].args, *callbacks[0].keywords.values()]
+    assert not any(isinstance(value, pd.DataFrame) for value in held)

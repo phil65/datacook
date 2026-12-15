@@ -55,13 +55,16 @@ df = df[
 
 `ngroup().notna()` drops the rows of no group: their aggregates are missing, and with NumPy
 dtypes `not x_mean > 3` or `x_mean != 3` would be true for NaN. Durations compare as
-numbers: `t_range.dt.total_seconds() > 60`. Pinned against a per-group pandas reference on
+numbers: `t_range.dt.total_seconds() > 60`. A project or recipe file whose
+condition fails the check loads that step as custom code (blocked until approved), like
+Filter rows (`engine.trust`: the other params must be valid). Pinned against a per-group pandas reference on
 random data with missing keys and values (`tests/test_ops_groups.py`).
 
 **Correlation per group.** `groupby(...).corr()` / `.cov()` is pandas' own per-group
 computation (an `apply` inside pandas): fine for hundreds of groups, slow for hundreds of
 thousands. Empty time windows get a block of missing values (like pandas). The label column
-is `column`; a key or a column of that name is an `OpError`.
+is `column`; a key or a column of that name is an `OpError`, and a key column cannot be
+one of the matrix columns (a validation error).
 
 The ops are generic registry ops: the MCP tools (`find_ops`, `describe_op`, `batch`) and the
 Operations dock offer them without extra code (`tests/test_mcp.py`).

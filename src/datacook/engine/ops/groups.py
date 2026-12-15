@@ -945,14 +945,14 @@ def aggregate_of(name: str) -> tuple[str | None, str]:
     raise ValueError(str(message).format(name=name, aggregates=", ".join(NAMED_AGGREGATES)))
 
 
-def _wrapped(head: str, code: str, indent: int) -> str:
-    """`head + code,` on one line, or a range (`a - b`) in parentheses on three lines."""
+def _wrapped(head: str, parts: Sequence[str], indent: int) -> str:
+    """`head + parts,` on one line, or the parts (a range: `a`, `- b`) one per line."""
     pad = " " * indent
-    line = f"{pad}{head}{code},\n"
-    if len(line) <= base.LINE_LENGTH + 1 or " - " not in code:
+    line = f"{pad}{head}{' '.join(parts)},\n"
+    if len(line) <= base.LINE_LENGTH + 1 or len(parts) == 1:
         return line
-    first, second = code.split(" - ", 1)
-    return f"{pad}{head}(\n{pad}    {first}\n{pad}    - {second}\n{pad}),\n"
+    inner = "".join(f"{pad}    {part}\n" for part in parts)
+    return f"{pad}{head}(\n{inner}{pad}),\n"
 
 
 class FilterGroupsByExpression(base.Op):
@@ -1017,12 +1017,34 @@ class FilterGroupsByExpression(base.Op):
         return {name: aggregate_of(name) for name in expressions.names(params.expr)}
 
     @classmethod
-    def _value_code(cls, params: Params, var: str, column: str | None, func: str) -> str:
+    def _code_aggregates(cls, params: Params) -> dict[str, tuple[str | None, str]]:
+        """`aggregates()`, skipping names that are no aggregate.
+
+        For the code of an unchecked expression from a file, which becomes custom code
+        (`engine.trust`).
+        """
+        try:
+            names = expressions.names(params.expr)
+        except expressions.UnsafeExpression:
+            return {}
+        found = {}
+        for name in names:
+            try:
+                found[name] = aggregate_of(name)
+            except ValueError:
+                continue
+        return found
+
+    @classmethod
+    def _value_parts(cls, params: Params, var: str, column: str | None, func: str) -> list[str]:
+        """The code of a named aggregate, split where a long line wraps (a range)."""
         group = f"{var}.groupby({keys_code(params)})"
         if column is None:  # the size of a key column: missing keys stay missing
-            return f'{group}[{base.literal(params.key_columns()[0])}].transform("size")'
+            return [f'{group}[{base.literal(params.key_columns()[0])}].transform("size")']
         grouped_code = f"{group}[{base.literal(column)}]"
-        return _aggregate_code(func, grouped_code, series.column_code(var, column))
+        if func == "range":
+            return [f'{grouped_code}.transform("max")', f'- {grouped_code}.transform("min")']
+        return [f"{grouped_code}.transform({base.literal(func)})"]
 
     @classmethod
     def _mask(cls, params: Params, frame: Frame) -> Any:
@@ -1052,12 +1074,12 @@ class FilterGroupsByExpression(base.Op):
         var = inputs[0]
         guard = f"{var}.groupby({keys_code(params)}).ngroup().notna()"
         values = {
-            name: cls._value_code(params, var, column, func)
-            for name, (column, func) in cls.aggregates(params).items()
+            name: cls._value_parts(params, var, column, func)
+            for name, (column, func) in cls._code_aggregates(params).items()
         }
         condition = f".eval({base.literal(params.expr)})"
         if all(name.isidentifier() and not keyword.iskeyword(name) for name in values):
-            parts = [f"{name}={code}" for name, code in values.items()]
+            parts = [f"{name}={' '.join(code)}" for name, code in values.items()]
             line = f"{output} = {var}[{guard} & {var}[[]].assign({', '.join(parts)}){condition}]"
             if len(line) <= base.LINE_LENGTH:
                 return line
@@ -1289,6 +1311,14 @@ class GroupCorrelation(base.Op):
             ge=0,
             json_schema_extra={"when": {"statistic": ["cov"]}},
         )
+
+        @model_validator(mode="after")
+        def _columns_are_not_keys(self) -> Self:
+            both = [c for c in self.columns or () if c in self.key_columns()]
+            if both:
+                message = _("Key columns cannot be matrix columns too: {columns}")
+                raise ValueError(str(message).format(columns=", ".join(both)))
+            return self
 
         @model_validator(mode="before")
         @classmethod
