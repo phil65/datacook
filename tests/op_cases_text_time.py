@@ -5,7 +5,7 @@
 
 import pandas as pd
 
-from datacook.engine.ops import dates, strings, timeseries
+from datacook.engine.ops import dates, rows, strings, timeseries
 
 
 def frame(*, arrow: bool = True) -> pd.DataFrame:
@@ -68,6 +68,30 @@ CASES = {
     "filter_text_invert": (
         strings.FilterText,
         {"column": "s", "mode": "fullmatch", "pat": r"\w+-\d+", "invert": True},
+    ),
+    # typed values (dates and times): filters
+    "filter_compare_time": (
+        rows.FilterCompare,
+        {
+            "column": "t",
+            "comparison": "<",
+            "value": "2024-03-31 03:01:00+02:00",
+            "value_type": "timestamp",
+        },
+    ),
+    "filter_between_day": (
+        rows.FilterBetween,
+        {
+            "column": "naive",
+            "left": "2024-03-31",
+            "right": "2024-04-01",
+            "inclusive": "left",
+            "value_type": "timestamp",
+        },
+    ),
+    "filter_isin_time": (
+        rows.FilterIsIn,
+        {"column": "naive", "values": ["2024-03-31 01:00:10"], "value_type": "timestamp"},
     ),
     "str_extract": (strings.Extract, {"column": "s", "pat": r"(?P<word>[a-zA-Z]+)\W*(\d+)"}),
     "str_extract_prefix": (
@@ -199,6 +223,15 @@ GOLDEN = {
     "str_test_startswith": 'df = df.assign(s=df["s"].str.startswith("b"))',
     "filter_text": 'df = df[df["s"].str.contains("a", na=False)]',
     "filter_text_invert": 'df = df[~df["s"].str.fullmatch("\\\\w+-\\\\d+", na=False)]',
+    "filter_compare_time": 'df = df[df["t"] < pd.Timestamp("2024-03-31 03:01:00+02:00")]',
+    "filter_between_day": (
+        'df = df[df["naive"].between(\n'
+        '    pd.Timestamp("2024-03-31 00:00:00"),\n'
+        '    pd.Timestamp("2024-04-01 00:00:00"),\n'
+        '    inclusive="left",\n'
+        ")]"
+    ),
+    "filter_isin_time": 'df = df[df["naive"].isin([pd.Timestamp("2024-03-31 01:00:10")])]',
     "str_extract": (
         'df = df.assign(**df["s"].str.extract("(?P<word>[a-zA-Z]+)\\\\W*(\\\\d+)")'
         '.add_prefix("s_"))'

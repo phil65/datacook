@@ -57,6 +57,7 @@ ALL_SCENARIOS = (
     "ops-edit",
     "ops-column-menu",
     "columns-menu",
+    "cell-menu",
     "code-trust",
     "agents",
     "agents-console",
@@ -946,6 +947,45 @@ def _run_scenario(
                 print(f"saved {path}")
                 for popup in (inner, sub, menu):
                     popup.close()
+                return captures, all_warnings
+
+            elif scenario == "cell-menu":  # right click on a cell: one shot per column kind
+                from prettyqt.qt import QtGui
+
+                from datacook.app.docks.dataview import DataView
+
+                if (nid := _find_node(window, "With stores")) is not None:
+                    window.app.state.current = nid
+                    wait_settled(qapp, window)
+                view = window.widgets["dataview"]
+                assert isinstance(view, DataView)
+                table = view.page.viewer.table_data
+                for kind, column in (
+                    ("number", "unit_price"),
+                    ("text", "city"),
+                    ("date", "timestamp"),
+                    ("category", "product"),
+                ):
+                    position = view.page.column_position(column)
+                    assert position is not None, column
+                    index = table.model().index(2, position)
+                    table.scrollTo(index)
+                    table.setCurrentIndex(index)
+                    pump(qapp, 60)
+                    cell_menu = view.cell_menu(2, position)
+                    assert cell_menu is not None
+                    rect = table.visualRect(index)
+                    cell_menu.popup(table.viewport().mapToGlobal(rect.center()))
+                    pump(qapp, 80)
+                    shot = window.grab()
+                    painter = QtGui.QPainter(shot)
+                    painter.drawPixmap(window.mapFromGlobal(cell_menu.pos()), cell_menu.grab())
+                    painter.end()
+                    path = out_dir / f"{scenario}-{kind}_window.png"
+                    shot.save(str(path))
+                    print(f"saved {path}")
+                    cell_menu.close()
+                    cell_menu.deleteLater()
                 return captures, all_warnings
 
             elif scenario == "start":  # the start screen with recent files (one missing)

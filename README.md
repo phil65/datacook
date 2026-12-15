@@ -9,7 +9,7 @@ be edited and read back).
 
 What it has:
 
-- **105 operations** in 16 categories: columns, rows, filters, missing values, text, date and
+- **107 operations** in 16 categories: columns, rows, filters, missing values, text, date and
   time, time series (resample, rolling windows, tolerance bands), categories, reshape (pivot,
   unpivot, crosstab), merge / concat, statistics, machine learning (scikit-learn), custom code.
 - **Live preview**: every step is edited in a form next to the table; the table shows the
@@ -114,7 +114,7 @@ puts them back; the layout is restored on the next start):
 |---|---|
 | Tables (left) | the current tables (the ends of the step lines): name, last step, shape; merge and concat offer them first |
 | Steps (left) | the tree: name, shape, size; badges for in memory / in use / computing / error. Right-click: rename, comment, branch, delete |
-| Data (center) | the table of the selected step, or the preview of the step being edited. Header click = display-only sort (a row order, no copy); "Add as sort step" turns it into a real step. Right-click a column header: "Transform '<column>'" lists the operations for its type. View > "Colour numbers by value" (also in the header menu) shades numeric cells by value |
+| Data (center) | the table of the selected step, or the preview of the step being edited. Header click = display-only sort (a row order, no copy); "Add as sort step" turns it into a real step. Right-click a column header: "Transform '<column>'" lists the operations for its type. Right-click a cell: quick steps from its value, by the column's type: keep / remove rows with this value (or with the selected values of the column), keep rows ≥ / ≤ / > / < the value or between the selection's smallest and largest value, on / from / until a day, where the column is missing, fill missing values with it; text: contains / starts with…, replace…; categories: rename…; Copy value View > "Colour numbers by value" (also in the header menu) shades numeric cells by value |
 | Operations (right) | every operation in a category tree with search; while adding or editing a step: its form, with a **live preview** of the first rows; Apply commits, Discard / Esc discards |
 | Columns (right, tab) | columns of the shown table (type, missing values, size) and statistics of the selected column |
 | Recipes (right, tab) | saved recipes: details, run on the selected step, run on files |

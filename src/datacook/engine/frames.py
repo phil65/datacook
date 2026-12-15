@@ -496,6 +496,65 @@ def cell_aggregate(
     return out, rows
 
 
+# --- cells (the data view's cell menu) ---------------------------------------------------
+
+
+def cell(frame: Frame, row: int, column: int) -> Any:
+    """The value at row / column positions: a pandas / Python scalar (missing: NA / NaN / NaT)."""
+    return frame.iat[row, column]
+
+
+def cells(frame: Frame, rows: Sequence[int], column: int) -> list[Any]:
+    """The values of one column at row positions (only those rows are read)."""
+    return frame.iloc[:, column].take(np.asarray(rows, dtype=np.intp)).tolist()
+
+
+def is_missing(value: Any) -> bool:
+    """Whether a cell value (`cell()`) is a missing value as pandas sees it (also NaN).
+
+    See `cell_missing()` for a cell of an Arrow column (NaN is a value there).
+    """
+    try:
+        return bool(pd.isna(value))
+    except TypeError, ValueError:  # list-like values: not one missing value
+        return False
+
+
+def cell_missing(frame: Frame, column: int, value: Any) -> bool:
+    """Whether `value` from the column at `column` is missing.
+
+    Arrow columns: only a null (NaN is a value there, `ops/missing.py`); else `is_missing()`.
+    """
+    if isinstance(frame.dtypes.iloc[column], pd.ArrowDtype):
+        return value is None or value is pd.NA
+    return is_missing(value)
+
+
+def known_null_count(frame: Frame, column: int) -> int | None:
+    """Missing values in the column at `column` if known without a scan, else None.
+
+    Arrow arrays keep the count per chunk; NumPy / pandas columns would need a full pass.
+    """
+    pa_array = getattr(frame.iloc[:, column].array, "_pa_array", None)
+    return None if pa_array is None else int(pa_array.null_count)
+
+
+def column_label(frame: Frame, column: int) -> str | None:
+    """The name of the column at `column` if ops can name it: a string used once, else None."""
+    columns = frame.columns
+    if isinstance(columns, pd.MultiIndex):
+        return None
+    label = columns[column]
+    if not isinstance(label, str):
+        return None
+    return label if isinstance(columns.get_loc(label), int) else None
+
+
+def dtype_name(frame: Frame, column: int) -> str:
+    """The dtype name of the column at `column` (`kind_of_dtype` reads it)."""
+    return str(frame.dtypes.iloc[column])
+
+
 # --- text for agents (bounded) ----------------------------------------------------------
 
 
