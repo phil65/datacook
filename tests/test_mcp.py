@@ -594,6 +594,7 @@ async def test_group_ops_are_tools_like_every_op(agent: Agent, csv: pathlib.Path
         "filter_groups",
         "group_transform",
         "group_corr",
+        "filter_groups_expr",
     }
     described = await agent.call("describe_op", op="filter_groups")
     assert described["params"]["properties"]["by"]["x-columns"]

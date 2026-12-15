@@ -16,7 +16,9 @@
   (code approval and columns checked first, then extract each and the recipe on every new
   step: `RecipeController.apply`). "Filter groups…" / "Calculate per group…" open the
   Operations form of `filter_groups` / `group_transform` with the keys filled in
-  (`OpActions.start`); a double click previews one group the same way. Actions only on a
+  (`OpActions.start`); a double click previews one group the same way. "Keep groups where"
+  takes a condition on the groups' aggregates (`size > 10 and x_mean < 3`): checked here
+  (names, columns), then the `filter_groups_expr` form opens with it filled in. Actions only on a
   table of the current step and keys (`is_current()`): while a new one computes the
   selection is cleared and the actions are disabled.
 - "Window" lists readable names (`groupsteps.WINDOWS`) and takes a typed pandas frequency,
@@ -215,6 +217,19 @@ class GroupsDock(QtWidgets.QWidget):
         self.transform_button = QtWidgets.QPushButton()
         self.transform_button.setObjectName("groups-transform")
         self.transform_button.clicked.connect(lambda: self.start_op(groups.GroupTransform.id))
+        self.condition_label = QtWidgets.QLabel()
+        self.condition_edit = QtWidgets.QLineEdit()
+        self.condition_edit.setObjectName("groups-condition")
+        self.condition_edit.setClearButtonEnabled(True)
+        self.condition_edit.returnPressed.connect(lambda: self.filter_by_condition())
+        self.condition_button = QtWidgets.QPushButton()
+        self.condition_button.setObjectName("groups-condition-filter")
+        self.condition_button.clicked.connect(lambda: self.filter_by_condition())
+        condition_row = QtWidgets.QHBoxLayout()
+        condition_row.setSpacing(6)
+        condition_row.addWidget(self.condition_label)
+        condition_row.addWidget(self.condition_edit, 1)
+        condition_row.addWidget(self.condition_button)
         actions_row = QtWidgets.QHBoxLayout()
         actions_row.setSpacing(6)
         for button in (
@@ -235,6 +250,7 @@ class GroupsDock(QtWidgets.QWidget):
         layout.addLayout(keys_row)
         layout.addWidget(self.view, 1)
         layout.addWidget(self.status)
+        layout.addLayout(condition_row)
         layout.addLayout(actions_row)
 
         self.time_combo.currentIndexChanged.connect(self._on_option_changed)
@@ -566,6 +582,8 @@ class GroupsDock(QtWidgets.QWidget):
         self.extract_bare_button.setEnabled(chosen and self._has_key_columns())
         self.recipe_button.setEnabled(chosen)
         self.filter_button.setEnabled(has_table)
+        self.condition_edit.setEnabled(has_table)
+        self.condition_button.setEnabled(has_table)
         self.transform_button.setEnabled(has_table)
 
     def _add(self, parent: str, step: groupsteps.Step) -> str:
@@ -678,6 +696,36 @@ class GroupsDock(QtWidgets.QWidget):
                 prefill |= {"func": "mean", "column": stats}
         return ops.start(op_id, prefill=prefill)
 
+    def filter_by_condition(self, text: str | None = None) -> bool:
+        """Open the `filter_groups_expr` form with the keys and the condition filled in.
+
+        The condition is checked first (safe expression, known names, existing columns);
+        a problem is shown in the status line and nothing opens.
+        """
+        ops = getattr(self.main_window, "op_actions", None)
+        if text is not None:
+            self.condition_edit.setText(text)
+        expr = self.condition_edit.text().strip()
+        if ops is None or self.table_keys is None or not self.is_current() or not expr:
+            return False
+        op = groups.FilterGroupsByExpression
+        try:
+            params = op.Params(**self._prefill(), expr=expr)
+        except pydantic.ValidationError as e:
+            self._set_status(_error_text(e), error=True)
+            return False
+        columns = {name for name, _dtype in self._columns}
+        unknown = [
+            name
+            for name, (column, _f) in op.aggregates(params).items()
+            if column is not None and column not in columns
+        ]
+        if unknown:
+            message = _("No such column for {names} (names are <column>_<aggregate>).")
+            self._set_status(str(message).format(names=", ".join(unknown)), error=True)
+            return False
+        return ops.start(op.id, prefill=params.model_dump(mode="json"))
+
     def _on_double_clicked(self, index: QtCore.QModelIndex) -> None:
         """Preview the group as a new step (the normal Apply / Discard flow)."""
         ops = getattr(self.main_window, "op_actions", None)
@@ -750,6 +798,21 @@ class GroupsDock(QtWidgets.QWidget):
         self.filter_button.setText(str(_("Filter groups…")))
         self.filter_button.setToolTip(
             str(_("Keep whole groups by a condition (size, mean of a column, duration, …)."))
+        )
+        self.condition_label.setText(str(_("Keep groups where:")))
+        self.condition_edit.setPlaceholderText(str(_("e.g. size > 10 and x_mean < 3")))
+        self.condition_edit.setToolTip(
+            str(
+                _(
+                    "A condition on each group's aggregates: size (rows) and "
+                    "<column>_<aggregate> with count, nunique, sum, mean, median, min, max, "
+                    "std, first, last or range. Enter opens it as a step (preview first)."
+                )
+            )
+        )
+        self.condition_button.setText(str(_("Filter…")))
+        self.condition_button.setToolTip(
+            str(_("Keep the groups that meet the condition (a new step, previewed first)."))
         )
         self.transform_button.setText(str(_("Calculate per group…")))
         self.transform_button.setToolTip(

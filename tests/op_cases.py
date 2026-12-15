@@ -149,6 +149,14 @@ CASES = {
         groups.FilterGroups,
         {"by": ["k"], "func": "range", "column": "i", "comparison": "<", "value": 25},
     ),
+    "filter_groups_expr": (
+        groups.FilterGroupsByExpression,
+        {"by": ["k"], "expr": "size > 1 and x_mean < 3"},
+    ),
+    "filter_groups_expr_not": (
+        groups.FilterGroupsByExpression,
+        {"by": ["s"], "expr": "not i_max >= 30 or x_count == 0"},
+    ),
     "group_transform": (groups.GroupTransform, {"by": ["k"], "columns": ["x", "i"]}),
     "group_transform_zscore": (
         groups.GroupTransform,

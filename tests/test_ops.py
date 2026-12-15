@@ -272,6 +272,28 @@ GOLDEN = {
         "    < 25\n"
         "]"
     ),
+    "filter_groups_expr": (
+        "df = df[\n"
+        '    df.groupby(["k"]).ngroup().notna()\n'
+        "    & df[[]]\n"
+        "    .assign(\n"
+        '        size=df.groupby(["k"])["k"].transform("size"),\n'
+        '        x_mean=df.groupby(["k"])["x"].transform("mean"),\n'
+        "    )\n"
+        '    .eval("size > 1 and x_mean < 3")\n'
+        "]"
+    ),
+    "filter_groups_expr_not": (
+        "df = df[\n"
+        '    df.groupby(["s"]).ngroup().notna()\n'
+        "    & df[[]]\n"
+        "    .assign(\n"
+        '        i_max=df.groupby(["s"])["i"].transform("max"),\n'
+        '        x_count=df.groupby(["s"])["x"].transform("count"),\n'
+        "    )\n"
+        '    .eval("not i_max >= 30 or x_count == 0")\n'
+        "]"
+    ),
     "group_transform": (
         "df = df.assign(\n"
         '    x_mean=df.groupby(["k"])["x"].transform("mean"),\n'

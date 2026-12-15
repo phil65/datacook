@@ -220,6 +220,15 @@ CASES = {
         groups.FilterGroups,
         {"time_column": "naive", "freq": "1min", "comparison": "==", "value": 2},
     ),
+    "filter_groups_expr_window": (
+        groups.FilterGroupsByExpression,
+        {
+            "by": ["g"],
+            "time_column": "t",
+            "freq": "2min",
+            "expr": "t_range.dt.total_seconds() >= 60 or size == 1",
+        },
+    ),
     "group_transform_window": (
         groups.GroupTransform,
         {"time_column": "naive", "freq": "1min", "columns": ["x"], "func": "rank"},
@@ -469,6 +478,20 @@ GOLDEN = {
         "df = df[\n"
         '    df.groupby([pd.Grouper(key="naive", freq="1min")])["naive"].transform("size")\n'
         "    == 2\n"
+        "]"
+    ),
+    "filter_groups_expr_window": (
+        "df = df[\n"
+        '    df.groupby(["g", pd.Grouper(key="t", freq="2min")]).ngroup().notna()\n'
+        "    & df[[]]\n"
+        "    .assign(\n"
+        "        t_range=(\n"
+        '            df.groupby(["g", pd.Grouper(key="t", freq="2min")])["t"].transform("max")\n'
+        '            - df.groupby(["g", pd.Grouper(key="t", freq="2min")])["t"].transform("min")\n'
+        "        ),\n"
+        '        size=df.groupby(["g", pd.Grouper(key="t", freq="2min")])["g"].transform("size"),\n'
+        "    )\n"
+        '    .eval("t_range.dt.total_seconds() >= 60 or size == 1")\n'
         "]"
     ),
     "group_transform_window": (

@@ -8,6 +8,9 @@ rows of the groups:
 - `FilterGroups`: keep whole groups whose aggregate (the size, the mean of a column, the range
   of a time column = its duration, ...) compares with a value,
   `df[df.groupby(["k"])["x"].transform("mean") > 2.0]`;
+- `FilterGroupsByExpression`: keep whole groups for which a condition on their aggregates
+  holds (`size > 10 and x_mean < 3`), each aggregate a `transform`, evaluated row-wise:
+  `df[df.groupby(["k"]).ngroup().notna() & df[[]].assign(size=..., x_mean=...).eval("...")]`;
 - `GroupTransform`: a value per group (mean, sum, ...) or within the group (rank, cumulative
   sum, difference to the previous row, ...) in new columns,
   `df.assign(x_mean=df.groupby(["k"])["x"].transform("mean"))`;
@@ -25,6 +28,7 @@ time column, statistics of a column).
 """
 
 from dataclasses import dataclass
+import keyword
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, Self
 lazy import ast
@@ -34,7 +38,7 @@ lazy import numpy as np
 lazy import pandas as pd
 
 from datacook.engine import categories, frames
-from datacook.engine.ops import base, rows, scalars, series, stats
+from datacook.engine.ops import base, expressions, rows, scalars, series, stats
 from datacook.engine.ops.timeseries import FREQ_DESCRIPTION
 from datacook.engine.timecol import TIME_COLUMN
 from datacook.i18n import N_, _
@@ -906,6 +910,190 @@ def _comparison(mask: ast.expr) -> tuple[ast.expr, rows.Comparison, ast.expr] | 
     ):
         return None
     return mask.func.value, "!=", test.comparators[0]
+
+
+# --- filter groups by an expression -------------------------------------------------------
+
+NAMED_AGGREGATES = tuple(f for f in AGGREGATES if f != "size")
+"""Aggregates a condition names as `<column>_<aggregate>` (`size` stands alone)."""
+
+
+def aggregate_of(name: str) -> tuple[str | None, str]:
+    """`(column, aggregate)` of a name in a group condition: `x_mean` -> `("x", "mean")`.
+
+    `size` is the number of rows (`(None, "size")`); a column's name may contain `_` (the
+    aggregate is the part after the last one). ValueError (translated) for other names.
+    """
+    if name == "size":
+        return None, "size"
+    column, _sep, func = name.rpartition("_")
+    if column and func in NAMED_AGGREGATES:
+        return column, func
+    message = _(
+        "Unknown name {name!r} in the condition: use size or <column>_<aggregate> "
+        "({aggregates}), e.g. x_mean."
+    )
+    raise ValueError(str(message).format(name=name, aggregates=", ".join(NAMED_AGGREGATES)))
+
+
+def _wrapped(head: str, code: str, indent: int) -> str:
+    """`head + code,` on one line, or a range (`a - b`) in parentheses on three lines."""
+    pad = " " * indent
+    line = f"{pad}{head}{code},\n"
+    if len(line) <= base.LINE_LENGTH + 1 or " - " not in code:
+        return line
+    first, second = code.split(" - ", 1)
+    return f"{pad}{head}(\n{pad}    {first}\n{pad}    - {second}\n{pad}),\n"
+
+
+class FilterGroupsByExpression(base.Op):
+    """Keep whole groups for which a condition on their aggregates holds.
+
+    The condition is a pandas expression (`DataFrame.eval`, checked by `ops.expressions`)
+    on named aggregates: `size` (rows of the group) and `<column>_<aggregate>` (`x_mean`,
+    `t_range`, ...). Each named aggregate is a `transform` (a value per row: its group's),
+    the condition is evaluated row-wise on a frame of only those columns, so a group is
+    kept or dropped as a whole:
+
+        df[
+            df.groupby(["k"]).ngroup().notna()
+            & df[[]]
+            .assign(
+                size=df.groupby(["k"])["k"].transform("size"),
+                x_mean=df.groupby(["k"])["x"].transform("mean"),
+            )
+            .eval("size > 10 and x_mean < 3")
+        ]
+
+    Rows with a missing key are in no group and always dropped (`ngroup()` is missing
+    there; NumPy aggregates would be NaN, and `not` / `!=` of NaN is true).
+    """
+
+    id = "filter_groups_expr"
+    title = _("Filter groups by expression")
+    description = _(
+        "Keep whole groups for which a condition on their aggregates holds: size and "
+        "<column>_<aggregate>, e.g. size > 10 and x_mean < 3."
+    )
+    category = categories.GROUPS
+    icon = "mdi.filter-variant"
+    column_menu = False
+    expression_param = "expr"
+
+    class Params(GroupKeys):
+        expr: str = Field(
+            title=N_("Condition"),
+            min_length=1,
+            examples=["size > 10 and x_mean < 3"],
+            description=N_(
+                "Names: size (rows of the group) and <column>_<aggregate> with count, "
+                "nunique, sum, mean, median, min, max, std, first, last or range, e.g. "
+                "size > 10 and x_mean < 3 (pandas query syntax)."
+            ),
+        )
+
+        @field_validator("expr")
+        @classmethod
+        def _only_aggregates(cls, value: str) -> str:
+            expressions.check(value)
+            if not expressions.is_condition(value):
+                raise ValueError(str(_("The condition is one line (no assignments).")))
+            for name in expressions.names(value):
+                aggregate_of(name)
+            return value
+
+    @classmethod
+    def aggregates(cls, params: Params) -> dict[str, tuple[str | None, str]]:
+        """The named aggregates of the condition: name -> (column, aggregate)."""
+        return {name: aggregate_of(name) for name in expressions.names(params.expr)}
+
+    @classmethod
+    def _value_code(cls, params: Params, var: str, column: str | None, func: str) -> str:
+        group = f"{var}.groupby({keys_code(params)})"
+        if column is None:  # the size of a key column: missing keys stay missing
+            return f'{group}[{base.literal(params.key_columns()[0])}].transform("size")'
+        grouped_code = f"{group}[{base.literal(column)}]"
+        return _aggregate_code(func, grouped_code, series.column_code(var, column))
+
+    @classmethod
+    def _mask(cls, params: Params, frame: Frame) -> Any:
+        found = cls.aggregates(params)
+        missing = sorted({c for c, _f in found.values() if c is not None} - set(frame.columns))
+        if missing:
+            names = [n for n, (c, _f) in found.items() if c in missing]
+            msg = f"the condition names aggregates of unknown columns {missing}: {names}"
+            raise base.OpError(msg)
+        group = grouped(frame, params)
+        values = {}
+        for name, (column, func) in found.items():
+            if column is None:
+                values[name] = group[params.key_columns()[0]].transform("size")
+            else:
+                values[name] = _aggregate(func, group[column], frame[column])
+        condition = frame[[]].assign(**values).eval(params.expr, **expressions.empty_scope())
+        return group.ngroup().notna() & condition
+
+    @classmethod
+    def apply(cls, params: Params, *inputs: Frame) -> Frame:
+        frame = inputs[0]
+        return rows.filtered(frame, cls._mask(params, frame))
+
+    @classmethod
+    def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
+        var = inputs[0]
+        guard = f"{var}.groupby({keys_code(params)}).ngroup().notna()"
+        values = {
+            name: cls._value_code(params, var, column, func)
+            for name, (column, func) in cls.aggregates(params).items()
+        }
+        condition = f".eval({base.literal(params.expr)})"
+        if all(name.isidentifier() and not keyword.iskeyword(name) for name in values):
+            parts = [f"{name}={code}" for name, code in values.items()]
+            line = f"{output} = {var}[{guard} & {var}[[]].assign({', '.join(parts)}){condition}]"
+            if len(line) <= base.LINE_LENGTH:
+                return line
+            inner = "".join(_wrapped(f"{name}=", code, 8) for name, code in values.items())
+        else:
+            items = "".join(
+                _wrapped(f"{base.literal(name)}: ", code, 12) for name, code in values.items()
+            )
+            inner = f"        **{{\n{items}        }}\n"
+        return (
+            f"{output} = {var}[\n    {guard}\n    & {var}[[]]\n    .assign(\n{inner}    )\n"
+            f"    {condition}\n]"
+        )
+
+    @classmethod
+    def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
+        assign = base.assignment(stmt)
+        if assign is None:
+            return None
+        output, value = assign
+        found = _frame_mask(value, bound)
+        if found is None:
+            return None
+        var, mask = found
+        if not (
+            isinstance(mask, ast.BinOp)
+            and isinstance(mask.op, ast.BitAnd)
+            and isinstance(evaluated := mask.right, ast.Call)
+            and isinstance(evaluated.func, ast.Attribute)
+            and evaluated.func.attr == "eval"
+            and len(evaluated.args) == 1
+            and not evaluated.keywords
+            and isinstance(text := evaluated.args[0], ast.Constant)
+            and isinstance(expr := text.value, str)
+        ):
+            return None
+        call = _groupby_call(mask.left, var)
+        fields = None if call is None else _keys_from(call.args[0])
+        if fields is None or not expressions.is_safe(expr):
+            return None
+        try:
+            params = cls.Params.model_validate({**fields, "expr": expr})
+        except ValueError:
+            return None
+        return series.confirm(cls, params, [var], output, stmt)
 
 
 # --- group transform ----------------------------------------------------------------------

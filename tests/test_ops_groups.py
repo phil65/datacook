@@ -535,3 +535,90 @@ def test_correlation_per_group_params_are_canonical() -> None:
     assert params.method == "pearson"  # the covariance has no method: not in the code
     params = groups.GroupCorrelation.Params(by=["k"], ddof=0)
     assert params.ddof == 1
+
+
+# --- filter groups by an expression -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("arrow", [True, False])
+@pytest.mark.parametrize("keys", KEYS, ids=["key", "two_keys", "window", "window_only"])
+@pytest.mark.parametrize(
+    "expr",
+    [
+        "size > 20 and x_mean < 0.1",
+        "not x_max > 2 or y_range < 4",
+        "x_mean != y_median",
+        "size >= 5 & (x_std > 0.9 | x_count < 10)",
+    ],
+)
+def test_expression_filter_equals_pandas(expr: str, keys: groups.GroupKeys, arrow: bool) -> None:
+    """Kept rows == the groups whose aggregates (pandas, per group) meet the condition.
+
+    Rows with a missing key are never kept.
+    """
+    frame = _correlated_frame(5, arrow=arrow)
+    params = groups.FilterGroupsByExpression.Params(**keys.model_dump(), expr=expr)
+    kept = groups.FilterGroupsByExpression.apply(params, frame)
+    expected: list[int] = []
+    for _key, rows_of_group in frame.groupby(groups.group_keys(keys)):
+        x, y = rows_of_group["x"].astype("float64"), rows_of_group["y"].astype("float64")
+        names = {
+            "size": len(rows_of_group),
+            "x_mean": x.mean(),
+            "x_max": x.max(),
+            "x_std": x.std(),
+            "x_count": x.count(),
+            "y_range": y.max() - y.min(),
+            "y_median": y.median(),
+        }
+        condition = expr.replace("&", " and ").replace("|", " or ")
+        if eval(condition, {}, names):  # the test's own expressions
+            expected += frame.index.get_indexer(rows_of_group.index).tolist()
+    assert frame.index.get_indexer(kept.index).tolist() == sorted(expected)
+    namespace = {"pd": pd, "df": frame}
+    exec(groups.FilterGroupsByExpression.to_code(params, ["df"], "df"), namespace)
+    pd.testing.assert_frame_equal(namespace["df"], kept)
+
+
+def test_expression_filter_names() -> None:
+    frame = pd.DataFrame({"g": ["a", "a", "b"], "my col": [1.0, 5.0, 2.0], "a_b": [1, 1, 9]})
+    params = groups.FilterGroupsByExpression.Params(by=["g"], expr="`my col_max` > 4")
+    assert groups.FilterGroupsByExpression.aggregates(params) == {"my col_max": ("my col", "max")}
+    assert groups.FilterGroupsByExpression.apply(params, frame)["g"].tolist() == ["a", "a"]
+    code = groups.FilterGroupsByExpression.to_code(params, ["df"], "df")
+    assert '"my col_max": df.groupby(["g"])["my col"].transform("max")' in code
+    record = groups.FilterGroupsByExpression.record(params)
+    assert parser.parse(code, default_ops(), ["df"]).records == [record]
+    underscore = params.model_copy(update={"expr": "a_b_sum > 5"})
+    assert groups.FilterGroupsByExpression.apply(underscore, frame)["g"].tolist() == ["b"]
+    gone = groups.FilterGroupsByExpression.Params(by=["g"], expr="z_mean > 1")
+    with pytest.raises(OpError, match="unknown columns"):
+        groups.FilterGroupsByExpression.apply(gone, frame)
+
+
+@pytest.mark.parametrize(
+    ("expr", "message"),
+    [
+        ("foo > 1", "Unknown name 'foo'"),
+        ("x_size > 1", "Unknown name 'x_size'"),
+        ("x_mean > 1\nsize > 2", "one line"),
+        ("y = x_mean * 2", "one line"),
+        ("@limit < size", "variables from outside"),
+        ("x_mean.to_csv('f')", "to_csv"),
+    ],
+)
+def test_expression_filter_rejects(expr: str, message: str) -> None:
+    with pytest.raises(pydantic.ValidationError, match=message):
+        groups.FilterGroupsByExpression.Params(by=["g"], expr=expr)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'df = df[df.groupby(["g"]).ngroup().notna() & df[[]].assign(size=1).eval("size > 1")]',
+        'df = df[df.groupby(["g"]).ngroup().notna() & df.eval("size > 1")]',
+        'df = df[df.groupby(["g"]).ngroup().notna() & df[[]].eval("@x > 1")]',
+    ],
+)
+def test_other_expression_code_stays_custom(text: str) -> None:
+    assert _parse(text) == "custom_code"

@@ -250,6 +250,34 @@ def test_op_buttons_prefill_keys(qtbot, app, fake, dock, window) -> None:
     ]
 
 
+def test_condition_opens_the_expression_filter(qtbot, app, fake, dock, window) -> None:
+    _root(app, fake)
+    dock.set_options(by=["region"])
+    _wait(qtbot, app, dock)
+    assert dock.condition_edit.isEnabled()
+    assert dock.filter_by_condition("size > 1 and x_mean < 4")
+    assert window.op_actions.started == [
+        (
+            "filter_groups_expr",
+            {
+                "by": ["region"],
+                "time_column": None,
+                "freq": None,
+                "expr": "size > 1 and x_mean < 4",
+            },
+        )
+    ]
+    params = groups.FilterGroupsByExpression.Params(**window.op_actions.started[0][1])
+    assert groups.FilterGroupsByExpression.apply(params, FRAME)["region"].tolist() == [
+        "East", "West", "East", "West", "East"
+    ]  # fmt: skip
+    assert not dock.filter_by_condition("bogus > 1")
+    assert "Unknown name 'bogus'" in dock.status.text()
+    assert not dock.filter_by_condition("y_mean > 1")
+    assert "No such column for y_mean" in dock.status.text()
+    assert len(window.op_actions.started) == 1
+
+
 def test_apply_recipe_per_group(qtbot, app, fake, dock) -> None:
     _root(app, fake)
     dock.set_options(by=["region"])

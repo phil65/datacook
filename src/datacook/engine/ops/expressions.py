@@ -174,6 +174,48 @@ def is_safe(expression: object) -> bool:
     return True
 
 
+def names(expression: str) -> list[str]:
+    """The names an expression reads (columns), in order, each once; not function names.
+
+    Backtick-quoted names come back as written (`` `my col` `` -> "my col"). Call it after
+    `check()` (a name in an expression that does not parse raises `UnsafeExpression`).
+    """
+    from pandas.core.computation import parsing
+
+    found: list[str] = []
+    for line in _lines(expression):
+        quoted = {
+            parsing.create_valid_python_identifier(text[1:-1]): text[1:-1]
+            for is_quoted, text in parsing._split_by_backtick(line)
+            if is_quoted
+        }
+        try:
+            tree = ast.parse(_pandas_source(line))
+        except (SyntaxError, tokenize.TokenError, ValueError) as e:
+            raise UnsafeExpression(f"not a valid expression: {line!r} ({e})") from e
+        called = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
+        read = [
+            node for node in ast.walk(tree) if isinstance(node, ast.Name) and id(node) not in called
+        ]
+        for node in sorted(read, key=lambda n: (n.lineno, n.col_offset)):
+            name = quoted.get(node.id, node.id)
+            if name not in found:
+                found.append(name)
+    return found
+
+
+def is_condition(expression: str) -> bool:
+    """Whether the expression is one line without assignments (a `query` condition)."""
+    lines = list(_lines(expression))
+    if len(lines) != 1:
+        return False
+    try:
+        tree = ast.parse(_pandas_source(lines[0]))
+    except SyntaxError, tokenize.TokenError, ValueError:
+        return False
+    return not any(isinstance(node, ast.Assign) for node in ast.walk(tree))
+
+
 def empty_scope() -> dict[str, Any]:
     """`query` / `eval` keywords: no variables of the caller (only pandas' fixed globals)."""
     return {"local_dict": {}, "global_dict": {}}
