@@ -96,7 +96,8 @@ def test_agent_runs_code_in_the_console(window: MainWindow, qtbot, tmp_path: pat
         return await call(client, "console_run", code="y = 1")
 
     assert run_agent(qtbot, server, second, KERNEL_TIMEOUT)["status"] == "ok"
-    assert view.input_buffer == "x = 4"
+    # back once the prompt after the agent cell is there (a moment later on a slow runner)
+    qtbot.waitUntil(lambda: view.input_buffer == "x = 4", timeout=10_000)
     view.input_buffer = ""
 
     # an agent cell waits for the user's running cell
