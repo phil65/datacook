@@ -22,6 +22,9 @@ tools are called over the in-app HTTP server), `none` (no MCP servers at all).
 `FAKE_AGENT_RESUME=0`: `session/resume` is "method not found" (an agent that cannot resume);
 `session/list` then lists nothing (also with `FAKE_AGENT_LIST=0`: like a v1 agent through
 the compat layer). `session/delete` is advertised and deletes from the store.
+`FAKE_AGENT_V1_COMPAT` (env, JSON): sent as `initialize`'s `_meta["aclientp/v1Compat"]`, as
+`aclientp.wrap_v1_compat` annotates a v1 agent (e.g. `{"load": false, "resume": false,
+"list": false}`: an agent that says up front it cannot resume or list).
 """
 
 import asyncio
@@ -79,6 +82,7 @@ MODE = os.environ.get("FAKE_AGENT_MCP", "acp")
 NEEDS_AUTH = os.environ.get("FAKE_AGENT_AUTH") == "1"
 STORE = os.environ.get("FAKE_AGENT_STORE")
 RESUME = os.environ.get("FAKE_AGENT_RESUME", "1") == "1"
+V1_COMPAT = json.loads(os.environ.get("FAKE_AGENT_V1_COMPAT", "null"))
 LIST = os.environ.get("FAKE_AGENT_LIST", "1") == "1"
 STEPS = json.loads(os.environ.get("FAKE_AGENT_STEPS", "null")) or [
     {"op": "filter_rows", "params": {"expr": "units > 1"}, "name": "Big orders"},
@@ -116,6 +120,8 @@ class FakeAgent(Agent):
                 session=SessionCapabilities(mcp=mcp, delete=SessionDeleteCapabilities())
             ),
         )
+        if V1_COMPAT is not None:
+            response.field_meta = {"aclientp/v1Compat": V1_COMPAT}
         if NEEDS_AUTH:
             response.auth_methods = [
                 AuthMethodAgent(

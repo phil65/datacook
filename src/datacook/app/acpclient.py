@@ -28,9 +28,9 @@ says so).
 
 The streams go through `aclientp.wrap_v1_compat`, so ACP v1 agents (most of the registry
 today) are driven through the same v2 client. The compat layer maps `session/resume` onto v1
-`session/load` / `session/resume` and answers `session/list` with no sessions when the v1
-agent has none of them; it does not tell the client which of them a v1 agent has (the dock
-learns it from a refused resume).
+`session/load` / `session/resume`; `aclientp.v1_compat_info` says which of them (and
+`session/list`) a v1 agent has: `Connected.can_resume` / `can_list` (None: a v2 agent, both
+assumed). Without `session/list`, `list_sessions` sends nothing.
 """
 
 import asyncio
@@ -44,7 +44,7 @@ import time
 from typing import TYPE_CHECKING, Any, cast
 import uuid
 
-from aclientp import wrap_v1_compat
+from aclientp import v1_compat_info, wrap_v1_compat
 from aclientp.exceptions import InvalidResponseError, ProtocolVersionError, RequestError
 from aclientp.mcp_over_acp import McpOverAcpProvider
 from aclientp.schema.v2 import (
@@ -126,6 +126,11 @@ class Connected:
     transports: frozenset[str]
     """MCP transports the agent takes on session setup (`acp`, `http`, `stdio`)."""
     auth_methods: tuple[AuthMethod, ...] = ()
+    can_resume: bool | None = None
+    """Whether `session/resume` works (a v1 agent's `session/load` or `session/resume`);
+    None: a v2 agent, it should."""
+    can_list: bool | None = None
+    """Whether `session/list` works (a v1 agent's `list`); None: a v2 agent, it should."""
 
 
 @dataclass(frozen=True)
@@ -471,8 +476,16 @@ class AcpClient:
                 if self._stopping:
                     return
                 self._conn = conn
+                v1 = v1_compat_info(init)
                 self._send(
-                    Connected(agent_name(init), init.info.version, transports, auth(init, launch))
+                    Connected(
+                        agent_name(init),
+                        init.info.version,
+                        transports,
+                        auth(init, launch),
+                        can_resume=v1.can_resume if v1 is not None else None,
+                        can_list=v1.supports_list if v1 is not None else None,
+                    )
                 )
                 closed = asyncio.create_task(conn.wait_closed())
                 stopped = asyncio.create_task(stop.wait())
@@ -584,6 +597,9 @@ class AcpClient:
         conn = self._conn
         if conn is None:
             return
+        v1 = v1_compat_info(self._init) if self._init is not None else None
+        if v1 is not None and not v1.supports_list:
+            return  # a v1 agent without `list`: the bridge would answer -32601
         ids: set[str] = set()
         cursor: str | None = None
         seen: set[str] = set()
