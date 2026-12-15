@@ -216,6 +216,41 @@ QPlainTextEdit#reader-raw-preview {
     background: palette(base);
 }
 
+/* --- Start screen (data view of an empty project) -------------------------------- */
+QLabel#start-title {
+    font-size: 18pt;
+    font-weight: 600;
+}
+QLabel#start-subtitle,
+QLabel#start-sample-hint,
+QLabel#start-drop-hint {
+    color: palette(placeholder-text);
+}
+QPushButton#start-open-data,
+QPushButton#start-open-project,
+QPushButton#start-sample {
+    text-align: left;
+    padding: 6px 14px;
+    min-height: 28px;
+    font-size: 10pt;
+}
+QLabel#start-recent-project-title,
+QLabel#start-recent-data-title {
+    font-weight: 600;
+    padding-bottom: 2px;
+}
+QToolButton#start-recent-project,
+QToolButton#start-recent-data {
+    text-align: left;
+    padding: 3px 4px;
+    border: none;
+    border-radius: 4px;
+}
+QToolButton#start-recent-project:hover,
+QToolButton#start-recent-data:hover {
+    background: palette(alternate-base);
+}
+
 /* --- Schema dock ------------------------------------------------------------------ */
 QLabel#schema-section-label {
     font-weight: 600;

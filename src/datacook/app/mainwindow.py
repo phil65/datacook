@@ -4,9 +4,17 @@ Docks are built from `DockSpec`s of the modules in `uimodules.UI_MODULES`; the w
 no data and no behaviour beyond layout, menus, the window title (project file name + dirty
 marker) and the unsaved-changes check on close (delegated to `window.project`, the
 `ProjectController`, when installed).
+
+Window layout: geometry and dock state are saved in the settings on close
+(`AppSettings.window_geometry` / `window_state`, base64) and restored when the window is
+built; View > Reset layout puts every dock back where the specs say, F11 toggles full
+screen. Files dropped from the OS go to `application.open_paths` (projects, recipes, data
+files), after the drop event has returned.
 """
 
+import base64
 import contextlib
+import pathlib
 from typing import TYPE_CHECKING, Protocol
 
 from prettyqt.qt import QtCore, QtGui, QtWidgets
@@ -14,10 +22,10 @@ from prettyqt.widgets import activate_dock
 
 from datacook.app import style, uimodules
 from datacook.i18n import _
+lazy from datacook.app.application import open_paths
 
 
 if TYPE_CHECKING:
-    import pathlib
     from types import ModuleType
 
     from datacook.app.actions import OpActions
@@ -42,6 +50,29 @@ MENUS = {
 
 DOCK_SIZES = {"left": 340, "right": 340, "bottom": 210}
 """Initial width (left / right) or height (bottom) of the dock areas in pixels."""
+
+LAYOUT_VERSION = 1
+"""Version of the saved dock state: raise it when the docks change so much that an old
+layout should not be restored."""
+
+
+def _encode(data: QtCore.QByteArray) -> str:
+    return base64.b64encode(bytes(data.data())).decode("ascii")
+
+
+def _decode(text: str) -> QtCore.QByteArray | None:
+    try:
+        return QtCore.QByteArray(base64.b64decode(text, validate=True))
+    except ValueError:
+        return None
+
+
+def dropped_paths(mime: QtCore.QMimeData) -> list[str]:
+    """Local files of a drag from the OS (file manager), with the OS path separators."""
+    if not mime.hasUrls():
+        return []
+    # QUrl gives "/" on Windows too; the reader step and recent files keep the native form
+    return [str(pathlib.Path(url.toLocalFile())) for url in mime.urls() if url.isLocalFile()]
 
 
 class CloseGuard(Protocol):
@@ -96,12 +127,12 @@ class MainWindow(QtWidgets.QMainWindow):
             install = getattr(module, "install", None)
             if install is not None:
                 install(app, self)
-        # The first dock of a tab group stays the visible tab (Code before Messages,
-        # Operations before Columns), whatever order the modules added them in.
-        for spec in self.specs.values():
-            if spec.tabify_with in self.docks and not self.docks[spec.tabify_with].isHidden():
-                activate_dock(self.docks[spec.tabify_with], focus=False)
+        # whatever order the modules added them in
+        self._activate_first_tabs()
         self._initial_dock_sizes()
+        self._add_window_actions()
+        self.restore_layout()
+        self.setAcceptDrops(True)
         style.apply(self)
         app.commands.undo_stack.cleanChanged.connect(self._update_title)
         app.state.language_changed.connect(self.retranslate)
@@ -124,13 +155,22 @@ class MainWindow(QtWidgets.QMainWindow):
         dock = QtWidgets.QDockWidget(str(spec.title), self)
         dock.setObjectName(spec.id)
         dock.setWidget(widget)
+        self._place_dock(spec, dock)
+        self.docks[spec.id] = dock
+        self.menu("view").addAction(dock.toggleViewAction())
+        return widget
+
+    def _place_dock(self, spec: DockSpec, dock: QtWidgets.QDockWidget) -> None:
         self.addDockWidget(_AREAS[spec.area], dock)
         if spec.tabify_with and spec.tabify_with in self.docks:
             self.tabifyDockWidget(self.docks[spec.tabify_with], dock)
         dock.setVisible(spec.visible)
-        self.docks[spec.id] = dock
-        self.menu("view").addAction(dock.toggleViewAction())
-        return widget
+
+    def _activate_first_tabs(self) -> None:
+        """The first dock of a tab group is the visible tab (Code before Messages, ...)."""
+        for spec in self.specs.values():
+            if spec.tabify_with in self.docks and not self.docks[spec.tabify_with].isHidden():
+                activate_dock(self.docks[spec.tabify_with], focus=False)
 
     def _initial_dock_sizes(self) -> None:
         """Room for the step names in a deep tree, the params form and the code pane."""
@@ -152,6 +192,30 @@ class MainWindow(QtWidgets.QMainWindow):
                 total = sum(spec.stretch for spec in specs)
                 heights = [self.height() * spec.stretch // total for spec in specs]
                 self.resizeDocks(docks, heights, vertical)
+
+    def _add_window_actions(self) -> None:
+        """View > Full screen (F11), Reset layout."""
+        view = self.menu("view")
+        view.addSeparator()
+        self.fullscreen_action = QtGui.QAction(self)
+        self.fullscreen_action.setObjectName("action-fullscreen")
+        self.fullscreen_action.setCheckable(True)
+        keys = [QtGui.QKeySequence("F11")]
+        for key in QtGui.QKeySequence.keyBindings(QtGui.QKeySequence.StandardKey.FullScreen):
+            if key not in keys:
+                keys.append(key)
+        self.fullscreen_action.setShortcuts(keys)
+        self.fullscreen_action.toggled.connect(self.set_fullscreen)
+        view.addAction(self.fullscreen_action)
+        self.reset_layout_action = QtGui.QAction(self)
+        self.reset_layout_action.setObjectName("action-reset-layout")
+        self.reset_layout_action.triggered.connect(lambda _checked=False: self.reset_layout())
+        view.addAction(self.reset_layout_action)
+        self._retranslate_window_actions()
+
+    def _retranslate_window_actions(self) -> None:
+        self.fullscreen_action.setText(str(_("Full screen")))
+        self.reset_layout_action.setText(str(_("Reset layout")))
 
     def menu(self, key: str, title: object = None) -> QtWidgets.QMenu:
         """The menu `key` ("file", "edit", "view", "steps", "help" or a new one)."""
@@ -195,6 +259,88 @@ class MainWindow(QtWidgets.QMainWindow):
         self.undo_action.setText(f"{_('Undo')} {self._undo_text}".strip())
         self.redo_action.setText(f"{_('Redo')} {self._redo_text}".strip())
 
+    # --- layout ------------------------------------------------------------------------
+    def set_fullscreen(self, on: bool) -> None:
+        """Full screen on / off (keeps a maximized window maximized afterwards)."""
+        state = self.windowState()
+        full = QtCore.Qt.WindowState.WindowFullScreen
+        self.setWindowState(state | full if on else state & ~full)
+        if self.fullscreen_action.isChecked() != on:
+            self.fullscreen_action.setChecked(on)
+
+    def changeEvent(self, event: QtCore.QEvent) -> None:  # noqa: N802
+        action = getattr(self, "fullscreen_action", None)
+        if action is not None and event.type() == QtCore.QEvent.Type.WindowStateChange:
+            full = self.isFullScreen()
+            if action.isChecked() != full:  # e.g. changed by the window manager
+                action.setChecked(full)
+        super().changeEvent(event)
+
+    def reset_layout(self) -> None:
+        """Every dock back to its spec's area, tab group, visibility and initial size."""
+        specs = [spec for spec in self.specs.values() if spec.id in self.docks]
+        for spec in specs:
+            dock = self.docks[spec.id]
+            dock.setFloating(False)
+            self.removeDockWidget(dock)
+        for spec in specs:
+            self._place_dock(spec, self.docks[spec.id])
+        self._activate_first_tabs()
+        self._initial_dock_sizes()
+
+    def save_layout(self) -> None:
+        """Window geometry and dock state into the settings (saved with them)."""
+        self.app.state.update_settings(
+            window_geometry=_encode(self.saveGeometry()),
+            window_state=_encode(self.saveState(LAYOUT_VERSION)),
+        )
+
+    def restore_layout(self) -> bool:
+        """Geometry and dock state from the settings.
+
+        True if something was stored and everything stored was restored (an invalid
+        value is skipped, the other one still applies).
+        """
+        settings = self.app.state.settings
+        results: list[bool] = []
+        if settings.window_geometry:
+            data = _decode(settings.window_geometry)
+            results.append(data is not None and self.restoreGeometry(data))
+        if settings.window_state:
+            data = _decode(settings.window_state)
+            results.append(data is not None and self.restoreState(data, LAYOUT_VERSION))
+        return bool(results) and all(results)
+
+    # --- drag & drop -------------------------------------------------------------------
+    @staticmethod
+    def _accept_copy(event: QtGui.QDropEvent) -> bool:
+        """Accept a file drag as a copy: never a move (the source would delete the file)."""
+        copy = QtCore.Qt.DropAction.CopyAction
+        if not dropped_paths(event.mimeData()) or not event.possibleActions() & copy:
+            event.ignore()
+            return False
+        event.setDropAction(copy)
+        event.accept()
+        return True
+
+    def dragEnterEvent(self, event: QtGui.QDragEnterEvent) -> None:  # noqa: N802
+        self._accept_copy(event)
+
+    def dragMoveEvent(self, event: QtGui.QDragMoveEvent) -> None:  # noqa: N802
+        self._accept_copy(event)
+
+    def dropEvent(self, event: QtGui.QDropEvent) -> None:  # noqa: N802
+        if not self._accept_copy(event):
+            return
+        paths = dropped_paths(event.mimeData())
+        # after the drop returns: dialogs (reader, unsaved changes) must not block the
+        # drag source (the file manager) while they are open
+        QtCore.QTimer.singleShot(0, self, lambda: self.open_files(paths))
+
+    def open_files(self, paths: list[str]) -> None:
+        """Open dropped files: a project, recipes, data files (reader dialog each)."""
+        open_paths(self, paths)
+
     # --- state -------------------------------------------------------------------------
     def retranslate(self, _language: object = None) -> None:
         for key, menu in self._menus.items():
@@ -202,6 +348,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 menu.setTitle(str(MENUS[key]))
         for dock_id, dock in self.docks.items():
             dock.setWindowTitle(str(self.specs[dock_id].title))
+        self._retranslate_window_actions()
         self._update_undo_actions()
         self._update_title()
 
@@ -225,6 +372,7 @@ class MainWindow(QtWidgets.QMainWindow):
             event.ignore()
             return
         self._closed = True
+        self.save_layout()
         with contextlib.suppress(RuntimeError):  # stack already deleted
             stack = self.app.commands.undo_stack
             stack.cleanChanged.disconnect(self._update_title)

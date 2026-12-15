@@ -45,8 +45,10 @@ def test_slot_states_drive_the_overlay(
     view: DataView, app: AppController, fake: FakeSession
 ) -> None:
     view.show()
-    assert _overlay(view) == "No step selected"
+    assert view.is_start_shown()  # empty project: the start screen, no overlay
     root, a = _chain(app)
+    assert not view.is_start_shown()
+    assert _overlay(view) == "No step selected"
     app.state.current = a
     assert _overlay(view) == "Computing…"
     fake.complete(fake.pending(a)[0], frame(2))
@@ -82,6 +84,12 @@ def test_slot_states_drive_the_overlay(
 
 
 def test_display_switches_to_preview_page(view: DataView, app: AppController) -> None:
+    assert view.stack.currentWidget() is view.start  # empty project
+    app.state.display = "preview"  # e.g. a reader op started from the Operations dock
+    assert view.stack.currentWidget() is view.pages["preview"]
+    app.state.display = "node"
+    assert view.stack.currentWidget() is view.start
+    _chain(app)
     assert view.stack.currentWidget() is view.pages["node"]
     app.state.display = "preview"
     assert view.stack.currentWidget() is view.pages["preview"]

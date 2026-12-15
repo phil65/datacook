@@ -5,7 +5,8 @@
   fails leaves the open project and its path as they were), then `app.new_project()` + adding
   the file's nodes directly to the session (not undoable: the undo history starts empty);
   the clean state of the undo stack is the saved state (`dirty`). Recent files live in
-  `AppSettings.recent_files`.
+  `AppSettings.recent_files` (projects) and `recent_data_files` (data files read through the
+  reader dialog); File > Open recent lists both.
 - **Open data**: file chooser with the reader formats of the format registry -> the reader
   op's Params form with a preview of the first rows (`ReaderDialog`, "reader-preview" job
   slot) -> an undoable `add_node` of the reader record (a new root), which becomes current.
@@ -105,6 +106,14 @@ class ProjectController(QtCore.QObject):
         entry = str(path)
         recent = (entry, *(p for p in self.recent_files() if p != entry))[:MAX_RECENT]
         self.app.state.update_settings(recent_files=recent)
+
+    def recent_data_files(self) -> tuple[str, ...]:
+        return self.app.state.settings.recent_data_files
+
+    def _add_recent_data(self, path: pathlib.Path) -> None:
+        entry = str(path.absolute())
+        recent = (entry, *(p for p in self.recent_data_files() if p != entry))[:MAX_RECENT]
+        self.app.state.update_settings(recent_data_files=recent)
 
     def _fail(self, text: object, path: object, error: BaseException) -> None:
         self.app.notify(str(text).format(path=path, error=error), "error")
@@ -255,6 +264,7 @@ class ProjectController(QtCore.QObject):
             return None
         node_id = self.app.commands.add_node(record)
         self.app.state.current = node_id
+        self._add_recent_data(pathlib.Path(path))
         return node_id
 
     def open_sample_dataset(self, dataset: str | None = None) -> str | None:
@@ -564,9 +574,16 @@ class ProjectMenu(QtCore.QObject):
         self.recent_menu.clear()
         recent = self.controller.recent_files()
         for entry in recent:
-            act = self.recent_menu.addAction(entry)
+            act = self.recent_menu.addAction(entry.replace("&", "&&"))
             act.triggered.connect(lambda _checked=False, p=entry: self.controller.open(p))
-        self.recent_menu.setEnabled(bool(recent))
+        data = self.controller.recent_data_files()
+        if recent and data:
+            self.recent_menu.addSeparator()
+        for entry in data:
+            act = self.recent_menu.addAction(entry.replace("&", "&&"))
+            act.setObjectName("recent-data-file")
+            act.triggered.connect(lambda _checked=False, p=entry: self.controller.open_data(p))
+        self.recent_menu.setEnabled(bool(recent or data))
 
 
 def install(app: AppController, window: MainWindow) -> None:

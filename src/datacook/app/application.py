@@ -140,19 +140,43 @@ def create_window(settings: AppSettings | None = None) -> MainWindow:
 
 
 def open_paths(window: MainWindow, paths: Sequence[str]) -> None:
-    """Command line files: open a project, import a recipe, or read a data file (dialog)."""
+    """Files from the command line or dropped on the window.
+
+    A project first (only one can be open: the first one; if opening it is cancelled or
+    fails, nothing else is opened), then recipes (imported into the library), then data
+    files, one reader dialog after the other. Folders are skipped with a message.
+    """
     project = window.project
     if not isinstance(project, ProjectController):
         return
+    projects: list[str] = []
+    recipes: list[str] = []
+    data: list[str] = []
     for path in paths:
+        if pathlib.Path(path).is_dir():
+            msg = str(_("{path} is a folder: open the files in it instead")).format(path=path)
+            window.app.notify(msg, "warning")
+            continue
         suffix = pathlib.Path(path).suffix.lower()
         if suffix == PROJECT_SUFFIX:
-            project.open(path)
+            projects.append(path)
         elif suffix == RECIPE_SUFFIX:
-            if isinstance(window.recipes, RecipeController):
-                window.recipes.import_file(path)
+            recipes.append(path)
         else:
-            project.open_data(path)
+            data.append(path)
+    if projects:
+        if len(projects) > 1:
+            msg = str(_("Only one project can be open: opening {path}")).format(
+                path=pathlib.Path(projects[0]).name
+            )
+            window.app.notify(msg, "warning")
+        if not project.open(projects[0]):
+            return
+    if recipes and isinstance(window.recipes, RecipeController):
+        for path in recipes:
+            window.recipes.import_file(path)
+    for path in data:
+        project.open_data(path)
 
 
 ICON_DIR = pathlib.Path(__file__).parent.parent / "resources" / "icons"

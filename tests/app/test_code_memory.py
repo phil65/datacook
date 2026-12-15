@@ -95,13 +95,23 @@ def test_memory_indicator_values(
 ) -> None:
     monkeypatch.setattr(fake, "memory", lambda: MemoryStats(int(1.2 * GB), 4 * GB, 2, 1))
     indicator.refresh()
-    assert indicator.text() == "Cache 1.2/4.0 GB · RSS 2.1 GB"
+    assert indicator.text() == "Cache 1.2 GB / 4.0 GB · RSS 2.1 GB"
     assert not indicator.over_budget
     monkeypatch.setattr(fake, "memory", lambda: MemoryStats(5 * GB, 4 * GB, 2, 1))
     app.bridge.memory_changed.emit()
-    assert indicator.text() == "Cache 5.0/4.0 GB · RSS 2.1 GB"
+    assert indicator.text() == "Cache 5.0 GB / 4.0 GB · RSS 2.1 GB"
     assert indicator.over_budget
     assert "2 steps in memory" in indicator.toolTip()
+
+
+def test_memory_indicator_small_cache_is_not_zero(
+    app: AppController, fake: FakeSession, indicator, monkeypatch
+) -> None:
+    """A few small tables (KB) used to show as "Cache 0.0/6.6 GB": the unit now fits."""
+    monkeypatch.setattr(fake, "memory", lambda: MemoryStats(612 * 1024, int(6.6 * GB), 9, 2))
+    monkeypatch.setattr(memoryindicator, "process_rss", lambda: 310 * 1024**2)
+    app.bridge.memory_changed.emit()
+    assert indicator.text() == "Cache 612.0 KB / 6.6 GB · RSS 310.0 MB"
 
 
 def test_memory_indicator_menu_and_free(app: AppController, fake: FakeSession, indicator) -> None:

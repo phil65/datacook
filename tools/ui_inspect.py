@@ -37,6 +37,8 @@ DEFAULT_SIZE = "1400x900"
 SETTLE_TIMEOUT_MS = 10_000
 ALL_SCENARIOS = (
     "empty",
+    "start",
+    "drop",
     "demo",
     "edit",
     "edit-filter",
@@ -56,6 +58,8 @@ ALL_SCENARIOS = (
     "ops-column-menu",
     "columns-menu",
 )
+EMPTY_SCENARIOS = ("empty", "start", "drop")
+"""Scenarios that start without the demo project (start screen)."""
 RECENT_DEMO = ("fill_missing", "sort_rows", "filter_rows", "groupby_aggregate")
 """Recently used ops shown in the `ops-*` scenarios."""
 
@@ -235,7 +239,7 @@ def _run_scenario(
         try:
             wait_settled(qapp, window)
 
-            if scenario != "empty":
+            if scenario not in EMPTY_SCENARIOS:
                 assert isinstance(window.project, ProjectController)
                 window.project.open(project_path)
                 wait_settled(qapp, window)
@@ -448,6 +452,59 @@ def _run_scenario(
                 for popup in (inner, sub, menu):
                     popup.close()
                 return captures, all_warnings
+
+            elif scenario == "start":  # the start screen with recent files (one missing)
+                window.app.state.update_settings(
+                    recent_files=(str(project_path), str(demo_dir / "old" / "gone.datacook")),
+                    recent_data_files=(
+                        str(demo_dir / "stores.csv"),
+                        str(demo_dir / "sales.parquet"),
+                    ),
+                )
+                wait_settled(qapp, window)
+
+            elif scenario == "drop":  # stores.csv dropped from the file manager
+                from prettyqt.qt import QtGui
+
+                assert isinstance(window.project, ProjectController)
+
+                def run_dialog(dialog: QtWidgets.QDialog) -> bool:
+                    assert isinstance(dialog, ReaderDialog)
+                    dialog.show()
+                    wait_until(
+                        lambda: dialog.viewer.holder.df is not None,
+                        timeout_ms=SETTLE_TIMEOUT_MS,
+                        app=qapp,
+                    )
+                    pump(qapp, 80)
+                    captures.append(
+                        capture(
+                            dialog,
+                            out_dir / f"{scenario}_dialog.png",
+                            scenario=scenario,
+                            target="dialog",
+                        )
+                    )
+                    return True
+
+                window.project.exec_dialog = run_dialog
+                mime = QtCore.QMimeData()
+                mime.setUrls([QtCore.QUrl.fromLocalFile(str(demo_dir / "stores.csv"))])
+                drop = QtGui.QDropEvent(
+                    QtCore.QPointF(window.rect().center()),
+                    QtCore.Qt.DropAction.CopyAction,
+                    mime,
+                    QtCore.Qt.MouseButton.LeftButton,
+                    QtCore.Qt.KeyboardModifier.NoModifier,
+                )
+                window.dropEvent(drop)
+                session = window.app.session
+                wait_until(
+                    lambda: bool(session.roots()),
+                    timeout_ms=SETTLE_TIMEOUT_MS,
+                    app=qapp,
+                )
+                wait_settled(qapp, window)
 
             elif scenario == "reader":
                 op = window.app.session.registry.get("read_csv")
