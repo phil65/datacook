@@ -4,11 +4,26 @@ DataCook is a desktop tool for exploring and transforming tables. Every operatio
 recorded as a step in a tree, so an analysis can be branched, replayed, saved as a project or
 exported as a Python script (and the script can be edited and read back).
 
-> **Status: being rebuilt** (phase 3 of the plan done: the new app). The new Qt app runs on
-> a Qt-free engine (`datacook.engine`): a tree of typed operation records, frames computed
-> on demand under a memory budget (pandas 3 with pyarrow dtypes), code generated from the
-> records and parsed back. The op catalogue is a starter set (24 ops, basic readers and
-> writers); porting the rest of the old catalogue in [`legacy/`](legacy/README.md) is next.
+![DataCook main window: tables, step tree, data view, operations and the generated code](https://raw.githubusercontent.com/phil65/datacook/main/docs/img/main-window.png)
+
+What it has:
+
+- **105 operations** in 16 categories: columns, rows, filters, missing values, text, date and
+  time, time series (resample, rolling windows, tolerance bands), categories, reshape (pivot,
+  unpivot, crosstab), merge / concat, statistics, machine learning (scikit-learn), custom code.
+- **Live preview**: every step is edited in a form next to the table; the table shows the
+  result before you apply it.
+- **Code both ways**: the code of every step is generated from its record; a script exports
+  the whole tree and reads back into steps.
+- **Recipes**: save a line of steps and run it on another table or on many files.
+- **Readers** for CSV (with auto-detect of separator, encoding, header), Parquet, Excel,
+  JSON, Feather / Arrow, SQLite and the clipboard; **plots**; an **IPython console** with the
+  table of a step.
+- Large tables: data is computed on demand and kept in a cache under a memory budget
+  (pandas 3 with Arrow dtypes), so a long tree of steps does not cost a copy per step.
+
+The engine (`datacook.engine`) has no Qt dependency and can be used from Python directly
+(see [Engine example](#engine-example)).
 
 ## Installation
 
@@ -76,13 +91,21 @@ record; the whole tree (or the path to one step) exports as a plain pandas scrip
 
 | Dock | What |
 |---|---|
+| Tables (left) | the current tables (the ends of the step lines): name, last step, shape; merge and concat offer them first |
 | Steps (left) | the tree: name, shape, size; badges for in memory / in use / computing / error. Right-click: rename, comment, branch, delete |
-| Data (center) | the table of the selected step, or the preview of the step being edited. Header click = display-only sort (a row order, no copy); "Add as sort step" turns it into a real step |
-| Parameters (right) | form of the step being added or edited, with a **live preview** of the first rows; Apply commits, Cancel / Esc discards |
+| Data (center) | the table of the selected step, or the preview of the step being edited. Header click = display-only sort (a row order, no copy); "Add as sort step" turns it into a real step. Right-click a column header: "Transform '<column>'" lists the operations for its type |
+| Operations (right) | every operation in a category tree with search; while adding or editing a step: its form, with a **live preview** of the first rows; Apply commits, Discard / Esc discards |
 | Columns (right, tab) | columns of the shown table (type, missing values, size) and statistics of the selected column |
+| Recipes (right, tab) | saved recipes: details, run on the selected step, run on files |
 | Code (bottom) | the generated script; the selected step's lines are highlighted |
 | Messages (bottom, tab) | errors of failing steps (click: go to the step), loads, exports, log |
+| Plot (bottom, tab) | plots of the selected step (line, scatter, histogram, box, heatmap; extra `plots`), saved with the step |
+| Console (bottom, tab) | IPython in its own process (extra `console`): "Send step" gives the table as `df`, "Add as step" turns console code into a step |
 | Status bar | memory: frame cache / budget and process RSS; click for the cached steps and "Free memory" |
+
+![Editing a step: the form with a live preview of the result](https://raw.githubusercontent.com/phil65/datacook/main/docs/img/edit-step.png)
+
+![Recipes: a saved line of steps, run on a step or on files](https://raw.githubusercontent.com/phil65/datacook/main/docs/img/recipes.png)
 
 **Memory model.** Only the selected step and its inputs are *pinned* (kept in memory while
 shown); every other computed table stays in the LRU cache until the budget (25 % of RAM by
@@ -98,6 +121,7 @@ on a worker. Undo / redo recompute what they need.
 | Ctrl+E | edit the selected step (parameters + preview) |
 | Esc | cancel the preview |
 | F2 / Del (in the tree) | rename / delete the selected step (with its subtree) |
+| Shift+Del (in the tree) | delete only the selected step, keep the steps after it |
 | Ctrl+Z / Ctrl+Shift+Z | undo / redo |
 | Ctrl+N / Ctrl+O / Ctrl+S / Ctrl+Shift+S | new / open / save / save as project |
 | Ctrl+Shift+O | open a data file |
@@ -140,6 +164,6 @@ uv run ruff check . && uv run ty check
 
 `uv run pytest` runs the app tests offscreen (`QT_QPA_PLATFORM=offscreen`), including a smoke
 test of the whole window (`tests/app/test_smoke.py`). See [AGENTS.md](AGENTS.md) for the
-layout and the rebuild status, [`src/datacook/app/README.md`](src/datacook/app/README.md) for
+layout and conventions, [`src/datacook/app/README.md`](src/datacook/app/README.md) for
 the app's internals. [`docs/feature-inventory.md`](docs/feature-inventory.md) lists every
 feature of the old app (git tag `pre-rework`) and where it went in the rework.

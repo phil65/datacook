@@ -2,22 +2,17 @@
 
 ## Overview
 
-DataCook (package `datacook`, PyPI name `DataCook`) is a desktop tool for interactive data
+DataCook (package `datacook`, PyPI name `datacook-app`) is a desktop tool for interactive data
 analysis on tables. Every transformation is recorded as code in a history tree, so a session
 can be replayed, branched or exported as a Python script.
 
-**Current state: being rebuilt.** The plan (owner's OSS workspace, `DATACOOK_PLAN.md`) moves to
-a Qt-free engine (tree of typed op records, code generated from them, frames materialized on
-demand) with a new Qt app on top (prettyqt + cutepandas). Phase status:
-
-| Phase | What | Status |
-|---|---|---|
-| 0 | Cut licensing / packaging / dead deps, move GUI + plugins to `legacy/`, rename `processanalyzer` -> `datacook`, copier-phil65 template | done |
-| 1 | Downstream: generic Qt -> prettyqt, dataframe-in-Qt -> cutepandas | open |
-| 2 | Engine (`datacook.engine`, Qt-free), format registry for readers / writers | done (starter op set) |
-| 3 | App with all main docks (design: `DATACOOK_APP_DESIGN.md`) | done (WPs A-F, 2026-11-25); checkpoint 1 demo |
-| 4 | Op catalogue port (on pandas 3) | WP4.1-4.7 done (general, missing values, text, date / time, categorical, reshape + combine, statistics); WP4.8 estimators open |
-| 5-7 | Plugins, AI, docs + release | open |
+**Current state:** released on PyPI as `datacook-app` (import package `datacook`), with
+standalone binaries on GitHub releases. The rebuild of the old app (plan: owner's OSS workspace,
+`DATACOOK_PLAN.md`, "Status and next steps" at its top) is done: a Qt-free engine (tree of typed
+op records, code generated from them and parsed back, frames materialized on demand) with a Qt
+app on top (prettyqt + cutepandas). 105 ops, recipes, plots, IPython console. Open: the plan's
+phase 6 (AI / MCP) and the open groups of the feature inventory (O4 group browser, O5 editing in
+views, O10-O12 autosave / settings / window layout).
 
 `datacook [project.datacook | data file]` (GUI script, or `python -m datacook.app`) starts the
 app; `tools/demo_data.py <dir>` writes sample data and a demo project. The old op catalogue
@@ -208,7 +203,6 @@ Docs: `documentation.yml` -> GitHub Pages.
   `"float32[pyarrow]"` etc. to keep arrow memory sharing.
 - Arrow memory: with the default pyarrow pool (jemalloc/mimalloc) RSS keeps freed memory;
   `ARROW_DEFAULT_MEMORY_POOL=system` for measurements.
-- The GitHub default branch is still `master`; work happens on `main`.
 - New UI strings: add the German translation (`uv run duty lang`, edit
   `locales/de/LC_MESSAGES/datacook.po`, compile) or `test_german_catalog_is_complete` fails.
 - Tests that close a `MainWindow` with unsaved changes rely on the autouse fixture in
