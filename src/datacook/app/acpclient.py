@@ -8,11 +8,15 @@ through a queued signal, in order.
 
 Flow: `connect(launch, cwd)` starts the agent (a local command over stdio, or a URL) and sends
 `initialize` (event `Connected`, with the MCP transports the agent takes); then
-`open_session(cwd, http=...)` creates the session (`SessionStarted`, or `AuthRequired`);
+`open_session(cwd, http=...)` creates the session (`SessionStarted`, or `AuthRequired`), or
+`resume_session(session_id, cwd, http=...)` continues an earlier one (`session/resume` without
+replay: the dock shows its own transcript; `SessionStarted(resumed=True)`, or `ResumeFailed`);
 `prompt(text)` sends a message, the agent's `session/update`s arrive as `Update`, its
 permission requests as `PermissionAsked` (answer with `answer(request_id, option_id)`),
 `cancel()` sends `session/cancel`. `Ended` says the connection is gone (`expected`: we
-stopped it; otherwise the exit code and the last stderr lines).
+stopped it; otherwise the exit code and the last stderr lines). `list_sessions(cwd)` reports
+the agent's saved sessions of a folder (`SessionsListed`), `delete_sessions(ids)` deletes them
+where the agent supports `session/delete`.
 
 DataCook's tools reach the agent over **MCP-over-ACP**: when the agent advertises
 `session.mcp.acp`, the FastMCP server from `mcp_factory()` (`datacook.mcp.create_server`
@@ -23,7 +27,10 @@ agents") the dock started, with its bearer token. Else the session has no tools 
 says so).
 
 The streams go through `aclientp.wrap_v1_compat`, so ACP v1 agents (most of the registry
-today) are driven through the same v2 client.
+today) are driven through the same v2 client. The compat layer maps `session/resume` onto v1
+`session/load` / `session/resume` and answers `session/list` with no sessions when the v1
+agent has none of them; it does not tell the client which of them a v1 agent has (the dock
+learns it from a refused resume).
 """
 
 import asyncio
@@ -44,14 +51,17 @@ from aclientp.schema.v2 import (
     CancelledPermissionOutcome,
     CancelSessionNotification,
     CloseSessionRequest,
+    DeleteSessionRequest,
     HttpHeader,
     Implementation,
     InitializeRequest,
+    ListSessionsRequest,
     LoginAuthRequest,
     McpServerHttp,
     NewSessionRequest,
     PromptRequest,
     RequestPermissionResponse,
+    ResumeSessionRequest,
     SelectedPermissionOutcome,
     SystemPrompt,
     TextContent,
@@ -86,6 +96,9 @@ shielded teardown: flush, graceful exit and terminate, 2 s each)."""
 STDERR_LINES = 20
 MCP_SERVER_NAME = "datacook"
 AUTH_REQUIRED = -32000
+METHOD_NOT_FOUND = -32601
+LIST_PAGES = 20
+"""Pages of `session/list` read at most (more: the list counts as unknown)."""
 
 
 # --- events (emitted on the loop thread) ----------------------------------------------------
@@ -121,6 +134,26 @@ class SessionStarted:
     tools: str | None
     """How the agent gets DataCook's tools: "acp", "http" or None (no tools)."""
     commands: tuple[tuple[str, str], ...] = ()
+    resumed: bool = False
+    """An earlier session continued (`resume_session`), not a new one."""
+
+
+@dataclass(frozen=True)
+class ResumeFailed:
+    """`session/resume` failed: the agent cannot continue that session."""
+
+    session_id: str
+    text: str
+    unsupported: bool
+    """The agent does not resume sessions at all (method not found)."""
+
+
+@dataclass(frozen=True)
+class SessionsListed:
+    """The agent's saved sessions of `cwd` (`session/list`; empty: none or not supported)."""
+
+    cwd: str
+    session_ids: frozenset[str]
 
 
 @dataclass(frozen=True)
@@ -279,6 +312,25 @@ class AcpClient:
         """Create a session in `cwd` (`http`: url + headers of the HTTP MCP fallback)."""
         return self._submit(self._open_session(cwd, http, system_prompt))
 
+    def resume_session(
+        self,
+        session_id: str,
+        cwd: pathlib.Path,
+        *,
+        http: tuple[str, dict[str, str]] | None = None,
+        system_prompt: str | None = None,
+    ) -> concurrent.futures.Future[Any]:
+        """Continue an earlier session (no replay); `ResumeFailed` if the agent cannot."""
+        return self._submit(self._open_session(cwd, http, system_prompt, resume=session_id))
+
+    def list_sessions(self, cwd: pathlib.Path) -> concurrent.futures.Future[Any]:
+        """The agent's saved sessions of `cwd` (event `SessionsListed`)."""
+        return self._submit(self._list_sessions(cwd))
+
+    def delete_sessions(self, session_ids: list[str]) -> concurrent.futures.Future[Any]:
+        """Delete saved sessions, if the agent supports `session/delete` (else nothing)."""
+        return self._submit(self._delete_sessions(session_ids))
+
     def prompt(self, text: str) -> concurrent.futures.Future[Any]:
         return self._submit(self._prompt(text))
 
@@ -302,9 +354,13 @@ class AcpClient:
     def login(self, method_id: str) -> concurrent.futures.Future[Any]:
         return self._submit(self._login(method_id))
 
-    def close_session(self) -> concurrent.futures.Future[Any]:
-        """Leave the current session (the agent keeps running)."""
-        return self._submit(self._close_session())
+    def close_session(self, session_id: str | None = None) -> concurrent.futures.Future[Any]:
+        """Leave the current session (the agent keeps running).
+
+        `session_id`: only that one (a resume the dock no longer wants: the current session
+        may be another by then).
+        """
+        return self._submit(self._close_session(session_id))
 
     def disconnect(self) -> concurrent.futures.Future[Any]:
         """End the agent (event `Ended` with `expected=True`)."""
@@ -454,6 +510,7 @@ class AcpClient:
         cwd: pathlib.Path,
         http: tuple[str, dict[str, str]] | None,
         system_prompt: str | None,
+        resume: str | None = None,
     ) -> None:
         conn = self._conn
         if conn is None:
@@ -469,11 +526,15 @@ class AcpClient:
             header_list = [HttpHeader(name=k, value=v) for k, v in headers.items()]
             servers.append(McpServerHttp(name=MCP_SERVER_NAME, url=url, headers=header_list))
             tools = "http"
-        request = NewSessionRequest(cwd=str(cwd), mcp_servers=servers)
+        prompt = None
         if system_prompt and self.supports("session.systemPrompt"):
-            request.system_prompt = SystemPrompt(
-                mode="append", content=[TextContent(text=system_prompt)]
-            )
+            prompt = SystemPrompt(mode="append", content=[TextContent(text=system_prompt)])
+        if resume is not None:
+            await self._resume(conn, resume, cwd, servers, prompt, tools)
+            return
+        request = NewSessionRequest(cwd=str(cwd), mcp_servers=servers)
+        if prompt is not None:
+            request.system_prompt = prompt
         try:
             response = await conn.new_session(request)
         except RequestError as e:
@@ -489,6 +550,72 @@ class AcpClient:
         self.session_id = response.session_id
         commands = response.available_commands if is_set(response.available_commands) else ()
         self._send(SessionStarted(response.session_id, tools, command_pairs(commands)))
+
+    async def _resume(
+        self,
+        conn: ClientSideConnection,
+        session_id: str,
+        cwd: pathlib.Path,
+        servers: list[Any],
+        prompt: SystemPrompt | None,
+        tools: str | None,
+    ) -> None:
+        request = ResumeSessionRequest(session_id=session_id, cwd=str(cwd), mcp_servers=servers)
+        if prompt is not None:
+            request.system_prompt = prompt
+        try:
+            response = await conn.resume_session(request)
+        except RequestError as e:
+            if e.code == AUTH_REQUIRED:
+                self._send(AuthRequired(error_text(e), auth(self._init, self._launch)))
+            else:
+                unsupported = e.code == METHOD_NOT_FOUND
+                self._send(ResumeFailed(session_id, error_text(e), unsupported))
+            return
+        except Exception as e:  # noqa: BLE001
+            if not self._stopping:
+                self._send(ResumeFailed(session_id, error_text(e), unsupported=False))
+            return
+        self.session_id = session_id
+        commands = response.available_commands if is_set(response.available_commands) else ()
+        self._send(SessionStarted(session_id, tools, command_pairs(commands), resumed=True))
+
+    async def _list_sessions(self, cwd: pathlib.Path) -> None:
+        conn = self._conn
+        if conn is None:
+            return
+        ids: set[str] = set()
+        cursor: str | None = None
+        seen: set[str] = set()
+        try:
+            for _page in range(LIST_PAGES):
+                request = ListSessionsRequest(cwd=str(cwd))
+                if cursor is not None:
+                    request.cursor = cursor
+                response = await asyncio.wait_for(conn.list_sessions(request), 10)
+                ids.update(s.session_id for s in response.sessions)
+                cursor = response.next_cursor if is_set(response.next_cursor) else None
+                if cursor is None:
+                    break
+                if cursor in seen:  # the same page again: not a complete list
+                    return
+                seen.add(cursor)
+            else:
+                return  # more pages than we read: incomplete, so no "Continue" check
+        except Exception as e:  # noqa: BLE001 - optional: no list, no "Continue" check
+            logger.debug("agent dock: session/list failed: %s", error_text(e))
+            return
+        self._send(SessionsListed(str(cwd), frozenset(ids)))
+
+    async def _delete_sessions(self, session_ids: list[str]) -> None:
+        conn = self._conn
+        if conn is None or not self.supports("session.delete"):
+            return
+        for session_id in session_ids:
+            with suppress(Exception):  # gone already, or the agent refused: nothing to do
+                await asyncio.wait_for(
+                    conn.delete_session(DeleteSessionRequest(session_id=session_id)), 5
+                )
 
     async def _prompt(self, text: str) -> None:
         conn, session = self._conn, self.session_id
@@ -532,10 +659,13 @@ class AcpClient:
             return
         self._send(LoggedIn(method_id))
 
-    async def _close_session(self) -> None:
-        self._close_permissions()
-        conn, session = self._conn, self.session_id
-        self.session_id = None
+    async def _close_session(self, session_id: str | None = None) -> None:
+        conn = self._conn
+        if session_id is None or session_id == self.session_id:
+            self._close_permissions()
+            session, self.session_id = self.session_id, None
+        else:
+            session = session_id
         if conn is None or session is None:
             return
         with suppress(Exception):  # left anyway

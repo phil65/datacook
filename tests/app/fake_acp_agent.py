@@ -5,6 +5,9 @@ The prompt's first word picks the turn:
 - `hello`: streams a message (two chunks), a thought, a plan, then ends the turn with usage;
 - `group`: a tool call that asks permission, then calls DataCook's `batch` tool (a filter and
   a group-by on the current step) over MCP-over-ACP (or HTTP, see below); rejected: no call;
+- `multi`: the same two steps as two `batch` calls in one turn (no permission asked);
+- `recall`: answers with the first message of this session ("RECALL: ..."; a resumed session
+  remembers the messages of the earlier process);
 - `tree`: calls the `tree` tool and answers with its text;
 - `wait`: streams "Working…" and waits until the turn is cancelled (`session/cancel`);
 - `crash`: writes a line to stderr and exits with code 3 in the middle of the turn;
@@ -14,13 +17,21 @@ The prompt's first word picks the turn:
 `FAKE_AGENT_MCP` (env): `acp` (default; also `http`), `http` (only http MCP servers: the
 tools are called over the in-app HTTP server), `none` (no MCP servers at all).
 `FAKE_AGENT_AUTH=1`: `session/new` fails with "auth required" until `auth/login`.
+`FAKE_AGENT_STORE` (env): a JSON file where sessions are saved (id -> cwd, prompts), so
+`session/list` / `session/resume` work across processes; without it nothing is saved.
+`FAKE_AGENT_RESUME=0`: `session/resume` is "method not found" (an agent that cannot resume);
+`session/list` then lists nothing (also with `FAKE_AGENT_LIST=0`: like a v1 agent through
+the compat layer). `session/delete` is advertised and deletes from the store.
 """
 
 import asyncio
 import json
 import os
+import pathlib
 import sys
+import time
 from typing import Any
+import uuid
 
 from aclientp.exceptions import RequestError
 from aclientp.mcp_over_acp import McpOverAcpCaller
@@ -31,9 +42,11 @@ from aclientp.schema.v2 import (
     AuthMethodAgent,
     AvailableCommandsUpdate,
     Command,
+    DeleteSessionResponse,
     IdleStateSessionUpdate,
     Implementation,
     InitializeResponse,
+    ListSessionsResponse,
     LoginAuthResponse,
     McpAcpCapabilities,
     McpCapabilities,
@@ -44,8 +57,11 @@ from aclientp.schema.v2 import (
     PlanItems,
     PlanUpdate,
     PromptResponse,
+    ResumeSessionResponse,
     RunningStateSessionUpdate,
     SessionCapabilities,
+    SessionDeleteCapabilities,
+    SessionInfo,
     SessionInfoUpdate,
     TextContent,
     ToolCallPermissionSubject,
@@ -61,6 +77,9 @@ from aclientp.v2.agent import Agent, AgentSideConnection
 
 MODE = os.environ.get("FAKE_AGENT_MCP", "acp")
 NEEDS_AUTH = os.environ.get("FAKE_AGENT_AUTH") == "1"
+STORE = os.environ.get("FAKE_AGENT_STORE")
+RESUME = os.environ.get("FAKE_AGENT_RESUME", "1") == "1"
+LIST = os.environ.get("FAKE_AGENT_LIST", "1") == "1"
 STEPS = json.loads(os.environ.get("FAKE_AGENT_STEPS", "null")) or [
     {"op": "filter_rows", "params": {"expr": "units > 1"}, "name": "Big orders"},
     {
@@ -77,7 +96,7 @@ class FakeAgent(Agent):
         self.conn = conn
         self.caller = McpOverAcpCaller(client_info={"name": "fake-agent", "version": "1"})
         self.servers: list[Any] = []
-        self.session = "fake-session-1"
+        self.session = ""
         self.logged_in = not NEEDS_AUTH
         self.cancelled = asyncio.Event()
         self.turns: set[asyncio.Task[None]] = set()
@@ -93,7 +112,9 @@ class FakeAgent(Agent):
         response = InitializeResponse(
             protocol_version=2,
             info=Implementation(name="fake-agent", title="Fake agent", version="1.0"),
-            capabilities=AgentCapabilities(session=SessionCapabilities(mcp=mcp)),
+            capabilities=AgentCapabilities(
+                session=SessionCapabilities(mcp=mcp, delete=SessionDeleteCapabilities())
+            ),
         )
         if NEEDS_AUTH:
             response.auth_methods = [
@@ -111,8 +132,36 @@ class FakeAgent(Agent):
         if not self.logged_in:
             raise RequestError.auth_required({"message": "Log in to Fake agent first."})
         self.servers = list(params.mcp_servers) if params.mcp_servers else []
+        self.session = f"fake-session-{uuid.uuid4().hex[:8]}"
+        _save_session(self.session, {"cwd": params.cwd, "prompts": []})
         commands = [Command(name="summary", description="Summarize the table")]
         return NewSessionResponse(session_id=self.session, available_commands=commands)
+
+    async def resume_session(self, params: Any) -> ResumeSessionResponse:
+        if not RESUME:
+            raise RequestError.method_not_found("session/resume")
+        if params.session_id not in _load_store():
+            raise RequestError.session_not_found(params.session_id)
+        self.servers = list(params.mcp_servers) if params.mcp_servers else []
+        self.session = params.session_id
+        commands = [Command(name="summary", description="Summarize the table")]
+        return ResumeSessionResponse(available_commands=commands)
+
+    async def list_sessions(self, params: Any) -> ListSessionsResponse:
+        if not (RESUME and LIST):
+            return ListSessionsResponse(sessions=[])
+        sessions = [
+            SessionInfo(session_id=sid, cwd=data["cwd"])
+            for sid, data in _load_store().items()
+            if not params.cwd or data["cwd"] == params.cwd
+        ]
+        return ListSessionsResponse(sessions=sessions)
+
+    async def delete_session(self, params: Any) -> DeleteSessionResponse:
+        store = _load_store()
+        store.pop(params.session_id, None)
+        _write_store(store)
+        return DeleteSessionResponse()
 
     async def close_session(self, params: Any) -> Any:
         from aclientp.schema.v2 import CloseSessionResponse
@@ -123,6 +172,10 @@ class FakeAgent(Agent):
         text = " ".join(b.text for b in params.prompt if getattr(b, "type", "") == "text")
         self.messages += 1
         self.text = text
+        store = _load_store()
+        if self.session in store:
+            store[self.session]["prompts"].append(text)
+            _write_store(store)
         self.cancelled.clear()
         task = asyncio.create_task(self.turn(text.strip().split(" ")[0].lower()))
         self.turns.add(task)
@@ -188,7 +241,7 @@ class FakeAgent(Agent):
                 tool_call_id=call, title="Add steps", kind="edit", status="pending"
             )
         )
-        response = await self.conn.request_permission(_permission(call))
+        response = await self.conn.request_permission(_permission(call, self.session))
         option = getattr(response.outcome, "option_id", None)
         if option != "allow":
             await self.send(ToolCallSessionUpdate(tool_call_id=call, status="failed"))
@@ -205,6 +258,26 @@ class FakeAgent(Agent):
             ToolCallSessionUpdate(tool_call_id=call, status="completed", raw_output=result)
         )
         await self.say("I added a filter and a group-by.")
+        await self.end()
+
+    async def turn_multi(self) -> None:
+        for i, step in enumerate(STEPS):
+            call = f"call-batch-{i}"
+            await self.send(
+                ToolCallSessionUpdate(
+                    tool_call_id=call, title="Add a step", kind="edit", status="in_progress"
+                )
+            )
+            result = await self.call_tool("batch", {"steps": [step]}, call)
+            await self.send(
+                ToolCallSessionUpdate(tool_call_id=call, status="completed", raw_output=result)
+            )
+        await self.say(f"I added {len(STEPS)} steps, one at a time.")
+        await self.end()
+
+    async def turn_recall(self) -> None:
+        prompts = _load_store().get(self.session, {}).get("prompts", [])
+        await self.say("RECALL: " + (prompts[0] if prompts else "nothing"))
         await self.end()
 
     async def turn_tree(self) -> None:
@@ -265,11 +338,40 @@ class FakeAgent(Agent):
         return {"error": "no MCP server"}
 
 
-def _permission(call: str) -> Any:
+def _load_store() -> dict[str, Any]:
+    if not STORE:
+        return {}
+    try:
+        return json.loads(pathlib.Path(STORE).read_text(encoding="utf-8"))
+    except FileNotFoundError, ValueError:
+        return {}
+
+
+def _write_store(store: dict[str, Any]) -> None:
+    if STORE:  # atomic: tests read it while the agent writes
+        tmp = pathlib.Path(f"{STORE}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(store), encoding="utf-8")
+        for _attempt in range(50):  # Windows: no replace while the test reads the file
+            try:
+                tmp.replace(STORE)
+            except PermissionError:
+                time.sleep(0.02)
+            else:
+                return
+        tmp.replace(STORE)
+
+
+def _save_session(session_id: str, data: dict[str, Any]) -> None:
+    store = _load_store()
+    store[session_id] = data
+    _write_store(store)
+
+
+def _permission(call: str, session: str) -> Any:
     from aclientp.schema.v2 import RequestPermissionRequest
 
     return RequestPermissionRequest(
-        session_id="fake-session-1",
+        session_id=session,
         title="Add 2 steps to the project?",
         description="A **filter** and a **group-by**.",
         subject=ToolCallPermissionSubject(

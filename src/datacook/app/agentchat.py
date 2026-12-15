@@ -4,16 +4,28 @@ Needs the extra `agents` (aclientp + prettyqt's chat widget); `docks/agentchat.p
 the dock and shows how to get the extra without it.
 
 - `AgentChat` (the dock widget): a header (the agent: opens the setup dialog
-  `widgets/agentsetup.py`; New chat; Stop agent) above prettyqt's `ChatWidget`.
+  `widgets/agentsetup.py`; History; New chat; Stop agent) above prettyqt's `ChatWidget`.
 - `AgentController`: the `acpclient.AcpClient` (agent process, ACP v2 over aclientp, its own
   asyncio thread) and what its events do in the chat (`ChatAdapter`). Events reach the GUI
   thread through a queue and a queued wake-up signal (`_Relay`), in order.
 - `DockBackend`: DataCook's MCP tools (`datacook.mcp.create_server`) on the running app, served
   to the agent over MCP-over-ACP (fallback: the in-app HTTP server, `agentserver.py`). Each
-  agent batch is one undo step; the dock adds a card for it ("Agent added 2 steps: …") with
-  **Keep** (resolves the card) and **Undo** (undoes that batch through the undo stack; later
-  agent batches on top of it go with it, a user change on top stops it), and the batch's
-  last new step becomes the current one.
+  agent batch is one undo step, and the batch's last new step becomes the current one. The
+  dock adds **one card per agent turn** ("Agent added 5 steps: …"; the batches of one prompt
+  until the agent is idle again) with **Keep** (resolves the card) and **Undo** (undoes all of
+  the turn's batches through the undo stack, newest first; later agent batches on top of them
+  go with them, a user change on top or in between stops it). Edit > Undo of some of them
+  shows "Partly undone" on the card. Batches outside a turn of the dock's agent (another
+  agent connected to "Serve to agents" over HTTP: MCP has no turns) get a card each: the
+  batch is the only unit such a client declares, and a time window would merge unrelated
+  changes of two agents or split one long turn.
+- History (`agenthistory.py`, Qt-free): each conversation's transcript is kept per project
+  (texts, tool call titles, card outcomes; no table data; `AppSettings.agent_history`). The
+  header's History menu lists the project's conversations: one of the agent chosen now is
+  continued with ACP `session/resume` (the transcript shown, no replay), unless the agent is
+  known not to resume or its `session/list` lacks it; others (or a failed resume) are shown
+  read-only above a separator ("the agent doesn't remember it"), the next message starts a
+  fresh session.
 - `ChatAdapter`: ACP v2 session updates -> chat entries (messages, thoughts, tool calls,
   plans, permission requests, slash commands, running / idle, usage footer, session title).
 
@@ -41,10 +53,10 @@ from prettyqt.custom_widgets.chat import (
 )
 from prettyqt.qt import QtCore, QtGui, QtWidgets
 
-from datacook.app import acpclient, agentconfig
+from datacook.app import acpclient, agentconfig, agenthistory
 from datacook.app.agentserver import AppBackend
 from datacook.engine import edits
-from datacook.i18n import _
+from datacook.i18n import N_, _, translate
 
 
 if TYPE_CHECKING:
@@ -60,6 +72,57 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# prettyqt's chat widget texts (`prettyqt.custom_widgets.chat.MESSAGES`), translated through
+# `translate`; listed so that the gettext scan keeps them in our catalog
+# (`tests/app/test_agentchat.py` checks the list is complete).
+PRETTYQT_CHAT_LABELS = (
+    N_("You"),
+    N_("Assistant"),
+    N_("System"),
+    N_("Tool"),
+    N_("Copy message"),
+    N_("Copy code block"),
+    N_("Thinking…"),
+    N_("Thought"),
+    N_("Thought for {seconds} s"),
+    N_("Pending"),
+    N_("Running"),
+    N_("Paused"),
+    N_("Done"),
+    N_("Failed"),
+    N_("Cancelled"),
+    N_("Read"),
+    N_("Edit"),
+    N_("Delete"),
+    N_("Move"),
+    N_("Search"),
+    N_("Execute"),
+    N_("Think"),
+    N_("Fetch"),
+    N_("Switch mode"),
+    N_("Other"),
+    N_("Show input and output"),
+    N_("Input"),
+    N_("Output"),
+    N_("Changes"),
+    N_("Tool call: {title} ({status})"),
+    N_("✓ {option}"),
+    N_("Plan"),
+    N_("In progress"),
+    N_("Completed"),
+    N_("high priority"),
+    N_("medium priority"),
+    N_("low priority"),
+    N_("{status}, {priority}"),
+    N_("{done} / {total}"),
+    N_("Jump to latest"),
+    N_("Message…"),
+    N_("Send (Enter); new line: Shift+Enter"),
+    N_("Stop"),
+    N_("Waiting for your answer above…"),
+    N_("Copy"),
+)
+
 SYSTEM_PROMPT = """\
 You work inside DataCook, a desktop app for table analysis, next to the user. Use the \
 `datacook` MCP tools: they work on the project the user has open. Every step you add shows up \
@@ -68,6 +131,9 @@ batches. "This table" is the step the user selected (`tree` and `inspect` name i
 over custom code."""
 """Sent as the session's system prompt (append) when the agent supports one."""
 
+HISTORY_MENU_ENTRIES = 15
+"""Conversations listed in the History menu."""
+HISTORY_LABEL_CHARS = 60
 CANCEL_GRACE_MS = 8000
 """After Stop: the chat goes idle by itself if the agent does not confirm in this time."""
 INPUT_LIMIT = 4000
@@ -218,10 +284,8 @@ class ChatAdapter:
                 case "refusal":
                     self.view.add_message("system", str(_("The agent refused to continue.")))
         elif state in ("running", "requires_action"):
-            self.chat.set_state(state)
-            if state == "requires_action":
-                self.chat.set_placeholder_text(str(_("Waiting for your answer above…")))
-            else:
+            self.chat.set_state(state)  # requires_action: prettyqt's "Waiting for your answer"
+            if state == "running":
                 self.chat.set_placeholder_text(placeholder())
 
     def tool_call(self, update: Any) -> None:
@@ -301,13 +365,59 @@ class DockBackend(AppBackend):
 
 
 class BatchCard:
-    """Keep / Undo card of one agent batch (one command on the undo stack)."""
+    """Keep / Undo card of one agent turn (its batches: commands on the undo stack)."""
 
-    def __init__(self, card: ChatCard, command: QtGui.QUndoCommand) -> None:
+    def __init__(
+        self,
+        card: ChatCard,
+        command: QtGui.QUndoCommand,
+        applied: Sequence[Edit],
+        turn: int | None,
+    ) -> None:
         self.card = card
-        self.command = command
+        self.commands: list[QtGui.QUndoCommand] = [command]
+        self.edits: list[Edit] = list(applied)
+        self.turn = turn
+        """The agent turn (None: a batch outside a turn, e.g. another agent over HTTP)."""
+        self.kept = False
         self.state = "open"
-        """open, kept, undone or closed (the project changed)."""
+        """open, kept, partial (some batches undone), undone or closed (project changed)."""
+
+    @property
+    def command(self) -> QtGui.QUndoCommand:
+        """The first batch's command."""
+        return self.commands[0]
+
+
+class HistorySeparator(QtWidgets.QFrame):
+    """A line with a centred text between an earlier conversation and the live one."""
+
+    def __init__(self, text: str, parent: QtWidgets.QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("agent-history-separator")
+        self.label = QtWidgets.QLabel(text, self)
+        self.label.setObjectName("agent-history-separator-text")
+        self.label.setWordWrap(True)
+        self.label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+        palette = self.label.palette()
+        palette.setColor(
+            QtGui.QPalette.ColorRole.WindowText,
+            palette.color(QtGui.QPalette.ColorGroup.Disabled, QtGui.QPalette.ColorRole.WindowText),
+        )
+        self.label.setPalette(palette)
+        layout = QtWidgets.QHBoxLayout(self)
+        layout.setContentsMargins(0, 6, 0, 6)
+        for widget in (self._line(), self.label, self._line()):
+            layout.addWidget(widget, 1 if widget is not self.label else 3)
+
+    def _line(self) -> QtWidgets.QFrame:
+        line = QtWidgets.QFrame(self)
+        line.setFrameShape(QtWidgets.QFrame.Shape.HLine)
+        line.setFrameShadow(QtWidgets.QFrame.Shadow.Sunken)
+        return line
+
+    def text(self) -> str:
+        return self.label.text()
 
 
 class _Relay(QtCore.QObject):
@@ -380,12 +490,28 @@ class AgentController(QtCore.QObject):
         self.phase = "off"
         """off (not started), starting, connected (no session), session, ended."""
         self.agent_name: str | None = None
+        self.agent_version = ""
         self.tools: str | None = None
         self.transports: frozenset[str] = frozenset()
         self.pending: list[str] = []
         """Messages sent before the session was ready."""
         self.cards: list[BatchCard] = []
         self._batches = 0
+        self._turn = 0
+        """Prompts sent (the current or last turn's number)."""
+        self._turn_open = False
+        """A prompt of ours runs: its batches share a card."""
+        self.history = agenthistory.HistoryStore(agenthistory.default_folder())
+        self.conversation: agenthistory.Conversation | None = None
+        """The live conversation's record (from its first message; continued: the old one)."""
+        self._recorder: agenthistory.Recorder | None = None
+        self._history_key: str | None = None
+        self._resume: agenthistory.Conversation | None = None
+        """A conversation to continue: the next session is `session/resume` of it."""
+        self.listed: dict[str, frozenset[str]] = {}
+        """The running agent's saved sessions per folder (`session/list`)."""
+        self.confirm_clear: Callable[[int], bool] = self._confirm_clear
+        """Hook: ask before deleting the project's history (the number of conversations)."""
         self._cwd: pathlib.Path | None = None
         self._http: Any = None
         """The "Serve to agents" server, when the agent gets the tools over HTTP."""
@@ -423,8 +549,11 @@ class AgentController(QtCore.QObject):
                 "system", str(_("Choose an agent first (the agent button above)."))
             )
             return
+        self._turn += 1
+        self._turn_open = True
         self.chat.set_state("running")
         if self.phase == "session":
+            self._record_user(text)
             self.client.prompt(text)
             return
         self.pending.append(text)
@@ -464,9 +593,11 @@ class AgentController(QtCore.QObject):
             self.phase = "connected"
         self.session_id = None
         self.tools = None
+        self._resume = None
         self._watch_http(False)
         self.pending.clear()
         self._cancel_timer.stop()
+        self._end_turn()
         self.chat.set_state("idle")
         self.chat.set_placeholder_text(placeholder())
         self.status_changed.emit()
@@ -477,23 +608,32 @@ class AgentController(QtCore.QObject):
         self.phase = "ended"
         self.session_id = None
         self.tools = None
+        self._resume = None
+        self.listed.clear()
+        self._end_conversation()  # its session ends with the agent: the next one is new
         self._watch_http(False)
         self.pending.clear()
         self._cancel_timer.stop()
+        self._end_turn()
         self.chat.set_state("idle")
         self.chat.set_placeholder_text(placeholder())
         self.view.add_message("system", text)
         self.status_changed.emit()
 
     def new_chat(self) -> None:
+        self._clear_chat()
+        self.welcome()
+        self.status_changed.emit()
+
+    def _clear_chat(self) -> None:
+        """Leave the session and empty the chat (the conversation's record ends)."""
         self._leave_session()
         self._close_cards(str(_("Chat closed")))
+        self._end_conversation()
         self.cards.clear()
         self.view.clear()
         self.adapter.reset()
         self.chat.set_state("idle")
-        self.welcome()
-        self.status_changed.emit()
 
     def stop_agent(self) -> None:
         """End the agent process (the next message starts it again)."""
@@ -504,6 +644,9 @@ class AgentController(QtCore.QObject):
     def shutdown(self) -> None:
         """The window closes: end the agent and the client's thread."""
         self._closing = True  # events still queued must not start anything (HTTP server)
+        self._end_conversation()
+        with contextlib.suppress(RuntimeError, TypeError):  # the stack goes with the app
+            self.app.commands.undo_stack.indexChanged.disconnect(self._refresh_cards)
         self.relay.close()
         self.client.close(pump=QtCore.QCoreApplication.processEvents)
         self.backend.close()
@@ -534,14 +677,39 @@ class AgentController(QtCore.QObject):
             case acpclient.Connected():
                 self.phase = "connected"
                 self.agent_name = event.agent
+                self.agent_version = event.version
                 self.transports = event.transports
+                self.listed.clear()
+                if agent := self.app.state.settings.agent:
+                    self.history.agent_seen(agent, event.version)
                 self.view.set_role_name("assistant", event.agent)
                 self._open_session()
+                self.client.list_sessions(self.cwd())
+            case acpclient.SessionsListed():
+                if event.session_ids:  # empty: none, or not supported (v1): unknown
+                    old = self.listed.get(event.cwd, frozenset())
+                    self.listed[event.cwd] = old | event.session_ids
+            case acpclient.ResumeFailed():
+                self.resume_failed(event)
             case acpclient.SessionStarted():
+                resume = self._resume
+                if event.resumed and (resume is None or resume.session_id != event.session_id):
+                    self.client.close_session(event.session_id)  # left meanwhile
+                    return
                 self.phase = "session"
                 self.session_id = event.session_id
                 self.adapter.sessions += 1
                 self.tools = event.tools
+                cwd = str(self._cwd) if self._cwd is not None else None
+                if cwd in self.listed:  # the list is from the start: ours since count too
+                    self.listed[cwd] = self.listed[cwd] | {event.session_id}
+                if event.resumed:
+                    self._resume = None
+                    self.separator(_("Continued: the agent remembers this conversation"))
+                if self.conversation is not None:
+                    self.conversation.session_id = event.session_id
+                    self.conversation.agent_name = self.agent_name or ""
+                    self._save()
                 self._watch_http(event.tools == "http")
                 self.chat.set_commands(dict(event.commands))
                 if event.tools is None:
@@ -557,6 +725,7 @@ class AgentController(QtCore.QObject):
                     )
                 pending, self.pending = self.pending, []
                 for text in pending:
+                    self._record_user(text)  # now: it goes to this session
                     self.client.prompt(text)
                 self.chat.set_state("running" if pending else "idle")
             case acpclient.AuthRequired():
@@ -569,9 +738,14 @@ class AgentController(QtCore.QObject):
             case acpclient.Update():
                 if event.session_id != self.session_id:
                     return  # an old session's (new chat, other project)
-                if event.update.session_update == "state_update" and event.update.state == "idle":
+                update = event.update
+                idle = update.session_update == "state_update" and update.state == "idle"
+                if idle:
                     self._cancel_timer.stop()
-                self.adapter.apply(event.update)
+                self.adapter.apply(update)
+                self._record_update(update)
+                if idle:
+                    self._end_turn()
             case acpclient.PermissionAsked():
                 if event.request.session_id != self.session_id:
                     self.client.answer(event.request_id, None)
@@ -582,7 +756,7 @@ class AgentController(QtCore.QObject):
                 if entry in self.view:
                     card = self.view.get_widget(entry)
                     if isinstance(card, PermissionCard) and not card.is_resolved():
-                        card.set_cancelled(str(_("Cancelled")))
+                        card.set_cancelled()
             case acpclient.Failed():
                 self.failed(event)
             case acpclient.Ended():
@@ -593,6 +767,13 @@ class AgentController(QtCore.QObject):
         http: tuple[str, dict[str, str]] | None = None
         if "acp" not in self.transports and "http" in self.transports:
             http = self._http_server()
+        resume = self._resume
+        if resume is not None and resume.session_id:
+            self._cwd = pathlib.Path(resume.cwd) if resume.cwd else self.cwd()
+            self.client.resume_session(
+                resume.session_id, self._cwd, http=http, system_prompt=SYSTEM_PROMPT
+            )
+            return
         self._cwd = self.cwd()
         self.client.open_session(self._cwd, http=http, system_prompt=SYSTEM_PROMPT)
 
@@ -643,6 +824,7 @@ class AgentController(QtCore.QObject):
                 self.view.add_message(
                     "system", str(_("The agent did not take it: {error}")).format(error=event.text)
                 )
+        self._end_turn()
         self.chat.set_state("idle")
 
     def ended(self, event: acpclient.Ended) -> None:
@@ -652,8 +834,12 @@ class AgentController(QtCore.QObject):
         self.phase = "ended"
         self.session_id = None
         self.tools = None
+        self._resume = None
+        self.listed.clear()
+        self._end_conversation()  # its session ends with the agent: the next one is new
         self._watch_http(False)
         self.pending.clear()
+        self._end_turn()
         self.chat.set_state("idle")
         self.chat.set_placeholder_text(placeholder())
         self._cancel_timer.stop()
@@ -762,7 +948,6 @@ class AgentController(QtCore.QObject):
             description=description or "",
         )
         self.chat.set_state("requires_action")
-        self.chat.set_placeholder_text(str(_("Waiting for your answer above…")))
 
     def _on_permission(self, entry: str, option_id: str) -> None:
         if entry.startswith("permission:"):
@@ -772,97 +957,341 @@ class AgentController(QtCore.QObject):
 
     # --- agent batches: Keep / Undo -------------------------------------------------------------
     def batch_committed(self, applied: Sequence[Edit], command: QtGui.QUndoCommand) -> None:
-        """An agent batch went onto the undo stack (GUI thread): its Keep / Undo card."""
+        """An agent batch went onto the undo stack (GUI thread): the turn's Keep / Undo card."""
+        turn = self._turn if self._turn_open else None
+        last = self.cards[-1] if self.cards else None
+        if turn is not None and last is not None and last.turn == turn and last.state == "open":
+            last.commands.append(command)
+            last.edits.extend(applied)
+            self._describe(last)
+            self._card_changed(last)
+            return
+        card = ChatCard("", "", icon="mdi.source-branch")
+        self._batches += 1
+        card.setObjectName(f"agent-batch-{self._batches}")
+        entry = BatchCard(card, command, applied, turn)
+        keep = card.add_action(str(_("Keep")), lambda: self.keep(entry), primary=True)
+        keep.setObjectName("agent-keep")
+        undo = card.add_action(str(_("Undo")), lambda: self.undo(entry))
+        undo.setObjectName("agent-undo")
+        undo.setToolTip(str(_("Undo these changes (and later agent changes after them)")))
+        self._describe(entry)
+        self.cards.append(entry)
+        self.view.add_card(card, id=f"batch-{self._batches}")
+        self._card_changed(entry)
+
+    def _describe(self, entry: BatchCard) -> None:
+        """The card's title and text from all its batches' edits."""
         session = cast("Session", self.app.session)
         registry = session.registry
         names: list[str] = []
-        for edit in applied:
+        for edit in entry.edits:
             node = session.get(edit.node_id)
             if node is None:
                 continue
             title = str(registry[node.op_id].title) if node.op_id in registry else node.op_id
             names.append(node.name or title)
-        added = sum(isinstance(e, edits.AddStep) for e in applied)
-        if added == len(applied):
+        if all(isinstance(e, edits.AddStep) for e in entry.edits):
+            added = len({e.node_id for e in entry.edits})
             title = (
                 str(_("Agent added a step"))
                 if added == 1
                 else str(_("Agent added {count} steps")).format(count=added)
             )
         else:
-            count = len({e.node_id for e in applied})
+            count = len({e.node_id for e in entry.edits})
             title = (
                 str(_("Agent changed a step"))
                 if count == 1
                 else str(_("Agent changed {count} steps")).format(count=count)
             )
-        text = ", ".join(dict.fromkeys(names))
-        card = ChatCard(title, text, icon="mdi.source-branch")
-        self._batches += 1
-        card.setObjectName(f"agent-batch-{self._batches}")
-        entry = BatchCard(card, command)
-        keep = card.add_action(str(_("Keep")), lambda: self.keep(entry), primary=True)
-        keep.setObjectName("agent-keep")
-        undo = card.add_action(str(_("Undo")), lambda: self.undo(entry))
-        undo.setObjectName("agent-undo")
-        undo.setToolTip(str(_("Undo these changes (and later agent changes after them)")))
-        self.cards.append(entry)
-        self.view.add_card(card, id=f"batch-{self._batches}")
+        entry.card.set_title(title)
+        entry.card.set_text(", ".join(dict.fromkeys(names)))
 
     def keep(self, entry: BatchCard) -> None:
+        entry.kept = True
         entry.state = "kept"
         entry.card.set_resolved(str(_("Kept")))
+        self._card_changed(entry)
 
     def _index(self, command: QtGui.QUndoCommand) -> int | None:
         stack = self.app.commands.undo_stack
         return next((i for i in range(stack.count()) if stack.command(i) is command), None)
 
+    def _applied(self, entry: BatchCard) -> list[int]:
+        """Stack indices of the card's batches that are applied now."""
+        top = self.app.commands.undo_stack.index()
+        return [i for c in entry.commands if (i := self._index(c)) is not None and i < top]
+
     def undo(self, entry: BatchCard) -> bool:
-        """Undo the batch (and agent batches on top of it); not past a change of the user."""
+        """Undo the turn's batches (and agent batches on top); not past a change of the user."""
         stack = self.app.commands.undo_stack
-        index = self._index(entry.command)
-        if index is None or index >= stack.index():
+        applied = self._applied(entry)
+        if not applied:
             self._refresh_cards()
             return False
-        ours = {id(card.command) for card in self.cards}
-        for i in range(index + 1, stack.index()):
+        lowest = min(applied)
+        ours = {id(c) for card in self.cards for c in card.commands}
+        for i in range(lowest + 1, stack.index()):
             if id(stack.command(i)) not in ours:
-                entry.card.note_label.setText(
+                entry.card.set_note(
                     str(_("Changes made after it are in the way: undo them first (Edit > Undo)."))
                 )
-                entry.card.note_label.setVisible(True)
                 return False
-        stack.setIndex(index)  # `indexChanged` resolves the cards (this one: "Undone")
+        stack.setIndex(lowest)  # newest first; `indexChanged` resolves the cards ("Undone")
         self._refresh_cards()
         return True
 
     def _refresh_cards(self, *_args: object) -> None:
-        stack = self.app.commands.undo_stack
         for entry in self.cards:
-            if entry.state == "closed":
-                continue
-            index = self._index(entry.command)
-            applied = index is not None and index < stack.index()
-            card = entry.card
-            if index is None and entry.state in ("open", "kept"):
-                # an applied command only leaves the stack when it is cleared (new project)
-                card.set_resolved(str(_("Project closed")))
-                entry.state = "closed"
-            elif not applied and entry.state in ("open", "kept"):
-                if entry.state == "kept":
+            if entry.state != "closed" and self._refresh_card(entry):
+                self._card_changed(entry)
+
+    def _refresh_card(self, entry: BatchCard) -> bool:
+        """The card's state from its batches on the undo stack; whether it changed."""
+        card = entry.card
+        total = len(entry.commands)
+        on_stack = [i for c in entry.commands if (i := self._index(c)) is not None]
+        applied = len(self._applied(entry))
+        before = entry.state
+        if not on_stack and entry.state != "undone":
+            # an applied command only leaves the stack when it is cleared (new project)
+            card.set_resolved(str(_("Project closed")))
+            entry.state = "closed"
+        elif applied == total:
+            if entry.state in ("undone", "partial"):
+                # Keep / Undo again: the user decides anew about the redone changes
+                card.reopen(str(_("Redone (Edit > Redo)")))
+                entry.kept = False
+                entry.state = "open"
+        elif applied == 0:
+            if entry.state != "undone":
+                if entry.kept:
                     card.set_resolved(str(_("Kept, then undone (Edit > Undo)")))
                 else:
                     card.set_resolved(str(_("Undone")))
                 entry.state = "undone"
-            elif applied and entry.state == "undone":
-                card.set_resolved(str(_("Redone (Edit > Redo)")))
-                entry.state = "kept"
+        else:
+            text = str(_("Partly undone (Edit > Undo): {count} of {total} changes")).format(
+                count=total - applied, total=total
+            )
+            if card.get_note() == text:
+                return False
+            if entry.kept:
+                card.set_resolved(text)
+            else:
+                card.reopen(text)  # Undo undoes the rest, Keep keeps it
+            entry.state = "partial"
+            return True
+        return entry.state != before
 
     def _close_cards(self, note: str) -> None:
         for entry in self.cards:
-            if entry.state == "open":
+            if entry.state in ("open", "partial") and not entry.kept:
                 entry.card.set_resolved(note)
-            entry.state = "closed"
+            if entry.state != "closed":
+                entry.state = "closed"
+                self._card_changed(entry)
+
+    def _card_changed(self, entry: BatchCard) -> None:
+        """Record the card in the conversation's history."""
+        if self._recorder is None:
+            return
+        card = entry.card
+        note = card.get_note()
+        self._recorder.card(card.objectName(), card.get_title(), card.get_text(), note)
+        self._save()
+
+    # --- history --------------------------------------------------------------------------------
+    def _end_turn(self) -> None:
+        if self._turn_open:
+            self._turn_open = False
+            self._save()
+
+    def history_key(self) -> str:
+        """This project's key in the history (`agenthistory.project_key`)."""
+        project = getattr(self.window, "project", None)
+        return agenthistory.project_key(getattr(project, "path", None), self.cwd())
+
+    def keeps_history(self) -> bool:
+        return self.app.state.settings.agent_history
+
+    def _record_user(self, text: str) -> None:
+        if not self.keeps_history():
+            return  # nothing recorded, also not in memory
+        if self.conversation is None:
+            settings = self.app.state.settings
+            self.conversation = agenthistory.Conversation(
+                agent=settings.agent,
+                agent_name=self.agent_name or agentconfig.choice_name(settings) or "",
+                session_id=self.session_id,
+                cwd=str(self.cwd()),
+            )
+            self._recorder = agenthistory.Recorder(self.conversation)
+            self._history_key = self.history_key()
+        assert self._recorder is not None
+        self._recorder.user(text)
+        self._save()
+
+    def _record_update(self, update: Any) -> None:
+        recorder = self._recorder
+        if recorder is None:
+            return
+        match update.session_update:
+            case "agent_message_chunk" | "agent_message":
+                ref = self.adapter.entry("agent", update.message_id)
+            case "tool_call_update":
+                ref = self.adapter.entry("tool", update.tool_call_id)
+            case _:
+                ref = ""
+        recorder.update(update, ref)
+
+    def _save(self) -> None:
+        conversation, key = self.conversation, self._history_key
+        if conversation is None or key is None or not self.keeps_history():
+            return
+        self.history.save(key, conversation)
+
+    def _end_conversation(self) -> None:
+        self._save()
+        self.conversation = None
+        self._recorder = None
+        self._history_key = None
+
+    def project_path_changed(self, *_args: object) -> None:
+        """The project was saved under a (new) name: its open conversation goes with it."""
+        old, conversation = self._history_key, self.conversation
+        if old is None or conversation is None:
+            return
+        new = self.history_key()
+        if new != old and self.keeps_history():
+            self.history.move(old, new, conversation.id)
+        self._history_key = new
+
+    def conversations(self) -> list[agenthistory.Conversation]:
+        """This project's earlier conversations, newest first (not the live one)."""
+        live = self.conversation.id if self.conversation is not None else None
+        return [c for c in self.history.load(self.history_key()) if c.id != live]
+
+    def can_continue(self, conversation: agenthistory.Conversation) -> bool:
+        """Whether the agent chosen now can continue it (`session/resume`; see the module doc)."""
+        agent = self.app.state.settings.agent
+        if conversation.agent != agent or not conversation.session_id:
+            return False
+        if self.history.no_resume(agent):
+            return False
+        if conversation.cwd and not pathlib.Path(conversation.cwd).is_dir():
+            return False
+        listed = self.listed.get(conversation.cwd)
+        # an empty list: no sessions, or the agent cannot list them (v1): unknown, try it
+        return not listed or conversation.session_id in listed
+
+    def open_conversation(self, conversation: agenthistory.Conversation) -> None:
+        """History menu: continue the conversation, or show it above a fresh session."""
+        self._clear_chat()
+        self.show_transcript(conversation)
+        if conversation.title:
+            self.chat.set_title(conversation.title)
+        if not self.can_continue(conversation):
+            self.separator(_("Earlier conversation, the agent doesn't remember it"))
+            self.chat.set_placeholder_text(placeholder())
+            self.status_changed.emit()
+            return
+        # the record goes on; the next session is a `session/resume` of it
+        if self.keeps_history():
+            self.conversation = conversation
+            self._recorder = agenthistory.Recorder(conversation)
+            self._history_key = self.history_key()
+        self._resume = conversation  # the header says "starting…" meanwhile
+        if self.phase == "connected":
+            self._open_session()
+        elif self.phase in ("off", "ended"):
+            self.start()
+        self.status_changed.emit()
+
+    def resume_failed(self, event: acpclient.ResumeFailed) -> None:
+        """The agent cannot continue it: shown read-only, a fresh session instead."""
+        resume = self._resume
+        if resume is None or resume.session_id != event.session_id:
+            return  # a resume the chat left meanwhile
+        agent = self.app.state.settings.agent
+        if event.unsupported and agent:
+            self.history.set_no_resume(agent, self.agent_version)
+        self._resume = None
+        self._end_conversation()  # a fresh record for the fresh session
+        self.separator(_("Earlier conversation, the agent doesn't remember it"))
+        logger.info("agent dock: resume failed: %s", event.text)
+        self._open_session()
+
+    def show_transcript(self, conversation: agenthistory.Conversation) -> None:
+        """An earlier conversation's entries in the chat (they do nothing)."""
+        prefix = f"history/{conversation.id}"
+        name = conversation.agent_name or None
+        for i, entry in enumerate(conversation.entries):
+            entry_id = f"{prefix}/{i}"
+            match entry.kind:
+                case "user":
+                    self.view.add_message("user", entry.text, id=entry_id)
+                case "assistant":
+                    self.view.add_message("assistant", entry.text, id=entry_id, name=name)
+                case "tool":
+                    status = entry.status or "completed"
+                    if status in ("pending", "in_progress", "running"):
+                        status = "cancelled"  # it never finished
+                    self.view.add_tool_call(
+                        entry.title or str(_("Tool call")), id=entry_id, status=status
+                    )
+                case "card":
+                    card = ChatCard(entry.title, entry.text, icon="mdi.source-branch")
+                    card.setObjectName("agent-history-card")
+                    card.set_resolved(entry.status or str(_("Chat closed")))
+                    self.view.add_card(card, id=entry_id)
+        self.view.flush()
+
+    def separator(self, text: object) -> None:
+        self.view.add_card(HistorySeparator(str(text)))
+
+    def set_keep_history(self, on: bool) -> None:
+        """Off: the live conversation is no longer recorded (on again: from the next message)."""
+        self.app.state.update_settings(agent_history=bool(on))
+        if not on:
+            self.conversation = None
+            self._recorder = None
+            self._history_key = None
+
+    def clear_history(self) -> bool:
+        """Delete this project's history (asks first); the agent's own copies where it can."""
+        key = self.history_key()
+        stored = self.history.load(key)
+        if not stored or not self.confirm_clear(len(stored)):
+            return False
+        agent = self.app.state.settings.agent
+        ids = [c.session_id for c in stored if c.session_id and c.agent == agent]
+        if ids and self.phase in ("connected", "session"):
+            self.client.delete_sessions([i for i in ids if i != self.session_id])
+        self.history.clear(key)
+        if self._resume is not None and self._resume.session_id in ids:
+            self._resume = None  # a resume still on its way: not of a deleted conversation
+        if self.conversation is not None:  # the live one starts again from here
+            self.conversation = None
+            self._recorder = None
+            self._history_key = None
+        self.status_changed.emit()
+        return True
+
+    def _confirm_clear(self, count: int) -> bool:
+        parent = self.chat.window()
+        text = str(
+            _(
+                "Delete the {count} saved conversations of this project? The agent may keep "
+                "its own copy of them."
+            )
+        ).format(count=count)
+        buttons = QtWidgets.QMessageBox.StandardButton
+        answer = QtWidgets.QMessageBox.question(
+            parent, str(_("Clear history")), text, buttons.Yes | buttons.No, buttons.No
+        )
+        return answer == buttons.Yes
 
     # --- app changes --------------------------------------------------------------------------
     def _on_project(self) -> None:
@@ -870,6 +1299,7 @@ class AgentController(QtCore.QObject):
         self._close_cards(str(_("Project closed")))
         had_session = self.phase == "session"
         self._leave_session()
+        self._end_conversation()
         if had_session:
             self.view.add_message(
                 "system", str(_("Another project: your next message starts a new chat."))
@@ -890,6 +1320,11 @@ class AgentController(QtCore.QObject):
             return
         policy_only = key[:2] == self._agent[:2]  # only the environment changed
         self._agent = key
+        if not policy_only:
+            self._end_conversation()  # its record names the agent that had it
+            self._resume = None
+            if self._agent[0] and self._agent[1] is not None:  # a custom agent was edited
+                self.history.set_no_resume(self._agent[0], None)
         self.agent_name = agentconfig.choice_name(settings)
         if "welcome" in self.view and settings.agent:
             self.view.remove("welcome")
@@ -905,6 +1340,7 @@ class AgentController(QtCore.QObject):
         self.status_changed.emit()
 
     def _cancel_timeout(self) -> None:
+        self._end_turn()
         if self.chat.get_state() != "idle":
             self.chat.set_state("idle")
             self.view.add_message("system", str(_("The agent did not confirm the stop.")))
@@ -938,12 +1374,11 @@ def placeholder() -> str:
 
 
 def renderer() -> MarkdownRenderer:
-    """Comrak (extra `markdown`) or Qt's own parser, with our "Copy" text."""
-    copy_text = str(_("Copy"))
+    """Comrak (extra `markdown`) or Qt's own parser ("Copy" comes from the view, translated)."""
     try:
-        return ComrakRenderer(copy_text=copy_text)
+        return ComrakRenderer()
     except ImportError:
-        return QtMarkdownRenderer(copy_text=copy_text)
+        return QtMarkdownRenderer()
 
 
 class ElidedLabel(QtWidgets.QLabel):
@@ -976,14 +1411,16 @@ class ElidedLabel(QtWidgets.QLabel):
 
 
 class AgentChat(QtWidgets.QWidget):
-    """The dock widget: header (agent, status, New chat, Stop agent) + the chat."""
+    """The dock widget: header (agent, status, History, New chat, Stop agent) + the chat."""
 
     def __init__(self, app: AppController, window: MainWindow) -> None:
         super().__init__(window)
         self.setObjectName("agent-chat")
         self.app = app
         self.window_ = window
-        self.chat = ChatWidget(self, renderer=renderer(), placeholder_text=placeholder())
+        self.chat = ChatWidget(
+            self, renderer=renderer(), placeholder_text=placeholder(), translate=translate
+        )
         self.chat.setObjectName("agent-chat-widget")
         self.view = self.chat.view
         self.controller = AgentController(app, window, self.chat)
@@ -1002,6 +1439,14 @@ class AgentChat(QtWidgets.QWidget):
             palette.color(QtGui.QPalette.ColorGroup.Disabled, QtGui.QPalette.ColorRole.WindowText),
         )
         self.status.setPalette(palette)
+        self.history_menu = QtWidgets.QMenu(self)
+        self.history_menu.setObjectName("agent-history-menu")
+        self.history_menu.aboutToShow.connect(self.fill_history_menu)
+        self.history_button = QtWidgets.QToolButton(self)
+        self.history_button.setObjectName("agent-history")
+        self.history_button.setAutoRaise(True)
+        self.history_button.setMenu(self.history_menu)
+        self.history_button.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
         self.new_button = QtWidgets.QToolButton(self)
         self.new_button.setObjectName("agent-new-chat")
         self.new_button.setAutoRaise(True)
@@ -1012,6 +1457,7 @@ class AgentChat(QtWidgets.QWidget):
         self.stop_button.clicked.connect(self.controller.stop_agent)
         with contextlib.suppress(Exception):  # an icon font missing must not stop the app
             self.agent_button.setIcon(iconprovider.get_icon("mdi.robot-outline"))
+            self.history_button.setIcon(iconprovider.get_icon("mdi.history"))
             self.new_button.setIcon(iconprovider.get_icon("mdi.chat-plus-outline"))
             self.stop_button.setIcon(iconprovider.get_icon("mdi.power"))
         header = QtWidgets.QHBoxLayout()
@@ -1019,6 +1465,7 @@ class AgentChat(QtWidgets.QWidget):
         header.setSpacing(2)
         header.addWidget(self.agent_button)
         header.addWidget(self.status, 1)
+        header.addWidget(self.history_button)
         header.addWidget(self.new_button)
         header.addWidget(self.stop_button)
         layout = QtWidgets.QVBoxLayout(self)
@@ -1033,15 +1480,14 @@ class AgentChat(QtWidgets.QWidget):
         self.retranslate()
 
     def retranslate(self, *_args: object) -> None:
+        self.history_button.setToolTip(str(_("Earlier conversations of this project")))
         self.new_button.setToolTip(str(_("New chat")))
         self.stop_button.setToolTip(
             str(_("Stop the agent (it starts again with your next message)"))
         )
+        self.chat.retranslate()  # prettyqt's own texts (roles, statuses, "Copy", ...)
         self.chat.set_placeholder_text(placeholder())
-        self.view.jump_button.setText(str(_("Jump to latest")))
-        self.view.set_role_name("user", str(_("You")))
         self.view.set_role_name("system", "DataCook")
-        self.view.set_renderer(renderer())
         self.refresh()
 
     def refresh(self, *_args: object) -> None:
@@ -1058,6 +1504,70 @@ class AgentChat(QtWidgets.QWidget):
         self.agent_button.setToolTip(tip)
         self.status.set_full_text(controller.status_text())
         self.stop_button.setEnabled(controller.phase in ("starting", "connected", "session"))
+
+    def fill_history_menu(self) -> None:
+        """The project's conversations: Continue (the agent can) / Show (read only)."""
+        menu = self.history_menu
+        menu.clear()
+        controller = self.controller
+        conversations = controller.conversations()[:HISTORY_MENU_ENTRIES]
+        resumable = [c for c in conversations if controller.can_continue(c)]
+        others = [c for c in conversations if c not in resumable]
+        if resumable:
+            menu.addSection(str(_("Continue with {agent}")).format(agent=self._agent_name()))
+            for conversation in resumable:
+                self._history_action(conversation, "mdi.play-circle-outline", resume=True)
+        if others:
+            menu.addSection(str(_("Show (the agent doesn't remember it)")))
+            for conversation in others:
+                self._history_action(conversation, "mdi.history", resume=False)
+        if not conversations:
+            empty = menu.addAction(str(_("No earlier conversations")))
+            empty.setEnabled(False)
+        menu.addSeparator()
+        keep = menu.addAction(str(_("Keep chat history")))
+        keep.setObjectName("agent-history-keep")
+        keep.setCheckable(True)
+        keep.setChecked(controller.keeps_history())
+        keep.setToolTip(
+            str(
+                _(
+                    "Keep this project's conversations on this computer (texts and tool "
+                    "names, no table data)"
+                )
+            )
+        )
+        keep.toggled.connect(controller.set_keep_history)
+        clear = menu.addAction(str(_("Clear history of this project…")))
+        clear.setObjectName("agent-history-clear")
+        clear.setEnabled(bool(controller.history.load(controller.history_key())))
+        clear.triggered.connect(controller.clear_history)
+        menu.setToolTipsVisible(True)
+
+    def _agent_name(self) -> str:
+        return self.controller.agent_name or agentconfig.choice_name(self.app.state.settings) or "?"
+
+    def _history_action(
+        self, conversation: agenthistory.Conversation, icon: str, *, resume: bool
+    ) -> QtGui.QAction:
+        when = QtCore.QDateTime.fromSecsSinceEpoch(int(conversation.updated.timestamp()))
+        date = QtCore.QLocale().toString(when.toLocalTime(), QtCore.QLocale.FormatType.ShortFormat)
+        label = conversation.label() or str(_("(no message)"))
+        if len(label) > HISTORY_LABEL_CHARS:
+            label = label[: HISTORY_LABEL_CHARS - 1] + "…"
+        action = self.history_menu.addAction(f"{date} · {label}")
+        action.setObjectName(f"agent-history-{conversation.id}")
+        with contextlib.suppress(Exception):
+            action.setIcon(iconprovider.get_icon(icon))
+        agent = conversation.agent_name or "?"
+        tip = (
+            str(_("Continue this conversation with {agent}"))
+            if resume
+            else str(_("Show this conversation with {agent} (read only)"))
+        )
+        action.setToolTip(tip.format(agent=agent))
+        action.triggered.connect(lambda: self.controller.open_conversation(conversation))
+        return action
 
     def show_setup(self) -> QtWidgets.QDialog:
         from datacook.app.widgets.agentsetup import AgentSetupDialog

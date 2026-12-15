@@ -63,6 +63,7 @@ ALL_SCENARIOS = (
     "agents-console",
     "agent-setup",
     "agent-chat",
+    "agent-history",
     "plots-backends",
     "forms",
 )
@@ -662,6 +663,103 @@ def _agent_chat_scenario(
     )
 
 
+def _agent_history_scenario(
+    qapp: QtWidgets.QApplication,
+    window: MainWindow,
+    out_dir: pathlib.Path,
+    captures: list[CaptureInfo],
+    all_warnings: list[LayoutWarning],
+    dump_tree: bool,
+) -> None:
+    """The agent dock's turn card, History menu, continued and read-only conversations.
+
+    One card for a turn of two batches (partly undone), the History menu, a continued
+    conversation and one shown read-only (another agent's).
+    """
+    from prettyqt.debugging import capture, inspect_tree, pump, wait_until
+    from prettyqt.qt import QtCore
+
+    from datacook.app import agenthistory
+    from datacook.app.agentchat import AgentChat, HistorySeparator
+    from datacook.app.agentconfig import CustomAgent
+
+    work = pathlib.Path(tempfile.mkdtemp(prefix="dc-agent-history-"))
+    agent = CustomAgent(
+        name="Fake agent",
+        command=(sys.executable, str(FAKE_AGENT)),
+        env={
+            "FAKE_AGENT_STEPS": json.dumps(FAKE_STEPS),
+            "FAKE_AGENT_STORE": str(work / "sessions.json"),
+        },
+    )
+    window.app.state.update_settings(agent="custom:fake", custom_agents={"fake": agent})
+    if (nid := _find_node(window, "With stores")) is not None:
+        window.app.state.current = nid
+        wait_settled(qapp, window)
+    _raise_dock(window, "agentchat")
+    dock = window.widgets["agentchat"]
+    assert isinstance(dock, AgentChat)
+    chat, controller = dock.chat, dock.controller
+    controller.history = agenthistory.HistoryStore(work / "history")
+
+    def send(text: str) -> None:
+        chat.input.set_text(text)
+        chat.input.submit()
+
+    def idle() -> bool:
+        return controller.phase == "session" and chat.get_state() == "idle"
+
+    def separators() -> int:
+        return sum(
+            isinstance(getattr(chat.view.get_widget(i), "widget", None), HistorySeparator)
+            for i in chat.view.get_ids()
+        )
+
+    def shot(widget: QtWidgets.QWidget, name: str) -> None:
+        chat.view.flush()
+        chat.view.scroll_to_bottom()
+        pump(qapp, 150)
+        path = out_dir / f"agent-history_{name}.png"
+        captures.append(capture(widget, path, scenario="agent-history", target=name))
+
+    send("hello")
+    wait_until(idle, timeout_ms=60_000, app=qapp)
+    send("multi")
+    wait_until(lambda: bool(controller.cards) and idle(), timeout_ms=60_000, app=qapp)
+    wait_settled(qapp, window)
+    window.app.commands.undo()  # Edit > Undo: the turn's last batch only
+    wait_settled(qapp, window)
+    shot(dock, "turn")
+    if dump_tree:
+        lines, warnings = inspect_tree(dock)
+        print("\n=== Widget tree: agent-history (AgentChat) ===")
+        print("\n".join(lines))
+        all_warnings.extend(warnings)
+
+    controller.new_chat()
+    send("hello")
+    wait_until(idle, timeout_ms=60_000, app=qapp)
+    controller.new_chat()
+    menu = dock.history_menu
+    menu.popup(dock.history_button.mapToGlobal(QtCore.QPoint(0, dock.history_button.height())))
+    pump(qapp, 200)
+    captures.append(
+        capture(menu, out_dir / "agent-history_menu.png", scenario="agent-history", target="menu")
+    )
+    menu.hide()
+
+    older = controller.conversations()[-1]  # the first one: hello + the two-step turn
+    controller.open_conversation(older)
+    wait_until(lambda: separators() > 0 and idle(), timeout_ms=60_000, app=qapp)
+    shot(dock, "continued")
+
+    other = controller.conversations()[0].model_copy(
+        update={"agent": "registry:other", "agent_name": "Other agent"}
+    )
+    controller.open_conversation(other)
+    shot(dock, "readonly")
+
+
 def _make_window(
     *,
     width: int,
@@ -1056,6 +1154,9 @@ def _run_scenario(
             elif scenario == "forms":
                 _forms_scenario(qapp, window, out_dir, captures)
                 return captures, all_warnings
+
+            elif scenario == "agent-history":
+                _agent_history_scenario(qapp, window, out_dir, captures, all_warnings, dump_tree)
 
             elif scenario == "plots-backends":
                 _plot_backends_scenario(qapp, window, out_dir, captures)

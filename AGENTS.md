@@ -155,14 +155,20 @@ feature without a row saying where it went or which owner decision dropped it. O
 - Agent dock (WP6.3, extra `agents`: aclientp + prettyqt's chat widget): `app/docks/agentchat.py`
   registers it (without the extra: how to get it); `app/agentchat.py` = the dock
   (`AgentChat`: header + prettyqt `ChatWidget`), `AgentController` (agent lifecycle, events ->
-  chat, Keep / Undo card per agent batch: `undo` = the batch's `EditsCommand` off the undo stack,
-  later agent batches with it, not past a user change), `ChatAdapter` (ACP v2 session updates ->
+  chat, one Keep / Undo card per agent turn (prompt until idle; batches outside a turn, e.g.
+  another agent over "Serve to agents", one card each): `undo` = the turn's `EditsCommand`s off
+  the undo stack, later agent batches with them, not past a user change; some undone: "Partly
+  undone"; history menu: continue (`session/resume`) or show earlier conversations), `ChatAdapter` (ACP v2 session updates ->
   chat entries), `DockBackend` (the `AppBackend` whose `committed` hook makes the cards; its new
   step is always selected). `app/acpclient.py` (Qt-free): `AcpClient` = aclientp v2 client on an
   asyncio thread of its own (spawn / remote transport, `wrap_v1_compat`, `initialize`,
   `session/new` with DataCook's FastMCP server as an `acp` MCP server through
   `aclientp.mcp_fastmcp.FastMCPHandler`, else the "Serve to agents" HTTP server; permissions,
-  cancel, login), events as dataclasses relayed to the GUI thread by a queued signal.
+  cancel, login; `session/resume` (no replay), `session/list`, `session/delete`), events as
+  dataclasses relayed to the GUI thread by a queued signal. `app/agenthistory.py` (Qt-free):
+  the chat history, one JSON file per project key (project file, else the session's folder) in
+  `<data dir>/agent-history` (texts, tool call titles, card outcomes, the ACP session id; no
+  tool input / output), `AppSettings.agent_history`, agents that refused a resume remembered.
   `app/agentconfig.py` (Qt-free): the choice (`AppSettings.agent` = `registry:<id>` /
   `custom:<id>`, `custom_agents`), ACP registry (`aclientp.registry`), `${VAR}` expansion,
   the local agent's environment (`Launch.environ`: aclientp's `agent_environment`, empty credential
@@ -170,7 +176,9 @@ feature without a row saying where it went or which owner decision dropped it. O
   or endpoint overrides, names to drop).
   `app/widgets/agentsetup.py`: setup dialog (registry + your agents, "Custom…").
   Tests: `tests/app/test_agentchat.py` with a scripted ACP v2 agent subprocess
-  (`tests/app/fake_acp_agent.py`), `tests/test_agentconfig.py` (registry mocked).
+  (`tests/app/fake_acp_agent.py`; sessions in a JSON file with `FAKE_AGENT_STORE` for
+  list / resume across processes), `tests/app/test_agenthistory.py` (turn cards, history),
+  `tests/test_agenthistory.py` (store, Qt-free), `tests/test_agentconfig.py` (registry mocked).
 - `src/datacook/kernel.py` (Qt-free): the console's kernel: command line, `Execution`
   (outputs of one request from the iopub messages), `user_variables` (runs in the kernel),
   `HeadlessKernel` (`jupyter_client`, no Qt; timeout -> interrupt).
@@ -210,7 +218,7 @@ feature without a row saying where it went or which owner decision dropped it. O
 | Whole-app behaviour, memory numbers | `tests/app/test_smoke.py` (smoke test; `DATACOOK_MEMORY_SCENARIO=1` for the 3M-row memory scenario) |
 | Recipes, delete a middle step | `engine/recipes.py`, `engine/restructure.py`, `app/docks/recipes.py`, `tests/test_recipes.py`, `tests/app/test_recipes.py` |
 | MCP server / agent tools | `src/datacook/mcp/`, `app/agentserver.py`, `app/agentconsole.py`, `kernel.py`, `tests/test_mcp*.py`, `tests/app/test_agent*.py` |
-| Agent dock (ACP client, chat, Keep / Undo) | `app/agentchat.py`, `app/acpclient.py`, `app/agentconfig.py`, `app/widgets/agentsetup.py`, `tests/app/test_agentchat.py` (fake agent: `tests/app/fake_acp_agent.py`) |
+| Agent dock (ACP client, chat, Keep / Undo, history) | `app/agentchat.py`, `app/acpclient.py`, `app/agentconfig.py`, `app/agenthistory.py`, `app/widgets/agentsetup.py`, `tests/app/test_agentchat.py`, `tests/app/test_agenthistory.py` (fake agent: `tests/app/fake_acp_agent.py`) |
 | Generated code / code parser | `codegen.py`, `parser.py`, `tests/test_codegen.py` |
 | Notebooks (marimo / Jupyter export, import) | `engine/notebooks.py`, `tests/test_notebooks.py` (marimo itself via `uvx marimo@<MARIMO_VERSION>` check + export script; IPython kernel run with the `console` extra) |
 | Old ops / readers to port | `legacy/methods/`, `legacy/plugins/`, status in `docs/feature-inventory.md` |

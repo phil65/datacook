@@ -95,6 +95,12 @@ def install(app: AppController, window: MainWindow) -> None:
     action.triggered.connect(trigger)
     app.state.language_changed.connect(retranslate)
     window.addAction(action)  # the shortcut; View > Agent is the dock's toggle
+    widget = window.widgets.get(DOCK_ID)
+    project = getattr(window, "project", None)
+    controller = getattr(widget, "controller", None)
+    if project is not None and controller is not None:
+        # saved under a name: the open conversation's history moves to the project file
+        project.path_changed.connect(controller.project_path_changed)
 
 
 DOCKS = (DockSpec(DOCK_ID, _("Agent"), "right", create, tabify_with="params"),)

@@ -161,13 +161,24 @@ OpenCode, ...; it starts with `npx`, `uvx` or as a program DataCook downloads on
 own with "Custom…" (a command with its environment, or a URL with HTTP headers; `${VAR}` is
 replaced with the environment variable). The agent works on the open project with DataCook's
 tools (below), handed to it over the ACP connection itself (MCP-over-ACP; agents without it
-get the in-app HTTP server, and agents with neither can only chat). Every batch of steps it
-adds shows up as a card in the chat ("Agent added 2 steps: Filter rows, Group and aggregate")
-with **Keep** and **Undo**, and its new step is selected so you see the table. Permission
-requests, the agent's plan, tool calls, thoughts, its slash commands and the token usage show
-in the chat; Stop cancels the turn. The session runs in the project's folder; a new project
-starts a new chat, and the agent ends with the window. "Agents may run code" applies (setup
-dialog or File > Serve to agents…).
+get the in-app HTTP server, and agents with neither can only chat). What the agent changes in
+one turn (your message until it is done) shows up as one card in the chat ("Agent added 5
+steps: Filter rows, Group and aggregate, …") with **Keep** and **Undo** (Undo takes back all of
+that turn's changes; if you changed something in between, the card says so), and its new step
+is selected so you see the table. Permission requests, the agent's plan, tool calls, thoughts,
+its slash commands and the token usage show in the chat; Stop cancels the turn. The session
+runs in the project's folder; a new project starts a new chat, and the agent ends with the
+window. "Agents may run code" applies (setup dialog or File > Serve to agents…).
+
+**Chat history**: the dock keeps each project's conversations on your computer (your
+messages, the agent's answers, the names of its tool calls and the Keep / Undo outcomes; no
+table data), in DataCook's user data folder. The History button in the dock's header lists
+them: **Continue** picks a conversation up with the same agent where it supports resuming
+sessions over ACP (`session/resume`, or `session/load` of ACP v1 agents), so the agent
+remembers it; other conversations (another agent, or one that cannot resume) are shown read
+only above a new chat ("Earlier conversation, the agent doesn't remember it"). The same menu
+turns **Keep chat history** off and has **Clear history of this project** (agents that support
+deleting sessions delete their copy too; others may keep their own).
 
 An agent on your computer gets your environment (API keys, `PATH`, ...), except empty API
 keys (an empty `ANTHROPIC_API_KEY` would make Claude's agent try it instead of your
