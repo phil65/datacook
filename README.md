@@ -67,7 +67,9 @@ pip install "datacook-app[excel]"
 datacook
 ```
 
-Extras: `excel` (Excel files), `plots` (draw plots in the Plot dock, pyqtgraph), `console`
+Extras: `excel` (Excel files), `plots` (draw plots in the Plot dock, pyqtgraph), `gpuplots`
+(a second Plot dock renderer on the GPU, fastplotlib: every row of big lines and scatters;
+needs a Vulkan / Metal / DirectX 12 adapter, not in the standalone binaries), `console`
 (IPython console for a step's table), `sklearn` (clustering and other estimators), `samples`
 (sample datasets), `mcp` (serve DataCook to agents, see below), `agents` (the Agent dock: chat
 with an ACP agent in the app); `all` = all of these; e.g.
@@ -118,7 +120,7 @@ puts them back; the layout is restored on the next start):
 | Recipes (right, tab) | saved recipes: details, run on the selected step, run on files |
 | Code (bottom) | the generated script; the selected step's lines are highlighted |
 | Messages (bottom, tab) | errors of failing steps (click: go to the step), loads, exports, log |
-| Plot (bottom, tab) | plots of the selected step (line, scatter, histogram, box, heatmap; extra `plots`), saved with the step |
+| Plot (bottom, tab) | plots of the selected step (line, scatter, histogram, box, heatmap; extra `plots`), saved with the step; "Renderer": pyqtgraph or fastplotlib on the GPU (extra `gpuplots`) |
 | Console (bottom, tab) | IPython in its own process (extra `console`): "Send step" gives the table as `df`, "Add as step" turns console code into a step |
 | Status bar | memory: frame cache / budget and process memory (RSS); click for the cached steps and "Free memory" |
 

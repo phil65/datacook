@@ -62,6 +62,7 @@ ALL_SCENARIOS = (
     "agents-console",
     "agent-setup",
     "agent-chat",
+    "plots-backends",
 )
 EMPTY_SCENARIOS = ("empty", "start", "drop")
 """Scenarios that start without the demo project (start screen)."""
@@ -242,6 +243,66 @@ def _code_trust_scenario(
     _raise_dock(window, "recipes")
     app.state.current = "code1"
     wait_settled(qapp, window)
+
+
+PLOT_BACKEND_CASES = {
+    "line": ("line", {"x": "timestamp", "y": ["unit_price"]}),
+    "scatter": ("scatter", {"x": "unit_price", "y": "quantity", "color": "category"}),
+    "histogram": ("histogram", {"column": "unit_price", "bins": 60}),
+    "bar": ("bar", {"x": "product", "y": "quantity", "agg": "sum"}),
+    "box": ("box", {"column": "unit_price", "by": "category"}),
+    "heatmap": ("heatmap", {"x": "region", "y": "category", "value": "unit_price", "agg": "mean"}),
+}
+
+
+def _plot_backends_scenario(
+    qapp: QtWidgets.QApplication,
+    window: MainWindow,
+    out_dir: pathlib.Path,
+    captures: list[CaptureInfo],
+) -> None:
+    """The same plots in both renderers of the Plot dock: `plots-backends_<kind>_<id>.png`.
+
+    fastplotlib needs a GPU adapter (`plotbackends.probe_gpu`); without one only the
+    pyqtgraph shots are written.
+    """
+    from prettyqt.debugging import capture, wait_until
+
+    from datacook.app.docks.plots import PlotDock
+    from datacook.app.widgets import plotbackends
+
+    if (nid := _find_node(window, "With stores")) is not None:
+        window.app.state.current = nid
+        wait_settled(qapp, window)
+    _raise_dock(window, "plots")
+    dock = window.widgets["plots"]
+    assert isinstance(dock, PlotDock)
+    dock.follow.setChecked(False)
+    backends = ["pyqtgraph"]
+    try:
+        print(f"GPU: {plotbackends.probe_gpu().label()}")
+        backends.append("fastplotlib")
+    except plotbackends.GpuUnavailableError as e:
+        print(f"no fastplotlib shots: {e}")
+    for backend in backends:
+        dock.set_backend(backend)
+        for name, (kind, params) in PLOT_BACKEND_CASES.items():
+            dock.set_kind(kind)
+            dock.set_params(**params)
+
+            def drawn(backend: str = backend) -> bool:
+                data = dock.view.data if dock.view is not None else None
+                return dock.active_backend().id == backend and data is not None
+
+            wait_until(drawn, timeout_ms=60_000, app=qapp)
+            wait_settled(qapp, window)
+            if dock.view is not None:
+                dock.view.grab_image()  # rendered now (GPU: the frame after the layout)
+            path = out_dir / f"plots-backends_{name}_{backend}.png"
+            captures.append(
+                capture(window.docks["plots"], path, scenario="plots-backends", target="plots")
+            )
+            print(f"saved {path} ({dock.status.text()})")
 
 
 def _agents_console_scenario(
@@ -845,6 +906,10 @@ def _run_scenario(
 
             elif scenario == "agent-chat":
                 _agent_chat_scenario(qapp, window, out_dir, captures, all_warnings, dump_tree)
+
+            elif scenario == "plots-backends":
+                _plot_backends_scenario(qapp, window, out_dir, captures)
+                return captures, all_warnings
 
             elif scenario == "code-trust":
                 _code_trust_scenario(
