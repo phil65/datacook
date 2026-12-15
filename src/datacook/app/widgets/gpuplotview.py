@@ -241,6 +241,10 @@ class GpuPlotView(QtWidgets.QWidget):
         layout.addWidget(self.colorbar)
         self._apply_palette()
         self.figure.show(autoscale=False)
+        # fastplotlib's draw function asks for the next frame at its end: a figure renders
+        # (and is read back) continuously, also when idle or hidden. Draw on request only:
+        # Qt paint / resize, `request_draw`, and the controllers' pan / zoom
+        self.canvas.request_draw(self._draw)
 
     def _clip_rulers(self) -> None:
         """Rulers from their crossing on, like a plot frame.
@@ -378,6 +382,9 @@ class GpuPlotView(QtWidgets.QWidget):
     def _state(self) -> tuple[float, ...]:
         cam = self.subplot.camera
         return (*map(float, cam.local.position[:2]), cam.width, cam.height, cam.zoom)
+
+    def _draw(self) -> None:
+        self.figure._render(draw=False)  # fastplotlib 0.7 has no public hook for this
 
     def _before_render(self, _figure: object = None) -> None:
         """Every frame (GUI thread): a camera change starts the view debounce."""

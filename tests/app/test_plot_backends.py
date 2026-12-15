@@ -137,6 +137,31 @@ def test_a_dock_smaller_than_its_labels_keeps_ranges_ordered(canvas) -> None:
     assert view.y_range[0] < view.y_range[1]
 
 
+def test_the_gpu_view_does_not_draw_when_idle(gpu, qtbot) -> None:
+    """A frame asks for no next one (fastplotlib's own draw function does: continuous)."""
+    import time
+
+    from datacook.app.widgets.gpuplotview import GpuPlotView
+
+    widget = GpuPlotView()
+    qtbot.addWidget(widget)
+    widget.resize(600, 300)
+    widget.show()
+    frames = [0]
+    widget.figure.add_animations(lambda: frames.__setitem__(0, frames[0] + 1))
+    widget.show_data(_prepare("line", widget.view(ranges=False)), fit=True)
+    widget.grab_image()  # renders until the rulers settled
+    assert widget._settle == 0
+    widget.canvas.force_draw()
+    scheduler = widget.canvas._BaseRenderCanvas__scheduler
+    assert not scheduler._draw_requested
+    drawn = frames[0]
+    end = time.perf_counter() + 0.5
+    while time.perf_counter() < end:
+        qtbot.wait(20)
+    assert frames[0] == drawn
+
+
 def test_closing_the_gpu_view_closes_its_canvas(gpu, qtbot) -> None:
     from datacook.app.widgets.gpuplotview import GpuPlotView
 

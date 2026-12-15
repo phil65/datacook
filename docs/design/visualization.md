@@ -380,6 +380,12 @@ engine View.raw_points        "the renderer draws up to N points itself": line /
   measured margins change (else long category labels end up over a heatmap). fastplotlib
   draws both rulers across the whole viewport, crossing at the margins (negative ticks
   below the x ruler); the view starts them at their crossing, like a plot frame.
+- **Drawing on request only.** fastplotlib's draw function asks for the next frame at its
+  end, so a figure re-renders (and is read back) continuously, also idle or hidden: about
+  18 frames a second here, each a full upload-free render of up to 10M points plus the
+  read-back. The view sets its own draw function (`_render(draw=False)`): frames come from
+  Qt paint / resize, `request_draw` (new data, settle frames) and the controllers' pan /
+  zoom; idle: 0 frames.
 - **Presenting.** rendercanvas' Qt widget renders off screen and paints the read-back image
   (`"bitmap"` present, its default on Qt): it composes like any widget in docks and tabs,
   and `grab()` works (screenshots, `grab_image`).
@@ -461,7 +467,8 @@ What the numbers say:
 No bar / box / area graphic (meshes here), no legend or colour bar widget (Qt here), no
 date axis (a formatter on uniform ticks: tick positions are not on day / month
 boundaries), rulers that need a drawn frame before they know their label size (settle
-frames) and run across the whole viewport (clipped here), a subplot laid out with a
+frames) and run across the whole viewport (clipped here), a draw function that renders
+continuously (replaced here), a subplot laid out with a
 negative size in a canvas under about 40 px (wgpu rejects every frame; minimum canvas size
 here), no zero-size buffers (empty lines / scatters are skipped here), the subplot title row takes 24 px even when empty, `Figure.add_animations` warns
 for bound methods without a parameter, `Figure.export` needs imageio (not a dependency;
