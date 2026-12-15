@@ -425,6 +425,7 @@ class ParamsForm(PydanticForm):
             if self._advanced_modified_count() > 0:
                 self.set_advanced_expanded(True, user=False)
         self._conditions = self._read_conditions()
+        self._shown: dict[str, bool] = {}
         controls = {f for when in self._conditions.values() for f in when}
         for name in controls:
             self._editors[name].value_changed.connect(self._update_conditions)  # ty: ignore[missing-attribute]
@@ -545,7 +546,8 @@ class ParamsForm(PydanticForm):
             return NullableStringListEditor(
                 bool(hints.get("multiline", False)), str(hints.get("placeholder", ""))
             )
-        if widget_name is None and (item := simple_item_model(spec.annotation)) is not None:
+        item = simple_item_model(spec.annotation) if not spec.optional else None
+        if widget_name is None and item is not None:
             if (factory := self._factories.get(MODEL_LIST)) is not None:
                 return factory(spec.name, spec.info, hints)
             return ModelListEditor(item, rows=min_rows(spec.info))
@@ -603,12 +605,37 @@ class ParamsForm(PydanticForm):
         return all(raw.get(field) in values for field, values in when.items())
 
     def _update_conditions(self, *_args: object) -> None:
+        """Show / hide the conditional rows.
+
+        A field the user's choice hides while its value is invalid goes back to its
+        default: an error nobody can see must not keep Apply disabled.
+        """
+        reset = False
         for name in self._conditions:
+            shown = self.is_field_shown(name)
+            was_shown = self._shown.get(name, True)
+            self._shown[name] = shown
+            info = self._model_cls.model_fields[name]
+            hidden_now = was_shown and not shown and not self._loading
+            if (
+                hidden_now
+                and not info.is_required()
+                and any(path.split(".", 1)[0] == name for path in self._errors)
+            ):
+                self._loading = True
+                try:
+                    default = info.get_default(call_default_factory=True)
+                    self._editors[name].set_value(default)  # ty: ignore[missing-attribute]
+                finally:
+                    self._loading = False
+                reset = True
             label = self._labels.get(name)
             host = label.parentWidget() if label is not None else None
             layout = host.layout() if host is not None else None
             if isinstance(layout, QtWidgets.QFormLayout) and label is not None:
-                layout.setRowVisible(label, self.is_field_shown(name))
+                layout.setRowVisible(label, shown)
+        if reset:
+            self.validate()
 
     # --- errors ------------------------------------------------------------------------
     def title_of(self, name: str) -> str | None:

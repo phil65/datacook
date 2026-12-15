@@ -285,3 +285,50 @@ def test_factories_pass_kinds(qapp) -> None:
     assert isinstance(chooser, ColumnChooser)
     assert chooser.usable_columns() == ["b"]
     assert created == [chooser]
+
+
+def test_column_map_refreshes_with_kinds(
+    app: AppController, fake: FakeSession, panel: ParamsPanel
+) -> None:
+    root = app.commands.add_node(sources.InlineData.record(data={"g": ["a"]}))
+    drain(app)
+    app.preview.start_add("rename_columns", [root])
+    assert panel.form is not None
+    editor = panel.form.get_editor("columns")
+    fake.put(root, FRAME)  # the input is computed: every column editor refreshes
+    drain(app)
+    assert editor.columns() == ["g", "x", "n", "t"]  # ty: ignore[missing-attribute]
+    app.preview.cancel()
+
+
+def test_hiding_an_invalid_field_resets_it(qapp) -> None:
+    from datacook.engine.ops import default_ops
+
+    op = default_ops().get("apply_model")
+    form = ParamsForm(op.Params, debounce_ms=0, widget_factories=form_factories(lambda _i: []))
+    form.get_editor("columns").set_value(["a"])  # ty: ignore[missing-attribute]
+    form.get_editor("estimator").set_value("KMeans")  # ty: ignore[missing-attribute]
+    form.get_editor("name").set_value("")  # ty: ignore[missing-attribute]
+    assert "name" in form.get_errors()
+    form.get_editor("estimator").set_value("StandardScaler")  # ty: ignore[missing-attribute]
+    assert not form.is_field_shown("name")
+    assert form.get_errors() == {}
+    assert form.get_raw_value()["name"] == "cluster"
+
+
+def test_row_editor_only_for_rows_it_can_edit() -> None:
+    import pydantic
+
+    from datacook.app.widgets.modellist import simple_item_model
+
+    class Row(pydantic.BaseModel):
+        column: str
+        name: str | None = None
+
+    class Nullable(pydantic.BaseModel):
+        limit: int | None = None
+
+    assert simple_item_model(list[Row]) is Row
+    assert simple_item_model(list[Row] | None) is None  # no "unset" state
+    assert simple_item_model(tuple[Row, int]) is None
+    assert simple_item_model(list[Nullable]) is None  # a spin box cannot be empty

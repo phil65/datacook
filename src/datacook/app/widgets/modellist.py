@@ -3,8 +3,8 @@
 `ModelListEditor` shows one row per item with an editor per field, a remove button per row
 and "Add row" below; `get_value()` is the list of the rows' raw values (dicts), which the
 form validates. `ParamsForm` uses it for `list[Model]` fields whose model has only simple
-fields (`simple_item_model()`): `str`, `int`, `float`, `bool`, `Literal`, each optionally
-`| None`.
+fields (`simple_item_model()`): `str`, `int`, `float`, `bool`, `Literal`, and `str | None`
+(an empty text cell).
 
 Cell editors per field:
 
@@ -12,8 +12,9 @@ Cell editors per field:
   `set_columns(names, kinds)` like the other column editors);
 - `Literal`: combo box; `str` with `examples`: editable combo box offering them;
 - `bool`: check box; `int` / `float`: spin box;
-- other `str`: line edit (empty: None for `str | None`); hint `"placeholder_format"`
-  (`"{column}_{func}"`) shows what an empty one stands for, from the row's other cells.
+- other `str`: line edit (empty: None for `str | None`, the only optional cell type); hint
+  `"placeholder_format"` (`"{column}_{func}"`) shows what an empty one stands for, from
+  the row's other cells.
 
 A new list (no value loaded) starts with as many empty rows as the field's `min_length`, so
 a required list shows its first row ready to fill in. Such rows, and rows added with "Add
@@ -66,14 +67,26 @@ def _strip(annotation: Any) -> Any:
 
 
 def _is_simple(spec: FieldSpec) -> bool:
+    """A field a row cell can edit; only plain text cells can be empty (`str | None`)."""
     annotation = _strip(spec.annotation)
+    if spec.optional:
+        return annotation is str and not spec.info.examples
     return annotation in SIMPLE_TYPES or get_origin(annotation) is Literal
 
 
 def simple_item_model(annotation: Any) -> type[pydantic.BaseModel] | None:
-    """The item model of a `list[Model]` annotation whose fields are all simple, else None."""
-    annotation = _strip(annotation)
-    if get_origin(annotation) not in (list, tuple) or not (args := get_args(annotation)):
+    """The item model of a `list[Model]` annotation whose fields are all simple, else None.
+
+    Not for `list[Model] | None` (no "unset" state in the row editor).
+    """
+    while True:
+        if isinstance(annotation, typing.TypeAliasType):
+            annotation = annotation.__value__
+        elif get_origin(annotation) is typing.Annotated:
+            annotation = get_args(annotation)[0]
+        else:
+            break
+    if get_origin(annotation) is not list or not (args := get_args(annotation)):
         return None
     item = _strip(args[0])
     if not (isinstance(item, type) and issubclass(item, pydantic.BaseModel)):

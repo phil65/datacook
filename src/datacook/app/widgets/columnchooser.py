@@ -305,7 +305,8 @@ class ColumnMapEditor(QtWidgets.QTableWidget):
     def columns(self) -> list[str]:
         return list(self._columns)
 
-    def set_columns(self, columns: Iterable[str]) -> None:
+    def set_columns(self, columns: Iterable[str], _kinds: Kinds | None = None) -> None:
+        """New input columns (kinds do not matter: every column can be a key)."""
         self._columns = list(columns)
         self._fill(self._raw())
 

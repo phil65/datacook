@@ -67,3 +67,25 @@ def test_column_target_uses_the_field_kinds() -> None:
         target = base.column_target(op)
         if target is not None:
             assert target.kinds == base.field_kinds(op, target.field), op.id
+
+
+def test_none_required_is_not_an_empty_value() -> None:
+    error = {"type": "none_required", "loc": ("n",), "msg": "Input should be None", "input": "a"}
+    assert not errortext.is_empty(error)
+
+
+def test_op_kinds_apply_to_a_single_column_param() -> None:
+    """An op with column kinds has at most one non-time column param on input 0.
+
+    `field_kinds` gives `Op.column_kinds` to each of them: a second one (a group key)
+    would be restricted too.
+    """
+    for op in default_ops():
+        if op.column_kinds is None and getattr(op, "accessor", None) is None:
+            continue
+        restricted = []
+        for name, info in op.Params.model_fields.items():
+            extra = info.json_schema_extra if isinstance(info.json_schema_extra, dict) else {}
+            if extra.get("role") != "time" and base.field_kinds(op, name) is not None:
+                restricted.append(name)
+        assert len(restricted) <= 1, (op.id, restricted)

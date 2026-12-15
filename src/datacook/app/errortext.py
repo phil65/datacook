@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 
-EMPTY_TYPES = frozenset({"missing", "none_required"})
+EMPTY_TYPES = frozenset({"missing"})
 """Error types of a value that is not there at all."""
 
 _EMPTY_BY_WIDGET = {
