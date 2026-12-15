@@ -229,13 +229,16 @@ Docs: `documentation.yml` -> GitHub Pages.
   columns imply them) and `Op.column_menu` decide where an op appears in a column's
   "Transform" menu (`ops.base.column_target`); `ops.base.field_kinds(op, field)` gives the
   kinds per column param, and the form lists columns of other kinds disabled.
-  Form hints: `"when": {field: [values]}` shows a field only while those fields (the ones
-  the model has) hold one of the values (algorithm-specific options, `estimators._when`);
-  a `list[Model]` field whose model has only simple fields (`str`, numbers, `bool`,
-  `Literal`; e.g. `Aggregation`) gets a row editor (`app/widgets/modellist.py`: `examples`
-  of a `str` field = editable combo, `"placeholder_format": "{column}_{func}"`). Form
-  error texts come from `app/errortext.py` (pydantic error type -> own `_()` text), not
-  from pydantic; a validator's `ValueError` text is shown as is, so translate it (`_()`).
+  Form hints (prettyqt's `PydanticForm`, >= 1.75): `"when": {field: [values]}` shows a
+  field only while those fields (the ones the model has) hold one of the values
+  (algorithm-specific options, `estimators._when`); a `list[Model]` field whose model has
+  only simple fields (`str`, numbers, `bool`, `Literal`; e.g. `Aggregation`) gets
+  prettyqt's row editor (`ModelListEditor`: `examples` of a `str` field = editable combo,
+  `"placeholder_format": "{column}_{func}"`, `"column"` cells from our `"column"`
+  factory). Form error texts are prettyqt's plain texts (msgids listed in
+  `PRETTYQT_LABELS` of `app/widgets/paramsform.py`, translated in our catalog) plus our
+  wordings for the column / file / code editors (`app/errortext.py`); a validator's
+  `ValueError` text is shown as is, so translate it (`_()`).
   Every op needs: apply == exec of its generated code, `parse(to_code) == record`, golden
   code (see `tests/test_ops.py`).
 - Generated code: one block per step (`# <name or title>` + code, blank line between). The

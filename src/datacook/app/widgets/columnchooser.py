@@ -11,8 +11,8 @@ Column kinds: `ColumnChooser` / `ColumnsChooser` take `accepts` (the kinds the f
 `engine.ops.base.field_kinds()`; None: any) and `set_columns(names, kinds)` the kind of each
 column (`frames.kind_of_dtype`). Columns of other kinds are listed last, disabled, with a
 tooltip saying which kinds the field takes (a value naming one stays usable, so it can be
-removed). Lists grow with their rows up to `MAX_VISIBLE_ROWS` (no scroll bar for short
-lists inside the scrolling form).
+removed). Lists grow with their rows (prettyqt's `fit_rows`: 3 to 8 rows, no scroll bar
+for short lists inside the scrolling form).
 
 - `ColumnChooser` (`"column"`): one name, editable combo box (empty: None, so a required
   column is invalid until one is chosen).
@@ -25,10 +25,10 @@ lists inside the scrolling form).
 import json
 from typing import TYPE_CHECKING, Any, get_args, get_origin
 
+from prettyqt.custom_widgets.pydanticform import fit_rows
 from prettyqt.qt import QtCore, QtGui, QtWidgets
 
 from datacook.i18n import N_, _, translate
-lazy from datacook.app.widgets.modellist import ModelListEditor, min_rows, simple_item_model
 
 
 if TYPE_CHECKING:
@@ -42,9 +42,6 @@ type Kinds = Mapping[str, str]
 
 LIST_MIN_WIDTH = 220
 """Minimum width of list editors: in a narrow form their label goes above them."""
-MIN_VISIBLE_ROWS = 3
-MAX_VISIBLE_ROWS = 8
-"""Row counts a column list shows without scrolling (fewer rows: the list shrinks)."""
 
 KIND_LABELS = {
     "number": N_("number"),
@@ -87,15 +84,6 @@ def _split(
         else:
             usable.append(name)
     return usable, blocked
-
-
-def fit_rows(view: QtWidgets.QAbstractItemView, rows: int, extra: int = 0) -> None:
-    """Fix `view`'s height to show `rows` rows (between the visible-row limits)."""
-    shown = min(max(rows, MIN_VISIBLE_ROWS), MAX_VISIBLE_ROWS)
-    row = view.sizeHintForRow(0) if rows else -1
-    if row <= 0:
-        row = view.fontMetrics().height() + 6
-    view.setFixedHeight(row * shown + 2 * view.frameWidth() + extra)
 
 
 _ITEM_FLAGS = (
@@ -332,7 +320,7 @@ class ColumnMapEditor(QtWidgets.QTableWidget):
         self._fit()
 
     def _fit(self) -> None:
-        fit_rows(self, self.rowCount(), self.horizontalHeader().sizeHint().height())
+        fit_rows(self, self.rowCount(), extra=self.horizontalHeader().sizeHint().height())
 
     def _append_row(self, name: str, text: str) -> None:
         row = self.rowCount()
@@ -451,8 +439,6 @@ type FieldKinds = Callable[[str], frozenset[str] | None]
 """`accepts(field_name) -> kinds` a column param takes (None: any)."""
 
 COLUMN_WIDGETS = ("column", "columns", "column_map")
-MODEL_LIST = "model_list"
-"""Factory name of the row editor for `list[Model]` fields (`ParamsForm` asks for it)."""
 
 
 def _value_is_text(info: FieldInfo) -> bool:
@@ -472,13 +458,14 @@ def form_factories(
     kinds: KindSource | None = None,
     accepts: FieldKinds | None = None,
 ) -> dict[str, Callable[[str, FieldInfo, Mapping[str, Any]], QtWidgets.QWidget]]:
-    """`widget_factories` for `PydanticForm`: column choosers, code and file editors, rows.
+    """`widget_factories` for `PydanticForm`: column choosers, code and file editors.
 
-    Column editors (also the row editor of `list[Model]` fields, `MODEL_LIST`) are
-    appended to `created` (to refresh their names later via `set_columns(names, kinds)`);
-    each carries its input index as the `column_input` property. `kinds` gives the column
-    kinds of an input, `accepts` the kinds a field takes (`engine.ops.base.field_kinds`):
-    together they disable the columns a field cannot use.
+    Column editors (also the column cells of the rows of a `list[Model]` field, which the
+    form builds with the `"column"` factory) are appended to `created` (to refresh their
+    names later via `set_columns(names, kinds)`) and leave it when they are deleted (a
+    removed row); each carries its input index as the `column_input` property. `kinds`
+    gives the column kinds of an input, `accepts` the kinds a field takes
+    (`engine.ops.base.field_kinds`): together they disable the columns a field cannot use.
     """
 
     def kinds_of(index: int) -> Kinds | None:
@@ -491,6 +478,12 @@ def form_factories(
         widget.setProperty("column_input", index)
         if created is not None:
             created.append(widget)
+
+            def forget(*_args: object) -> None:
+                if widget in created:
+                    created.remove(widget)
+
+            widget.destroyed.connect(forget)
         return widget
 
     def column(name: str, _info: FieldInfo, hints: Mapping[str, Any]) -> QtWidgets.QWidget:
@@ -502,14 +495,6 @@ def form_factories(
         index = int(hints.get("input", 0))
         chooser = ColumnsChooser(columns(index), kinds=kinds_of(index), accepts=accepted(name))
         return track(chooser, index)
-
-    def model_list(_name: str, info: FieldInfo, hints: Mapping[str, Any]) -> QtWidgets.QWidget:
-        index = int(hints.get("input", 0))
-        item = simple_item_model(info.annotation)
-        if item is None:
-            raise TypeError(f"not a list of simple models: {info.annotation!r}")
-        editor = ModelListEditor(item, columns(index), kinds=kinds_of(index), rows=min_rows(info))
-        return track(editor, index)
 
     def column_map(_name: str, info: FieldInfo, hints: Mapping[str, Any]) -> QtWidgets.QWidget:
         index = int(hints.get("input", 0))
@@ -527,5 +512,4 @@ def form_factories(
         "column_map": column_map,
         "code": code,
         "file": file,
-        MODEL_LIST: model_list,
     }

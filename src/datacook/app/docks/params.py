@@ -570,7 +570,7 @@ class ParamsPanel(QtWidgets.QWidget):
         if form is None or not (errors := form.get_errors()):
             return None
         names = dict.fromkeys(key.split(".", 1)[0] for key in errors)
-        titles = [title for n in names if (title := form.title_of(n)) is not None]
+        titles = [title for n in names if (title := form.get_field_title(n)) is not None]
         if not titles:
             return str(_("Check the options to apply."))
         return str(_("Still needed to apply: {fields}")).format(fields=", ".join(titles))
