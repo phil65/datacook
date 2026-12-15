@@ -11,8 +11,13 @@
   op's Params form with a preview of the first rows (`ReaderDialog`, "reader-preview" job
   slot) -> an undoable `add_node` of the reader record (a new root), which becomes current.
 - **Export**: the current node's frame through the CSV / Parquet / Excel writers (on the
-  view pool, so a large write does not block the GUI), or the generated script of the
-  current node (`session.render_code`).
+  view pool, so a large write does not block the GUI), the generated script of the
+  current node (`session.render_code`), or the whole tree as a marimo / Jupyter notebook
+  (`engine.notebooks`).
+- **Import notebook or script**: a marimo / Jupyter notebook, py:percent or plain script
+  (`notebooks.parse`) -> its steps added as new roots and branches, one undo step. Its code
+  is not approved: like a project, unapproved code asks first (`ask_code_trust`); "Open
+  without running" adds the steps with their code blocked.
 
 - **Close**: `close_requested()` (asked by the main window) offers Save / Discard / Cancel
   when the project has unsaved changes.
@@ -44,7 +49,7 @@ lazy from datacook.app.widgets.codetrust import ask_code_trust
 lazy from datacook.app.widgets.paramsform import ParamsForm
 lazy from datacook.app.widgets.readerdialog import ReaderDialog
 lazy from datacook.app.widgets.sampledialog import SampleDatasetDialog
-lazy from datacook.engine import project, trust
+lazy from datacook.engine import edits, notebooks, project, trust
 lazy from datacook.engine.formats import COMPRESSION_EXTENSIONS, FormatRegistry
 lazy from datacook.engine.ops.sources import ReadVegaDataset
 lazy from datacook.engine.session import Session
@@ -58,13 +63,15 @@ if TYPE_CHECKING:
     from datacook.app.mainwindow import MainWindow
     from datacook.app.widgets.codetrust import TrustChoice
     from datacook.engine import Params
-    from datacook.engine.formats import Writer
+    from datacook.engine.formats import NotebookWriter, Writer
 
 
 PROJECT_SUFFIX = ".datacook"
 MAX_RECENT = 10
 EXPORT_WRITERS = ("csv", "json", "parquet", "feather", "excel")
 EXPORT_SLOT = "export"
+NOTEBOOK_WRITERS = ("marimo", "ipynb")
+NOTEBOOK_SUFFIXES = (".ipynb", ".py")
 
 type SaveChoice = Literal["save", "discard", "cancel"]
 
@@ -362,6 +369,96 @@ class ProjectController(QtCore.QObject):
         self.app.state.current = node_id
         return node_id
 
+    # --- notebooks / scripts -----------------------------------------------------------
+    def import_notebook(self, path: str | pathlib.Path | None = None) -> list[str]:
+        """Add the steps of a notebook or script file (one undo step); returns their ids."""
+        if path is None:
+            filters = ";;".join([
+                _filter(_("Notebooks and scripts"), NOTEBOOK_SUFFIXES),
+                _filter(_("Jupyter notebook"), (".ipynb",)),
+                _filter(_("marimo notebook or Python script"), (".py",)),
+            ])
+            chosen = self.ask_open_path(str(_("Import notebook or script")), filters)
+            if not chosen:
+                return []
+            path = chosen
+        path = pathlib.Path(path)
+        session = self.app.session
+        try:
+            text = path.read_text(encoding="utf-8")
+            steps = notebooks.parse(text, session.registry, path.suffix)
+        except (OSError, UnicodeDecodeError, notebooks.NotebookError) as e:
+            self.app.notify(
+                str(_("Cannot import {path}: {error}")).format(path=path, error=e), "error"
+            )
+            return []
+        if not steps:
+            self.app.notify(str(_("No steps found in {path}")).format(path=path.name), "warning")
+            return []
+        adds = notebooks.add_steps(steps)
+        code = trust.code_steps(((a.node_id, a.name, a.record) for a in adds), session.registry)
+        choice: TrustChoice = "run"
+        if not app_trust.is_trusted(self.app.state.settings, code):
+            choice = self.ask_code_trust(code, path.name, True)
+            if choice == "cancel":
+                return []
+        try:
+            edits.apply_all(session, adds)
+        except edits.EditError as e:
+            msg = str(_("Cannot import {path}: {error}")).format(path=path, error=e.error)
+            self.app.notify(msg, "error")
+            return []
+        if choice == "hold":  # before anything is selected (and so computed)
+            session.block_code(step.key for step in code)
+        elif code:
+            self._remember(code)
+        text_ = str(_("Import {name}")).format(name=path.name)
+        self.app.commands.push_applied(adds, text_)
+        ids = [a.node_id for a in adds]
+        self.app.state.current = ids[-1]
+        msg = _("Imported {count} steps from {path}")
+        self.app.notify(str(msg).format(count=len(ids), path=path.name))
+        if choice == "hold":
+            msg = _("The imported code did not run. Select a code step to check and run it.")
+            self.app.notify(msg, "warning")
+        return ids
+
+    def export_notebook(
+        self, writer_id: str, path: str | pathlib.Path | None = None, *, whole_tree: bool = True
+    ) -> bool:
+        """Write the whole tree (or the path to the current step) as a notebook.
+
+        `writer_id`: "marimo" (`.py`) or "ipynb".
+        """
+        writer = cast("type[NotebookWriter]", self.formats.writers.get(writer_id))
+        node_id = self.app.state.current
+        if not whole_tree and node_id is None:
+            self.app.notify(_("Select a step to export."), "warning")
+            return False
+        if not self.app.session.nodes():
+            self.app.notify(_("There are no steps to export."), "warning")
+            return False
+        if path is None:
+            title = str(_("Export {title}")).format(title=writer.title)
+            chosen = self.ask_save_path(title, _filter(writer.title, writer.extensions))
+            if not chosen:
+                return False
+            path = pathlib.Path(chosen)
+            if not path.suffix:
+                path = path.with_suffix(writer.extensions[0])
+        target = pathlib.Path(path)
+        session = cast("Session", self.app.session)
+        try:
+            text = writer.text(session, None if whole_tree or node_id is None else [node_id])
+            target.write_text(text, encoding="utf-8")
+        except OSError as e:
+            msg = str(_("Export to {path} failed: {error}")).format(path=target, error=e)
+            self.app.notify(msg, "error")
+            return False
+        self.app.notify(str(_("Exported {path}")).format(path=target.name), node_id=node_id)
+        self.exported.emit(target)
+        return True
+
     # --- export ------------------------------------------------------------------------
     def export_data(
         self,
@@ -618,6 +715,16 @@ class ProjectMenu(QtCore.QObject):
         self.export_menu.addSeparator()
         self.script_action = action(_("Python script…"), controller.export_script)
         self.export_menu.addAction(self.script_action)
+        notebook_texts = {"marimo": _("marimo notebook…"), "ipynb": _("Jupyter notebook…")}
+        for writer_id in NOTEBOOK_WRITERS:
+            if writer_id not in writers:
+                continue
+            act = action(
+                notebook_texts[writer_id], lambda w=writer_id: controller.export_notebook(w)
+            )
+            act.setObjectName(f"action-export-{writer_id}")
+            self.export_menu.addAction(act)
+        self.import_action = action(_("&Import notebook or script…"), controller.import_notebook)
         menu.addAction(self.new_action)
         menu.addAction(self.open_action)
         menu.addMenu(self.recent_menu)
@@ -626,6 +733,7 @@ class ProjectMenu(QtCore.QObject):
         menu.addSeparator()
         menu.addAction(self.open_data_action)
         menu.addAction(self.open_sample_action)
+        menu.addAction(self.import_action)
         menu.addMenu(self.export_menu)
         menu.addSeparator()
         self._update_recent()

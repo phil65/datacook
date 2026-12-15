@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING
 
 import pandas as pd
+from prettyqt.qt import QtGui
 import pytest
 
 from datacook.app.controllers import AppController
@@ -11,7 +12,7 @@ from datacook.app.mainwindow import MainWindow
 from datacook.app.settings import AppSettings
 from datacook.app.slots import SlotState
 from datacook.app.widgets.readerdialog import ReaderDialog
-from datacook.engine import parser
+from datacook.engine import notebooks, parser
 from datacook.engine.formats import WriteCsv
 from datacook.engine.ops import rows, sources
 from tests.app.conftest import check_invariant
@@ -193,6 +194,32 @@ def test_export_script_reproduces_frame(
     pd.testing.assert_frame_equal(namespace[last], app.session.materialize(leaf))
 
 
+@pytest.mark.parametrize("writer_id", ["marimo", "ipynb"])
+def test_export_notebook_round_trip(
+    real_app: AppController, ctl: ProjectController, tmp_path: pathlib.Path, writer_id: str
+) -> None:
+    app = real_app
+    root = app.commands.add_node(sources.InlineData.record(data={"a": [2, 1]}), name="Data")
+    app.commands.add_node(rows.SortRows.record(by=["a"]), [root], comment="ascending")
+    app.commands.add_node(rows.Head.record(n=1), [root])
+    chosen = tmp_path / "analysis"
+    ctl.ask_save_path = lambda _title, _filters: str(chosen)
+    assert ctl.export_notebook(writer_id)
+    target = chosen.with_suffix(".py" if writer_id == "marimo" else ".ipynb")
+    text = target.read_text(encoding="utf-8")
+    steps = notebooks.parse(text, app.session.registry, target.suffix)
+    assert [(s.record, s.name, s.comment, s.parents) for s in steps] == [
+        (n.record, n.name, n.comment, tuple(0 for _ in n.parents)) for n in app.session.nodes()
+    ]
+
+
+def test_export_notebook_needs_steps(real_app: AppController, ctl: ProjectController) -> None:
+    messages = []
+    real_app.message_posted.connect(messages.append)
+    assert not ctl.export_notebook("marimo", "x.py")
+    assert messages[-1].level == "warning"
+
+
 def test_export_data_csv(
     real_app: AppController, ctl: ProjectController, tmp_path: pathlib.Path, qtbot
 ) -> None:
@@ -217,6 +244,9 @@ def test_file_menu_entries(real_app: AppController, qtbot) -> None:
         "Save project &as…",
     ]
     assert window.findChild(ProjectController) is not None
+    assert "&Import notebook or script…" in texts
+    for writer_id in ("marimo", "ipynb"):
+        assert window.findChild(QtGui.QAction, f"action-export-{writer_id}") is not None
     window.close()
 
 
