@@ -29,6 +29,7 @@ import json
 import os
 import pathlib
 import sys
+import time
 from typing import Any
 import uuid
 
@@ -350,6 +351,13 @@ def _write_store(store: dict[str, Any]) -> None:
     if STORE:  # atomic: tests read it while the agent writes
         tmp = pathlib.Path(f"{STORE}.{os.getpid()}.tmp")
         tmp.write_text(json.dumps(store), encoding="utf-8")
+        for _attempt in range(50):  # Windows: no replace while the test reads the file
+            try:
+                tmp.replace(STORE)
+            except PermissionError:
+                time.sleep(0.02)
+            else:
+                return
         tmp.replace(STORE)
 
 
