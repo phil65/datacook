@@ -15,6 +15,7 @@ lazy import pathlib
 from pydantic import Field, JsonValue, field_validator, model_validator
 
 from datacook.engine.ops import Params as BaseParams, sources
+from datacook.engine.ops.base import MORE_OPTIONS
 from datacook.engine.registry import WRITERS_GROUP, Registry
 from datacook.i18n import N_, LazyText, _
 lazy from datacook.engine import notebooks, project
@@ -127,34 +128,34 @@ class WriteCsv(_FrameWriter):
             title=N_("Separator"),
             min_length=1,
             max_length=1,
-            json_schema_extra={"presets": _WRITE_CSV_SEPARATORS, "editable": True},
+            json_schema_extra={"choices": _WRITE_CSV_SEPARATORS, "editable": True},
         )
         decimal: str = Field(
             ".",
             title=N_("Decimal separator"),
             min_length=1,
             max_length=1,
-            json_schema_extra={"presets": sources._CSV_DECIMALS, "editable": True},
+            json_schema_extra={"choices": sources._CSV_DECIMALS, "editable": True},
         )
         header: bool = Field(True, title=N_("Write header"))
         index: bool = Field(False, title=N_("Write index"))
         encoding: str | None = Field(
             None,
             title=N_("Encoding"),
-            json_schema_extra={"presets": sources._CSV_ENCODINGS, "editable": True},
+            json_schema_extra={"choices": sources._CSV_ENCODINGS, "editable": True},
         )
         # --- advanced options ----------------------------------------------------------
         na_rep: str = Field(
             "",
             title=N_("Missing value representation"),
             description=N_("Text written for missing values (empty by default)."),
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": MORE_OPTIONS},
         )
         compression: sources.CompressionMode = Field(
             "infer",
             title=N_("Compression"),
             description=N_("Compression codec (Auto infers from the file extension)."),
-            json_schema_extra={"presets": sources._COMPRESSION_PRESETS, "section": "advanced"},
+            json_schema_extra={"choices": sources._COMPRESSION_PRESETS, "section": MORE_OPTIONS},
         )
         quotechar: str = Field(
             '"',
@@ -162,20 +163,20 @@ class WriteCsv(_FrameWriter):
             min_length=1,
             max_length=1,
             json_schema_extra={
-                "presets": sources._CSV_QUOTES,
+                "choices": sources._CSV_QUOTES,
                 "editable": True,
-                "section": "advanced",
+                "section": MORE_OPTIONS,
             },
         )
         quoting: sources.QuotingMode | None = Field(
             None,
             title=N_("Quoting mode"),
-            json_schema_extra={"presets": _WRITE_QUOTING_PRESETS, "section": "advanced"},
+            json_schema_extra={"choices": _WRITE_QUOTING_PRESETS, "section": MORE_OPTIONS},
         )
         doublequote: bool = Field(
             True,
             title=N_("Doubled quotes"),
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": MORE_OPTIONS},
         )
         escapechar: str | None = Field(
             None,
@@ -183,30 +184,30 @@ class WriteCsv(_FrameWriter):
             min_length=1,
             max_length=1,
             json_schema_extra={
-                "presets": sources._ESCAPE_CHARS,
+                "choices": sources._ESCAPE_CHARS,
                 "editable": True,
-                "section": "advanced",
+                "section": MORE_OPTIONS,
             },
         )
         date_format: str | None = Field(
             None,
             title=N_("Date format"),
             description=N_("strftime format for date/time columns (e.g. %Y-%m-%d)."),
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": MORE_OPTIONS},
         )
         float_format: str | None = Field(
             None,
             title=N_("Float format"),
             description=N_("Format string for floating-point numbers (e.g. %.4f)."),
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": MORE_OPTIONS},
         )
         lineterminator: str | None = Field(
             None,
             title=N_("Line terminator"),
             json_schema_extra={
-                "presets": sources._LINE_TERMINATORS,
+                "choices": sources._LINE_TERMINATORS,
                 "editable": True,
-                "section": "advanced",
+                "section": MORE_OPTIONS,
             },
         )
 
@@ -240,43 +241,43 @@ class WriteJson(_FrameWriter):
             None,
             title=N_("Indentation"),
             description=N_("Spaces per indentation level (leave compact for JSON lines)."),
-            ge=0,
-            json_schema_extra={"widget": "optional_count", "none_label": N_("Compact")},
+            ge=1,
+            json_schema_extra={"none_text": N_("Compact")},
         )
         # --- advanced options ----------------------------------------------------------
         date_format: JsonDateFormat = Field(
             "iso",
             title=N_("Date format"),
-            json_schema_extra={"mapping": _JSON_DATE_FORMATS, "section": "advanced"},
+            json_schema_extra={"mapping": _JSON_DATE_FORMATS, "section": MORE_OPTIONS},
         )
         date_unit: sources.DateUnit = Field(
             "ms",
             title=N_("Timestamp unit"),
-            json_schema_extra={"mapping": _JSON_DATE_UNITS, "section": "advanced"},
+            json_schema_extra={"mapping": _JSON_DATE_UNITS, "section": MORE_OPTIONS},
         )
         double_precision: int = Field(
             10,
             title=N_("Float decimal places"),
             ge=0,
             le=15,
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": MORE_OPTIONS},
         )
         force_ascii: bool = Field(
             False,
             title=N_("Escape non-ASCII"),
             description=N_("Encode non-ASCII characters as \\uXXXX escape sequences."),
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": MORE_OPTIONS},
         )
         index: bool | None = Field(
             None,
             title=N_("Write index"),
-            json_schema_extra={"presets": sources._OPTIONAL_BOOL_PRESETS, "section": "advanced"},
+            json_schema_extra={"choices": sources._OPTIONAL_BOOL_PRESETS, "section": MORE_OPTIONS},
         )
         compression: sources.CompressionMode = Field(
             "infer",
             title=N_("Compression"),
             description=N_("Compression codec (Auto infers from the file extension)."),
-            json_schema_extra={"presets": sources._COMPRESSION_PRESETS, "section": "advanced"},
+            json_schema_extra={"choices": sources._COMPRESSION_PRESETS, "section": MORE_OPTIONS},
         )
 
         @field_validator("indent", mode="before")
@@ -305,17 +306,17 @@ class WriteParquet(_FrameWriter):
         compression: ParquetCompression = Field(
             "snappy",
             title=N_("Compression"),
-            json_schema_extra={"presets": _PARQUET_COMPRESSIONS},
+            json_schema_extra={"choices": _PARQUET_COMPRESSIONS},
         )
         index: bool | None = Field(
             None,
             title=N_("Write index"),
-            json_schema_extra={"presets": sources._OPTIONAL_BOOL_PRESETS},
+            json_schema_extra={"choices": sources._OPTIONAL_BOOL_PRESETS},
         )
         engine: sources.ParquetEngine | None = Field(
             None,
             title=N_("Engine"),
-            json_schema_extra={"presets": sources._PARQUET_ENGINES, "section": "advanced"},
+            json_schema_extra={"choices": sources._PARQUET_ENGINES, "section": MORE_OPTIONS},
         )
         partition_cols: list[str] | None = Field(
             None,
@@ -323,8 +324,8 @@ class WriteParquet(_FrameWriter):
             description=N_("Write a partitioned dataset split by these columns."),
             json_schema_extra={
                 "placeholder": "year, month",
-                "nullable_empty": True,
-                "section": "advanced",
+                "empty_as_none": True,
+                "section": MORE_OPTIONS,
             },
         )
 
@@ -352,7 +353,7 @@ class WriteFeather(_FrameWriter):
         compression: FeatherCompression = Field(
             None,
             title=N_("Compression"),
-            json_schema_extra={"presets": _FEATHER_COMPRESSIONS},
+            json_schema_extra={"choices": _FEATHER_COMPRESSIONS},
         )
 
     @classmethod
@@ -378,41 +379,41 @@ class WriteExcel(_FrameWriter):
         na_rep: str = Field(
             "",
             title=N_("Missing value representation"),
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": MORE_OPTIONS},
         )
         float_format: str | None = Field(
             None,
             title=N_("Float format"),
             description=N_("Format string for floating-point numbers (e.g. %.4f)."),
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": MORE_OPTIONS},
         )
         startrow: int = Field(
             0,
             title=N_("Start row"),
             ge=0,
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": MORE_OPTIONS},
         )
         startcol: int = Field(
             0,
             title=N_("Start column"),
             ge=0,
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": MORE_OPTIONS},
         )
         merge_cells: bool = Field(
             True,
             title=N_("Merge header cells"),
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": MORE_OPTIONS},
         )
         inf_rep: str = Field(
             "inf",
             title=N_("Infinity representation"),
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": MORE_OPTIONS},
         )
         autofilter: bool = Field(
             False,
             title=N_("Add AutoFilter"),
             description=N_("Enable Excel filter dropdowns on the header row."),
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": MORE_OPTIONS},
         )
 
         @field_validator("float_format", mode="before")

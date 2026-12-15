@@ -1,12 +1,7 @@
-"""Enhanced `PydanticForm` subclass and editors shared by `ReaderDialog` and `ParamsPanel`.
+"""`PydanticForm` subclass and editors shared by `ReaderDialog`, `ParamsPanel` and exports.
 
-Adds DataCook-specific capabilities on top of `prettyqt.custom_widgets.PydanticForm`:
+Adds DataCook's editors on top of `prettyqt.custom_widgets.PydanticForm`:
 
-- `"presets"` hint (`[[value, label], ...]`, optionally `"editable": True`): dropdown with
-  translated labels; when `None` is one of the preset values, no separate checkbox wrapper
-  is added. Choices can be updated dynamically via `set_presets(...)`.
-- `"widget": "optional_count"`: single spin box whose zero value represents `None` (with
-  translated `specialValueText`, e.g. "None" / "No limit"), avoiding a checkbox wrapper.
 - `"widget": "csv_header"` / `"excel_header"`: combo box ("First row" / "No header" /
   "Row number") with an inline row-index spin box when "Row number" is chosen.
 - `"widget": "nullable_json"`: line edit returning `None` when empty, else JSON-decoded
@@ -14,19 +9,22 @@ Adds DataCook-specific capabilities on top of `prettyqt.custom_widgets.PydanticF
   as `""` (fill missing values: `""` is typed as JSON).
 - `"widget": "file_columns"`: comma-separated text input that upgrades to a checkable
   column list once a binary file's schema has been probed (empty selection -> `None`).
-- `"nullable_empty": True`: string-list editor returning `None` when empty (no checkbox).
-- `"section": "advanced"`: fields grouped inside a collapsible "More options" drawer with
-  a live count badge of non-default settings; auto-expands when editing a step with active
-  advanced options.
+- `"widget": "excel_sheet"`: the `choices` combo box, whose choices the reader dialog
+  replaces with the probed workbook's sheets (`SheetEditor.set_choices`).
+- `"widget": "vega_dataset"`: editable combo box of the Vega sample datasets.
 
-From prettyqt's `PydanticForm` (>= 1.75): the `"when"` hint (a field shows only while
-other fields hold given values), rows for `list[Model]` fields (`ModelListEditor`; its
-`"column"` cells come from the `"column"` factory of `form_factories`), plain error texts
-(here `error_text()` adds DataCook's wordings for its editors from `app/errortext.py`:
-"Choose at least one column."), and `defer_errors=True` (a new step: a field shows its
-error only after the user changed it, or after `reveal_errors()`, Apply pressed;
-`get_errors()` always has all of them, Apply stays disabled, `visible_errors()` the shown
-ones).
+From prettyqt's `PydanticForm` (>= 1.75): `"choices"` (`[[value, label], ...]`,
+`"editable": True` for free text; `None` among the values: no check box), `"none_text"`
+(`int | None` spin box whose minimum is `None`), `"empty_as_none"` (`list[str] | None`
+editor, empty = `None`), `"section"` (`engine.ops.base.MORE_OPTIONS`: one collapsible
+"More options" section with a count of changed fields, opened when it holds changed values
+or an error), the `"when"` hint (a field shows only while other fields hold given values),
+rows for `list[Model]` fields (`ModelListEditor`; its `"column"` cells come from the
+`"column"` factory of `form_factories`), plain error texts (here `error_text()` adds
+DataCook's wordings for its editors from `app/errortext.py`: "Choose at least one
+column."), and `defer_errors=True` (a new step: a field shows its error only after the
+user changed it, or after `reveal_errors()`, Apply pressed; `get_errors()` always has all
+of them, Apply stays disabled, `visible_errors()` the shown ones).
 """
 
 import typing
@@ -34,6 +32,8 @@ from typing import TYPE_CHECKING, Any
 lazy import json
 
 from prettyqt.custom_widgets.pydanticform import (
+    ChoiceEditor,
+    CollapsibleSection,
     FieldSpec,
     OptionalEditor,
     PydanticForm,
@@ -99,137 +99,26 @@ PRETTYQT_LABELS = (
 )
 
 
-class PresetChoiceEditor(QtWidgets.QComboBox):
-    """Combo box over `[(value, label), ...]`, optionally editable and nullable."""
+class SheetEditor(ChoiceEditor):
+    """Editable `ChoiceEditor` of an Excel sheet whose choices follow the probed workbook."""
 
-    value_changed = QtCore.Signal(object)
+    def __init__(self, choices: Sequence[tuple[str, Any]]):
+        super().__init__(choices, editable=True)
+        self._raw_labels = [label for label, _ in choices]
 
-    def __init__(
-        self,
-        presets: Sequence[Sequence[Any]],
-        *,
-        editable: bool = False,
-        parent: QtWidgets.QWidget | None = None,
-    ):
-        super().__init__(parent)
-        self._values: list[Any] = [item[0] for item in presets]
-        self._raw_labels: list[str] = [str(item[1]) for item in presets]
-        self._has_none = any(v is None for v in self._values)
-        for label in self._raw_labels:
-            self.addItem(label)
-        if editable:
-            self.setEditable(True)
-            self.setInsertPolicy(QtWidgets.QComboBox.InsertPolicy.NoInsert)
-            self.editTextChanged.connect(self._emit)
-        self.currentIndexChanged.connect(self._emit)
-
-    def _emit(self, *_args: object) -> None:
-        self.value_changed.emit(self.get_value())
-
-    @property
-    def raw_labels(self) -> list[str]:
-        return list(self._raw_labels)
-
-    def set_presets(
-        self,
-        presets: Sequence[Sequence[Any]],
-        *,
-        tr: Callable[[str], str] | None = None,
-    ) -> None:
-        """Replace preset entries dynamically while preserving the current value."""
+    def set_choices(self, choices: Sequence[tuple[str, Any]], tr: Callable[[str], str]) -> None:
+        """Replace the `(label, value)` choices (labels translated by `tr`), keep the value."""
         current = self.get_value()
-        self.blockSignals(True)
-        try:
+        with self.signals_blocked():
             self.clear()
-            self._values = [item[0] for item in presets]
-            self._raw_labels = [str(item[1]) for item in presets]
-            self._has_none = any(v is None for v in self._values)
+            self._values = [value for _, value in choices]
+            self._raw_labels = [label for label, _ in choices]
             for label in self._raw_labels:
-                self.addItem(tr(label) if tr is not None else label)
-            self._apply_value(current)
-        finally:
-            self.blockSignals(False)
+                self.addItem(tr(label))
+            self.set_value(current)
 
-    def set_labels(self, labels: Sequence[str]) -> None:
-        current = self.get_value()
-        self.blockSignals(True)
-        try:
-            for i, label in enumerate(labels):
-                if i < self.count():
-                    self.setItemText(i, label)
-            self._apply_value(current)
-        finally:
-            self.blockSignals(False)
-
-    def get_value(self) -> Any:
-        idx = self.currentIndex()
-        if self.isEditable():
-            text = self.currentText()
-            if 0 <= idx < len(self._values) and text == self.itemText(idx):
-                return self._values[idx]
-            for i, val in enumerate(self._values):
-                if text == self.itemText(i):
-                    return val
-            if text == "" and self._has_none:
-                return None
-            return text
-        return self._values[idx] if 0 <= idx < len(self._values) else None
-
-    def _apply_value(self, value: Any) -> None:
-        for i, v in enumerate(self._values):
-            if v == value and type(v) is type(value):
-                self.setCurrentIndex(i)
-                if self.isEditable():
-                    self.setEditText(self.itemText(i))
-                return
-        if self.isEditable() and value is not None:
-            self.setCurrentIndex(-1)
-            self.setEditText(str(value))
-        else:
-            self.setCurrentIndex(-1)
-
-    def set_value(self, value: Any) -> None:
-        self.blockSignals(True)
-        try:
-            self._apply_value(value)
-        finally:
-            self.blockSignals(False)
-
-
-class OptionalCountEditor(QtWidgets.QSpinBox):
-    """Spin box where `0` displays `none_label` and returns `None`; `>= 1` returns `int`."""
-
-    value_changed = QtCore.Signal(object)
-
-    def __init__(
-        self,
-        none_label: str = N_("None"),
-        parent: QtWidgets.QWidget | None = None,
-    ):
-        super().__init__(parent)
-        self._raw_none_label = none_label
-        self.setRange(0, 1_000_000_000)
-        self.setSpecialValueText(none_label)
-        self.setValue(0)
-        self.valueChanged.connect(lambda _v: self.value_changed.emit(self.get_value()))
-
-    @property
-    def raw_none_label(self) -> str:
-        return self._raw_none_label
-
-    def set_none_label(self, label: str) -> None:
-        self.setSpecialValueText(label)
-
-    def get_value(self) -> int | None:
-        val = self.value()
-        return None if val <= 0 else val
-
-    def set_value(self, value: int | None) -> None:
-        self.blockSignals(True)
-        try:
-            self.setValue(0 if value is None or value <= 0 else int(value))
-        finally:
-            self.blockSignals(False)
+    def retranslate(self, tr: Callable[[str], str]) -> None:
+        self.set_labels([tr(label) for label in self._raw_labels])
 
 
 class HeaderRowEditor(QtWidgets.QWidget):
@@ -301,14 +190,6 @@ class HeaderRowEditor(QtWidgets.QWidget):
             self.spin.blockSignals(False)
 
 
-class NullableStringListEditor(StringListEditor):
-    """`StringListEditor` that returns `None` when empty (no `OptionalEditor` checkbox)."""
-
-    def get_value(self) -> list[str] | None:
-        items = super().get_value()
-        return items or None
-
-
 class NullableJsonEditor(QtWidgets.QLineEdit):
     """Line edit returning `None` when empty, else parsed JSON or plain text."""
 
@@ -361,7 +242,7 @@ class FileColumnsEditor(QtWidgets.QStackedWidget):
 
     def __init__(self, parent: QtWidgets.QWidget | None = None):
         super().__init__(parent)
-        self._text = NullableStringListEditor(False, "col_a, col_b")
+        self._text = StringListEditor(False, "col_a, col_b", empty_as_none=True)
         self._chooser = ColumnsChooser()
         self._chooser.setFixedHeight(120)
         self.addWidget(self._text)
@@ -418,7 +299,7 @@ class FileColumnsEditor(QtWidgets.QStackedWidget):
 
 
 class ParamsForm(PydanticForm):
-    """DataCook parameter form with alias unwrapping, preset dropdowns, and advanced drawer."""
+    """DataCook parameter form: DataCook's editors, column choosers and error texts."""
 
     def __init__(
         self,
@@ -431,11 +312,6 @@ class ParamsForm(PydanticForm):
         defer_errors: bool = False,
         **kwargs: Any,
     ):
-        self._advanced_fields: list[str] = []
-        self._advanced_toggle: QtWidgets.QToolButton | None = None
-        self._advanced_container: QtWidgets.QWidget | None = None
-        self._advanced_layout: QtWidgets.QFormLayout | None = None
-        self._user_toggled_advanced = False
         super().__init__(
             model,
             debounce_ms=debounce_ms,
@@ -445,11 +321,13 @@ class ParamsForm(PydanticForm):
             parent=parent,
             **kwargs,
         )
-        if self._advanced_toggle is not None:
-            self.edited.connect(self._update_advanced_toggle)
-            self._update_advanced_toggle()
-            if self._advanced_modified_count() > 0:
-                self.set_advanced_expanded(True, user=False)
+        for section in self.sections():
+            if (button := section.findChild(QtWidgets.QToolButton)) is not None:
+                button.setObjectName("params-section-toggle")
+
+    def sections(self) -> list[CollapsibleSection]:
+        """The collapsible sections of the form ("More options"), in form order."""
+        return list(self._sections.values())
 
     def configure_layout(
         self,
@@ -459,14 +337,11 @@ class ParamsForm(PydanticForm):
         horizontal_spacing: int = 10,
         wrap_long_rows: bool = False,
     ) -> None:
-        """Apply consistent form spacing and growth policy to main and advanced sections."""
-        for layout in (self._layout, self._advanced_layout):
-            if not isinstance(layout, QtWidgets.QFormLayout):
-                continue
-            if layout is self._layout:
-                layout.setContentsMargins(*margins)
-            else:
-                layout.setContentsMargins(0, 2, 0, 2)
+        """Apply consistent form spacing and growth policy to the form and its sections."""
+        layouts = [(self._layout, margins)]
+        layouts += [(section.form_layout, (0, 2, 0, 2)) for section in self.sections()]
+        for layout, layout_margins in layouts:
+            layout.setContentsMargins(*layout_margins)
             layout.setVerticalSpacing(vertical_spacing)
             layout.setHorizontalSpacing(horizontal_spacing)
             layout.setFieldGrowthPolicy(
@@ -475,69 +350,6 @@ class ParamsForm(PydanticForm):
             if wrap_long_rows:
                 layout.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows)
 
-    @property
-    def has_advanced(self) -> bool:
-        return bool(self._advanced_fields)
-
-    def is_advanced_expanded(self) -> bool:
-        return self._advanced_toggle is not None and self._advanced_toggle.isChecked()
-
-    def set_advanced_expanded(self, expanded: bool, *, user: bool = True) -> None:
-        if self._advanced_toggle is None or self._advanced_container is None:
-            return
-        if user:
-            self._user_toggled_advanced = True
-        self._advanced_toggle.blockSignals(True)
-        try:
-            self._advanced_toggle.setChecked(expanded)
-        finally:
-            self._advanced_toggle.blockSignals(False)
-        self._advanced_toggle.setArrowType(
-            QtCore.Qt.ArrowType.DownArrow if expanded else QtCore.Qt.ArrowType.RightArrow
-        )
-        self._advanced_container.setVisible(expanded)
-
-    def _ensure_advanced_section(self) -> QtWidgets.QFormLayout:
-        if self._advanced_layout is not None:
-            return self._advanced_layout
-        toggle = QtWidgets.QToolButton()
-        toggle.setObjectName("params-advanced-toggle")
-        toggle.setToolButtonStyle(QtCore.Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        toggle.setArrowType(QtCore.Qt.ArrowType.RightArrow)
-        toggle.setCheckable(True)
-        toggle.setChecked(False)
-        toggle.setAutoRaise(True)
-        toggle.toggled.connect(lambda checked: self.set_advanced_expanded(checked, user=True))
-        container = QtWidgets.QWidget()
-        container.setObjectName("params-advanced-container")
-        adv_layout = QtWidgets.QFormLayout(container)
-        adv_layout.setContentsMargins(0, 6, 0, 2)
-        adv_layout.setVerticalSpacing(8)
-        adv_layout.setHorizontalSpacing(10)
-        adv_layout.setFieldGrowthPolicy(
-            QtWidgets.QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
-        )
-        container.hide()
-        self._layout.addRow(toggle)
-        self._layout.addRow(container)
-        self._advanced_toggle = toggle
-        self._advanced_container = container
-        self._advanced_layout = adv_layout
-        return adv_layout
-
-    def _add_field(self, spec: FieldSpec) -> None:
-        if spec.hints.get("section") != "advanced":
-            super()._add_field(spec)
-        else:
-            adv_layout = self._ensure_advanced_section()
-            main_layout = self._layout
-            self._layout = adv_layout
-            try:
-                super()._add_field(spec)
-            finally:
-                self._layout = main_layout
-            self._advanced_fields.append(spec.name)
-
     def create_editor(self, spec: FieldSpec) -> QtWidgets.QWidget:  # noqa: PLR0911
         hints = spec.hints
         widget_name = hints.get("widget")
@@ -545,49 +357,24 @@ class ParamsForm(PydanticForm):
             return HeaderRowEditor(infer_value="infer")
         if widget_name == "excel_header":
             return HeaderRowEditor(infer_value=0)
-        if widget_name == "optional_count":
-            return OptionalCountEditor(str(hints.get("none_label", N_("None"))))
         if widget_name == "nullable_json":
             return NullableJsonEditor(str(hints.get("placeholder", "")))
         if widget_name == "file_columns":
             return FileColumnsEditor()
+        if widget_name == "excel_sheet":
+            return SheetEditor([(str(label), value) for value, label in hints["choices"]])
         if widget_name == "vega_dataset":
-            presets = [[item.name, item.name] for item in vega_catalog()]
-            return PresetChoiceEditor(presets, editable=True)
-        if "presets" in hints:
-            presets = hints["presets"]
-            editor = PresetChoiceEditor(presets, editable=bool(hints.get("editable", False)))
-            if spec.optional and not any(item[0] is None for item in presets):
-                return OptionalEditor(editor)
-            return editor
-        if hints.get("nullable_empty"):
-            return NullableStringListEditor(
-                bool(hints.get("multiline", False)), str(hints.get("placeholder", ""))
-            )
+            return ChoiceEditor([(item.name, item.name) for item in vega_catalog()], editable=True)
         return super().create_editor(spec)
 
     def _apply_texts(self, spec: FieldSpec) -> None:
         super()._apply_texts(spec)
         editor = self._editors[spec.name]
         inner = editor.editor if isinstance(editor, OptionalEditor) else editor
-        if isinstance(inner, PresetChoiceEditor):
-            inner.set_labels([self._tr(label) for label in inner.raw_labels])
-        elif isinstance(inner, OptionalCountEditor):
-            inner.set_none_label(self._tr(inner.raw_none_label))
-        elif isinstance(inner, HeaderRowEditor):
+        if isinstance(inner, (HeaderRowEditor, SheetEditor)):
             inner.retranslate(self._tr)
         elif isinstance(inner, (ColumnChooser, ColumnsChooser, ColumnMapEditor, FileEdit)):
             inner.retranslate()
-
-    def retranslate(self) -> None:
-        super().retranslate()
-        self._update_advanced_toggle()
-
-    def set_raw_value(self, value: pydantic.BaseModel | Mapping[str, Any]) -> None:
-        super().set_raw_value(value)
-        self._update_advanced_toggle()
-        if not self._user_toggled_advanced and self._advanced_modified_count() > 0:
-            self.set_advanced_expanded(True, user=False)
 
     def error_text(
         self,
@@ -602,22 +389,3 @@ class ParamsForm(PydanticForm):
         widget = spec.hints.get("widget") if own and spec is not None else None
         text = errortext.widget_text(error, str(widget) if widget else None)
         return text if text is not None else super().error_text(error, spec, editor)
-
-    def _advanced_modified_count(self) -> int:
-        if not self._advanced_fields:
-            return 0
-        raw = self.get_raw_value()
-        count = 0
-        for name in self._advanced_fields:
-            info = self._model_cls.model_fields[name]
-            default = info.get_default(call_default_factory=True)
-            if raw.get(name) != default:
-                count += 1
-        return count
-
-    def _update_advanced_toggle(self) -> None:
-        if self._advanced_toggle is None:
-            return
-        base = self._tr(N_("More options"))
-        modified = self._advanced_modified_count()
-        self._advanced_toggle.setText(f"{base} ({modified})" if modified else base)

@@ -384,7 +384,7 @@ class ReadCsv(ReadOp):
             ",",
             title=N_("Separator"),
             description=N_("Column delimiter (Auto-detect uses the Python parser engine)."),
-            json_schema_extra={"presets": _CSV_SEPARATORS, "editable": True},
+            json_schema_extra={"choices": _CSV_SEPARATORS, "editable": True},
         )
         decimal: str = Field(
             ".",
@@ -392,13 +392,13 @@ class ReadCsv(ReadOp):
             description=N_("Character recognised as decimal point in numbers."),
             min_length=1,
             max_length=1,
-            json_schema_extra={"presets": _CSV_DECIMALS, "editable": True},
+            json_schema_extra={"choices": _CSV_DECIMALS, "editable": True},
         )
         encoding: str | None = Field(
             None,
             title=N_("Encoding"),
             description=N_("Character encoding of the file (Auto uses UTF-8)."),
-            json_schema_extra={"presets": _CSV_ENCODINGS, "editable": True},
+            json_schema_extra={"choices": _CSV_ENCODINGS, "editable": True},
         )
         header: int | Literal["infer"] | None = Field(
             "infer",
@@ -410,8 +410,8 @@ class ReadCsv(ReadOp):
             None,
             title=N_("Skip rows"),
             description=N_("Number of lines to skip at the start of the file."),
-            ge=0,
-            json_schema_extra={"widget": "optional_count"},
+            ge=1,
+            json_schema_extra={"none_text": N_("None")},
         )
         dtype_backend: DtypeBackend = _dtype_backend_field()
         # --- advanced options ----------------------------------------------------------
@@ -421,7 +421,11 @@ class ReadCsv(ReadOp):
             description=N_("Character grouping digits in numbers (e.g. 1,000 or 1.000)."),
             min_length=1,
             max_length=1,
-            json_schema_extra={"presets": _CSV_THOUSANDS, "editable": True, "section": "advanced"},
+            json_schema_extra={
+                "choices": _CSV_THOUSANDS,
+                "editable": True,
+                "section": base.MORE_OPTIONS,
+            },
         )
         nrows: int | None = Field(
             None,
@@ -429,9 +433,8 @@ class ReadCsv(ReadOp):
             description=N_("Read only the first N data rows."),
             ge=1,
             json_schema_extra={
-                "widget": "optional_count",
-                "none_label": N_("No limit"),
-                "section": "advanced",
+                "none_text": N_("No limit"),
+                "section": base.MORE_OPTIONS,
             },
         )
         skipfooter: int = Field(
@@ -439,16 +442,17 @@ class ReadCsv(ReadOp):
             title=N_("Skip footer rows"),
             description=N_("Number of lines at the bottom of the file to skip."),
             ge=0,
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": base.MORE_OPTIONS},
         )
         usecols: list[str] | list[int] | None = Field(
             None,
             title=N_("Columns to read"),
             description=N_("Subset of column names (comma-separated) to load."),
             json_schema_extra={
+                "widget": "list",
                 "placeholder": "col_a, col_b",
-                "nullable_empty": True,
-                "section": "advanced",
+                "empty_as_none": True,
+                "section": base.MORE_OPTIONS,
             },
         )
         names: list[str] | None = Field(
@@ -457,8 +461,8 @@ class ReadCsv(ReadOp):
             description=N_("Custom column names (comma-separated) to use instead of the header."),
             json_schema_extra={
                 "placeholder": "col_1, col_2",
-                "nullable_empty": True,
-                "section": "advanced",
+                "empty_as_none": True,
+                "section": base.MORE_OPTIONS,
             },
         )
         index_col: int | str | Literal[False] | None = Field(
@@ -466,9 +470,9 @@ class ReadCsv(ReadOp):
             title=N_("Index column"),
             description=N_("Use 'None (keep all columns)' if data lines have trailing delimiters."),
             json_schema_extra={
-                "presets": _INDEX_COL_PRESETS,
+                "choices": _INDEX_COL_PRESETS,
                 "editable": True,
-                "section": "advanced",
+                "section": base.MORE_OPTIONS,
             },
         )
         na_values: list[str] | None = Field(
@@ -477,8 +481,8 @@ class ReadCsv(ReadOp):
             description=N_("Comma-separated values to treat as missing (e.g. -, ?, unknown)."),
             json_schema_extra={
                 "placeholder": "-, ?, N/A",
-                "nullable_empty": True,
-                "section": "advanced",
+                "empty_as_none": True,
+                "section": base.MORE_OPTIONS,
             },
         )
         keep_default_na: bool = Field(
@@ -487,13 +491,13 @@ class ReadCsv(ReadOp):
             description=N_(
                 "Recognise standard missing-value markers (empty, NA, N/A, NaN, null, ...)."
             ),
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": base.MORE_OPTIONS},
         )
         na_filter: bool = Field(
             True,
             title=N_("Detect missing values"),
             description=N_("Disable to speed up reading files that contain no missing values."),
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": base.MORE_OPTIONS},
         )
         true_values: list[str] | None = Field(
             None,
@@ -501,8 +505,8 @@ class ReadCsv(ReadOp):
             description=N_("Comma-separated values to recognise as True (e.g. yes, ja)."),
             json_schema_extra={
                 "placeholder": "yes, ja",
-                "nullable_empty": True,
-                "section": "advanced",
+                "empty_as_none": True,
+                "section": base.MORE_OPTIONS,
             },
         )
         false_values: list[str] | None = Field(
@@ -511,8 +515,8 @@ class ReadCsv(ReadOp):
             description=N_("Comma-separated values to recognise as False (e.g. no, nein)."),
             json_schema_extra={
                 "placeholder": "no, nein",
-                "nullable_empty": True,
-                "section": "advanced",
+                "empty_as_none": True,
+                "section": base.MORE_OPTIONS,
             },
         )
         parse_dates: list[str] | None = Field(
@@ -521,21 +525,21 @@ class ReadCsv(ReadOp):
             description=N_("Comma-separated column names to parse as dates."),
             json_schema_extra={
                 "placeholder": "date, created_at",
-                "nullable_empty": True,
-                "section": "advanced",
+                "empty_as_none": True,
+                "section": base.MORE_OPTIONS,
             },
         )
         date_format: str | None = Field(
             None,
             title=N_("Date format"),
             description=N_("strftime format for parsing date columns (e.g. %d.%m.%Y)."),
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": base.MORE_OPTIONS},
         )
         dayfirst: bool = Field(
             False,
             title=N_("Day first"),
             description=N_("Interpret ambiguous dates as DD/MM instead of MM/DD."),
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": base.MORE_OPTIONS},
         )
         comment: str | None = Field(
             None,
@@ -543,7 +547,11 @@ class ReadCsv(ReadOp):
             description=N_("Ignore lines starting with this character."),
             min_length=1,
             max_length=1,
-            json_schema_extra={"presets": _CSV_COMMENTS, "editable": True, "section": "advanced"},
+            json_schema_extra={
+                "choices": _CSV_COMMENTS,
+                "editable": True,
+                "section": base.MORE_OPTIONS,
+            },
         )
         quotechar: str = Field(
             '"',
@@ -551,19 +559,23 @@ class ReadCsv(ReadOp):
             description=N_("Character used to quote fields containing separators or line breaks."),
             min_length=1,
             max_length=1,
-            json_schema_extra={"presets": _CSV_QUOTES, "editable": True, "section": "advanced"},
+            json_schema_extra={
+                "choices": _CSV_QUOTES,
+                "editable": True,
+                "section": base.MORE_OPTIONS,
+            },
         )
         quoting: QuotingMode = Field(
             0,
             title=N_("Quoting mode"),
             description=N_("How quotes in fields are interpreted (use None to ignore quotes)."),
-            json_schema_extra={"presets": _QUOTING_PRESETS, "section": "advanced"},
+            json_schema_extra={"choices": _QUOTING_PRESETS, "section": base.MORE_OPTIONS},
         )
         doublequote: bool = Field(
             True,
             title=N_("Doubled quotes"),
             description=N_("Treat two consecutive quote characters inside a field as one quote."),
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": base.MORE_OPTIONS},
         )
         escapechar: str | None = Field(
             None,
@@ -571,7 +583,11 @@ class ReadCsv(ReadOp):
             description=N_("Single character used to escape quotes or delimiters (e.g. \\)."),
             min_length=1,
             max_length=1,
-            json_schema_extra={"presets": _ESCAPE_CHARS, "editable": True, "section": "advanced"},
+            json_schema_extra={
+                "choices": _ESCAPE_CHARS,
+                "editable": True,
+                "section": base.MORE_OPTIONS,
+            },
         )
         lineterminator: str | None = Field(
             None,
@@ -580,58 +596,58 @@ class ReadCsv(ReadOp):
             min_length=1,
             max_length=1,
             json_schema_extra={
-                "presets": _LINE_TERMINATORS,
+                "choices": _LINE_TERMINATORS,
                 "editable": True,
-                "section": "advanced",
+                "section": base.MORE_OPTIONS,
             },
         )
         skipinitialspace: bool = Field(
             False,
             title=N_("Trim leading spaces"),
             description=N_("Skip whitespace immediately following the separator."),
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": base.MORE_OPTIONS},
         )
         skip_blank_lines: bool = Field(
             True,
             title=N_("Skip blank lines"),
             description=N_("Ignore empty lines instead of reading them as missing rows."),
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": base.MORE_OPTIONS},
         )
         compression: CompressionMode = Field(
             "infer",
             title=N_("Compression"),
             description=N_("Decompression codec (Auto infers from the file extension)."),
-            json_schema_extra={"presets": _COMPRESSION_PRESETS, "section": "advanced"},
+            json_schema_extra={"choices": _COMPRESSION_PRESETS, "section": base.MORE_OPTIONS},
         )
         encoding_errors: EncodingErrors = Field(
             "strict",
             title=N_("Encoding errors"),
             description=N_("How to handle bytes that cannot be decoded with the chosen encoding."),
-            json_schema_extra={"mapping": _ENCODING_ERRORS_MAPPING, "section": "advanced"},
+            json_schema_extra={"mapping": _ENCODING_ERRORS_MAPPING, "section": base.MORE_OPTIONS},
         )
         on_bad_lines: BadLinesMode = Field(
             "error",
             title=N_("Malformed lines"),
             description=N_("How to handle rows with too many fields."),
-            json_schema_extra={"mapping": _BAD_LINES_MAPPING, "section": "advanced"},
+            json_schema_extra={"mapping": _BAD_LINES_MAPPING, "section": base.MORE_OPTIONS},
         )
         engine: CsvEngine | None = Field(
             None,
             title=N_("Parser engine"),
             description=N_("CSV parser backend (PyArrow is fastest for large standard files)."),
-            json_schema_extra={"presets": _CSV_ENGINES, "section": "advanced"},
+            json_schema_extra={"choices": _CSV_ENGINES, "section": base.MORE_OPTIONS},
         )
         low_memory: bool = Field(
             True,
             title=N_("Low-memory chunks"),
             description=N_("Disable to inspect full columns before inferring types (C parser)."),
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": base.MORE_OPTIONS},
         )
         float_precision: FloatPrecision | None = Field(
             None,
             title=N_("Float precision"),
             description=N_("Floating-point converter used by the C parser."),
-            json_schema_extra={"presets": _FLOAT_PRECISIONS, "section": "advanced"},
+            json_schema_extra={"choices": _FLOAT_PRECISIONS, "section": base.MORE_OPTIONS},
         )
         dtype: dict[str, str] | str | None = Field(
             None,
@@ -640,11 +656,12 @@ class ReadCsv(ReadOp):
             json_schema_extra={
                 "widget": "nullable_json",
                 "placeholder": '{"zip": "string"}',
-                "section": "advanced",
+                "section": base.MORE_OPTIONS,
             },
         )
 
         @field_validator(
+            "sep",
             "encoding",
             "thousands",
             "comment",
@@ -722,14 +739,14 @@ class ReadParquet(ReadOp):
             None,
             title=N_("Columns"),
             description=N_("Subset of columns to read (leave empty to read all columns)."),
-            json_schema_extra={"widget": "file_columns", "nullable_empty": True},
+            json_schema_extra={"widget": "file_columns", "empty_as_none": True},
         )
         dtype_backend: DtypeBackend = _dtype_backend_field()
         engine: ParquetEngine | None = Field(
             None,
             title=N_("Engine"),
             description=N_("Parquet reader library."),
-            json_schema_extra={"presets": _PARQUET_ENGINES, "section": "advanced"},
+            json_schema_extra={"choices": _PARQUET_ENGINES, "section": base.MORE_OPTIONS},
         )
 
         @field_validator("columns", mode="before")
@@ -774,14 +791,14 @@ class ReadFeather(ReadOp):
             None,
             title=N_("Columns"),
             description=N_("Subset of columns to read (leave empty to read all columns)."),
-            json_schema_extra={"widget": "file_columns", "nullable_empty": True},
+            json_schema_extra={"widget": "file_columns", "empty_as_none": True},
         )
         dtype_backend: DtypeBackend = _dtype_backend_field()
         use_threads: bool = Field(
             True,
             title=N_("Use multiple threads"),
             description=N_("Parallelise reading across CPU threads."),
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": base.MORE_OPTIONS},
         )
 
         @field_validator("columns", mode="before")
@@ -827,7 +844,7 @@ class ReadJson(ReadOp):
             None,
             title=N_("Layout"),
             description=N_("Expected JSON structure (Auto detects records or columns)."),
-            json_schema_extra={"presets": _JSON_ORIENTS},
+            json_schema_extra={"choices": _JSON_ORIENTS},
         )
         lines: bool = Field(
             False,
@@ -838,7 +855,7 @@ class ReadJson(ReadOp):
             None,
             title=N_("Encoding"),
             description=N_("Character encoding of the file (Auto uses UTF-8)."),
-            json_schema_extra={"presets": _CSV_ENCODINGS, "editable": True},
+            json_schema_extra={"choices": _CSV_ENCODINGS, "editable": True},
         )
         dtype_backend: DtypeBackend = _dtype_backend_field()
         # --- advanced options ----------------------------------------------------------
@@ -846,7 +863,7 @@ class ReadJson(ReadOp):
             "infer",
             title=N_("Compression"),
             description=N_("Decompression codec (Auto infers from the file extension)."),
-            json_schema_extra={"presets": _COMPRESSION_PRESETS, "section": "advanced"},
+            json_schema_extra={"choices": _COMPRESSION_PRESETS, "section": base.MORE_OPTIONS},
         )
         nrows: int | None = Field(
             None,
@@ -854,9 +871,8 @@ class ReadJson(ReadOp):
             description=N_("Read only the first N lines (requires JSON lines)."),
             ge=1,
             json_schema_extra={
-                "widget": "optional_count",
-                "none_label": N_("No limit"),
-                "section": "advanced",
+                "none_text": N_("No limit"),
+                "section": base.MORE_OPTIONS,
             },
         )
         dtype: dict[str, str] | bool | None = Field(
@@ -866,38 +882,38 @@ class ReadJson(ReadOp):
             json_schema_extra={
                 "widget": "nullable_json",
                 "placeholder": '{"id": "string"}',
-                "section": "advanced",
+                "section": base.MORE_OPTIONS,
             },
         )
         convert_axes: bool | None = Field(
             None,
             title=N_("Convert axes"),
             description=N_("Try to convert axis labels to suitable dtypes."),
-            json_schema_extra={"presets": _OPTIONAL_BOOL_PRESETS, "section": "advanced"},
+            json_schema_extra={"choices": _OPTIONAL_BOOL_PRESETS, "section": base.MORE_OPTIONS},
         )
         date_unit: DateUnit | None = Field(
             None,
             title=N_("Timestamp unit"),
             description=N_("Time unit for epoch timestamps (Auto detects automatically)."),
-            json_schema_extra={"presets": _DATE_UNITS, "section": "advanced"},
+            json_schema_extra={"choices": _DATE_UNITS, "section": base.MORE_OPTIONS},
         )
         precise_float: bool = Field(
             False,
             title=N_("Precise floats"),
             description=N_("Use higher-precision decimal-to-float conversion (slower)."),
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": base.MORE_OPTIONS},
         )
         encoding_errors: EncodingErrors = Field(
             "strict",
             title=N_("Encoding errors"),
             description=N_("How to handle bytes that cannot be decoded with the chosen encoding."),
-            json_schema_extra={"mapping": _ENCODING_ERRORS_MAPPING, "section": "advanced"},
+            json_schema_extra={"mapping": _ENCODING_ERRORS_MAPPING, "section": base.MORE_OPTIONS},
         )
         engine: JsonEngine = Field(
             "ujson",
             title=N_("Parser engine"),
             description=N_("JSON parser backend (PyArrow requires JSON lines)."),
-            json_schema_extra={"mapping": _JSON_ENGINES, "section": "advanced"},
+            json_schema_extra={"mapping": _JSON_ENGINES, "section": base.MORE_OPTIONS},
         )
 
         @field_validator("encoding", "dtype", mode="before")
@@ -946,7 +962,7 @@ class ReadExcel(ReadOp):
             title=N_("Sheet"),
             description=N_("Sheet name or 0-based sheet index."),
             json_schema_extra={
-                "presets": [[0, N_("First sheet (0)")]],
+                "choices": [[0, N_("First sheet (0)")]],
                 "editable": True,
                 "widget": "excel_sheet",
             },
@@ -961,8 +977,8 @@ class ReadExcel(ReadOp):
             None,
             title=N_("Skip rows"),
             description=N_("Number of rows to skip at the top of the sheet."),
-            ge=0,
-            json_schema_extra={"widget": "optional_count"},
+            ge=1,
+            json_schema_extra={"none_text": N_("None")},
         )
         dtype_backend: DtypeBackend = _dtype_backend_field()
         # --- advanced options ----------------------------------------------------------
@@ -973,7 +989,7 @@ class ReadExcel(ReadOp):
             json_schema_extra={
                 "widget": "nullable_json",
                 "placeholder": "A:E",
-                "section": "advanced",
+                "section": base.MORE_OPTIONS,
             },
         )
         names: list[str] | None = Field(
@@ -982,8 +998,8 @@ class ReadExcel(ReadOp):
             description=N_("Custom column names (comma-separated) to use instead of the header."),
             json_schema_extra={
                 "placeholder": "col_1, col_2",
-                "nullable_empty": True,
-                "section": "advanced",
+                "empty_as_none": True,
+                "section": base.MORE_OPTIONS,
             },
         )
         nrows: int | None = Field(
@@ -992,9 +1008,8 @@ class ReadExcel(ReadOp):
             description=N_("Read only the first N data rows."),
             ge=1,
             json_schema_extra={
-                "widget": "optional_count",
-                "none_label": N_("No limit"),
-                "section": "advanced",
+                "none_text": N_("No limit"),
+                "section": base.MORE_OPTIONS,
             },
         )
         skipfooter: int = Field(
@@ -1002,7 +1017,7 @@ class ReadExcel(ReadOp):
             title=N_("Skip footer rows"),
             description=N_("Number of rows at the bottom of the sheet to skip."),
             ge=0,
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": base.MORE_OPTIONS},
         )
         na_values: list[str] | None = Field(
             None,
@@ -1010,8 +1025,8 @@ class ReadExcel(ReadOp):
             description=N_("Comma-separated values to treat as missing (e.g. -, ?, unknown)."),
             json_schema_extra={
                 "placeholder": "-, ?, N/A",
-                "nullable_empty": True,
-                "section": "advanced",
+                "empty_as_none": True,
+                "section": base.MORE_OPTIONS,
             },
         )
         keep_default_na: bool = Field(
@@ -1020,13 +1035,13 @@ class ReadExcel(ReadOp):
             description=N_(
                 "Recognise standard missing-value markers (empty, NA, N/A, NaN, null, ...)."
             ),
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": base.MORE_OPTIONS},
         )
         na_filter: bool = Field(
             True,
             title=N_("Detect missing values"),
             description=N_("Disable to speed up reading sheets that contain no missing values."),
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": base.MORE_OPTIONS},
         )
         true_values: list[str] | None = Field(
             None,
@@ -1034,8 +1049,8 @@ class ReadExcel(ReadOp):
             description=N_("Comma-separated values to recognise as True (e.g. yes, ja)."),
             json_schema_extra={
                 "placeholder": "yes, ja",
-                "nullable_empty": True,
-                "section": "advanced",
+                "empty_as_none": True,
+                "section": base.MORE_OPTIONS,
             },
         )
         false_values: list[str] | None = Field(
@@ -1044,8 +1059,8 @@ class ReadExcel(ReadOp):
             description=N_("Comma-separated values to recognise as False (e.g. no, nein)."),
             json_schema_extra={
                 "placeholder": "no, nein",
-                "nullable_empty": True,
-                "section": "advanced",
+                "empty_as_none": True,
+                "section": base.MORE_OPTIONS,
             },
         )
         decimal: str = Field(
@@ -1054,7 +1069,11 @@ class ReadExcel(ReadOp):
             description=N_("Character recognised as decimal point in string numbers."),
             min_length=1,
             max_length=1,
-            json_schema_extra={"presets": _CSV_DECIMALS, "editable": True, "section": "advanced"},
+            json_schema_extra={
+                "choices": _CSV_DECIMALS,
+                "editable": True,
+                "section": base.MORE_OPTIONS,
+            },
         )
         thousands: str | None = Field(
             None,
@@ -1062,7 +1081,11 @@ class ReadExcel(ReadOp):
             description=N_("Character grouping digits in string numbers (e.g. 1,000 or 1.000)."),
             min_length=1,
             max_length=1,
-            json_schema_extra={"presets": _CSV_THOUSANDS, "editable": True, "section": "advanced"},
+            json_schema_extra={
+                "choices": _CSV_THOUSANDS,
+                "editable": True,
+                "section": base.MORE_OPTIONS,
+            },
         )
         comment: str | None = Field(
             None,
@@ -1070,7 +1093,11 @@ class ReadExcel(ReadOp):
             description=N_("Ignore cells starting with this character to end of row."),
             min_length=1,
             max_length=1,
-            json_schema_extra={"presets": _CSV_COMMENTS, "editable": True, "section": "advanced"},
+            json_schema_extra={
+                "choices": _CSV_COMMENTS,
+                "editable": True,
+                "section": base.MORE_OPTIONS,
+            },
         )
         parse_dates: list[str] | None = Field(
             None,
@@ -1078,15 +1105,15 @@ class ReadExcel(ReadOp):
             description=N_("Comma-separated column names to parse as dates."),
             json_schema_extra={
                 "placeholder": "date, created_at",
-                "nullable_empty": True,
-                "section": "advanced",
+                "empty_as_none": True,
+                "section": base.MORE_OPTIONS,
             },
         )
         date_format: str | None = Field(
             None,
             title=N_("Date format"),
             description=N_("strftime format for parsing date columns (e.g. %d.%m.%Y)."),
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": base.MORE_OPTIONS},
         )
         dtype: dict[str, str] | str | None = Field(
             None,
@@ -1095,14 +1122,14 @@ class ReadExcel(ReadOp):
             json_schema_extra={
                 "widget": "nullable_json",
                 "placeholder": '{"zip": "string"}',
-                "section": "advanced",
+                "section": base.MORE_OPTIONS,
             },
         )
         engine: ExcelEngine | None = Field(
             None,
             title=N_("Reader engine"),
             description=N_("Spreadsheet backend (Auto picks by file extension)."),
-            json_schema_extra={"presets": _EXCEL_ENGINES, "section": "advanced"},
+            json_schema_extra={"choices": _EXCEL_ENGINES, "section": base.MORE_OPTIONS},
         )
 
         @field_validator("sheet_name", mode="before")
@@ -1181,7 +1208,7 @@ class ReadClipboard(ReadOp):
             r"\s+",
             title=N_("Separator"),
             description=N_("Column delimiter for clipboard text."),
-            json_schema_extra={"presets": _CLIPBOARD_SEPARATORS, "editable": True},
+            json_schema_extra={"choices": _CLIPBOARD_SEPARATORS, "editable": True},
         )
         decimal: str = Field(
             ".",
@@ -1189,7 +1216,7 @@ class ReadClipboard(ReadOp):
             description=N_("Character recognised as decimal point in numbers."),
             min_length=1,
             max_length=1,
-            json_schema_extra={"presets": _CSV_DECIMALS, "editable": True},
+            json_schema_extra={"choices": _CSV_DECIMALS, "editable": True},
         )
         header: int | Literal["infer"] | None = Field(
             "infer",
@@ -1205,14 +1232,18 @@ class ReadClipboard(ReadOp):
             description=N_("Character grouping digits in numbers (e.g. 1,000 or 1.000)."),
             min_length=1,
             max_length=1,
-            json_schema_extra={"presets": _CSV_THOUSANDS, "editable": True, "section": "advanced"},
+            json_schema_extra={
+                "choices": _CSV_THOUSANDS,
+                "editable": True,
+                "section": base.MORE_OPTIONS,
+            },
         )
         skiprows: int | None = Field(
             None,
             title=N_("Skip rows"),
             description=N_("Number of lines to skip at the start of the clipboard text."),
-            ge=0,
-            json_schema_extra={"widget": "optional_count", "section": "advanced"},
+            ge=1,
+            json_schema_extra={"none_text": N_("None"), "section": base.MORE_OPTIONS},
         )
         na_values: list[str] | None = Field(
             None,
@@ -1220,8 +1251,8 @@ class ReadClipboard(ReadOp):
             description=N_("Comma-separated values to treat as missing (e.g. -, ?, unknown)."),
             json_schema_extra={
                 "placeholder": "-, ?, N/A",
-                "nullable_empty": True,
-                "section": "advanced",
+                "empty_as_none": True,
+                "section": base.MORE_OPTIONS,
             },
         )
         keep_default_na: bool = Field(
@@ -1230,7 +1261,7 @@ class ReadClipboard(ReadOp):
             description=N_(
                 "Recognise standard missing-value markers (empty, NA, N/A, NaN, null, ...)."
             ),
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": base.MORE_OPTIONS},
         )
         quotechar: str = Field(
             '"',
@@ -1238,13 +1269,17 @@ class ReadClipboard(ReadOp):
             description=N_("Character used to quote fields containing separators or line breaks."),
             min_length=1,
             max_length=1,
-            json_schema_extra={"presets": _CSV_QUOTES, "editable": True, "section": "advanced"},
+            json_schema_extra={
+                "choices": _CSV_QUOTES,
+                "editable": True,
+                "section": base.MORE_OPTIONS,
+            },
         )
         skipinitialspace: bool = Field(
             False,
             title=N_("Trim leading spaces"),
             description=N_("Skip whitespace immediately following the separator."),
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": base.MORE_OPTIONS},
         )
 
         @field_validator("thousands", mode="before")
@@ -1302,7 +1337,7 @@ class ReadSqlite(base.Op):
             True,
             title=N_("Coerce numbers to float"),
             description=N_("Convert non-string, non-numeric objects (e.g. Decimal) to float."),
-            json_schema_extra={"section": "advanced"},
+            json_schema_extra={"section": base.MORE_OPTIONS},
         )
         parse_dates: list[str] | None = Field(
             None,
@@ -1310,8 +1345,8 @@ class ReadSqlite(base.Op):
             description=N_("Comma-separated column names to parse as dates."),
             json_schema_extra={
                 "placeholder": "date, created_at",
-                "nullable_empty": True,
-                "section": "advanced",
+                "empty_as_none": True,
+                "section": base.MORE_OPTIONS,
             },
         )
         dtype: dict[str, str] | str | None = Field(
@@ -1321,7 +1356,7 @@ class ReadSqlite(base.Op):
             json_schema_extra={
                 "widget": "nullable_json",
                 "placeholder": '{"id": "string"}',
-                "section": "advanced",
+                "section": base.MORE_OPTIONS,
             },
         )
 

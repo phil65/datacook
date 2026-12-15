@@ -6,7 +6,12 @@ import threading
 from typing import TYPE_CHECKING
 
 import pandas as pd
-from prettyqt.custom_widgets.pydanticform import ChoiceEditor, MultiChoiceEditor
+from prettyqt.custom_widgets.pydanticform import (
+    ChoiceEditor,
+    MultiChoiceEditor,
+    NullableSpinBox,
+    StringListEditor,
+)
 from prettyqt.qt import QtWidgets
 import pytest
 
@@ -20,15 +25,15 @@ from datacook.app.widgets.paramsform import (
     FileColumnsEditor,
     HeaderRowEditor,
     NullableJsonEditor,
-    OptionalCountEditor,
     ParamsForm,
-    PresetChoiceEditor,
+    SheetEditor,
 )
 from datacook.app.widgets.readerdialog import ReaderDialog
 from datacook.app.widgets.sampledialog import SampleDatasetDialog
 from datacook.engine import probe
 from datacook.engine.formats import WriteCsv, WriteJson
 from datacook.engine.ops import dates, sources, stats
+from datacook.engine.ops.base import MORE_OPTIONS
 from tests.app.conftest import drain
 
 
@@ -84,25 +89,41 @@ def test_read_csv_widgets_and_values(qtbot) -> None:
         translate=i18n.translate,
     )
     qtbot.addWidget(form)
-    assert isinstance(form.get_editor("sep"), PresetChoiceEditor)
-    assert isinstance(form.get_editor("decimal"), PresetChoiceEditor)
-    assert isinstance(form.get_editor("encoding"), PresetChoiceEditor)
+    assert isinstance(form.get_editor("sep"), ChoiceEditor)
+    assert isinstance(form.get_editor("decimal"), ChoiceEditor)
+    assert isinstance(form.get_editor("encoding"), ChoiceEditor)
     assert isinstance(form.get_editor("header"), HeaderRowEditor)
-    assert isinstance(form.get_editor("skiprows"), OptionalCountEditor)
+    assert isinstance(form.get_editor("skiprows"), NullableSpinBox)
     assert isinstance(form.get_editor("dtype_backend"), ChoiceEditor)
-    assert isinstance(form.get_editor("thousands"), PresetChoiceEditor)
-    assert isinstance(form.get_editor("nrows"), OptionalCountEditor)
+    assert isinstance(form.get_editor("thousands"), ChoiceEditor)
+    assert isinstance(form.get_editor("nrows"), NullableSpinBox)
+    assert isinstance(form.get_editor("usecols"), StringListEditor)
     assert isinstance(form.get_editor("on_bad_lines"), ChoiceEditor)
-    assert form.has_advanced
-    assert not form.is_advanced_expanded()
+    assert [section.get_modified_count() for section in form.sections()] == [0]
+    assert not form.get_section(MORE_OPTIONS).is_expanded()
 
-    # Custom encoding typed into editable dropdown
+    # the spin boxes' minimum is None ("None" / "No limit"), as is an empty list
+    skiprows = form.get_editor("skiprows")
+    assert isinstance(skiprows, NullableSpinBox)
+    assert skiprows.minimum() == 0
+    assert skiprows.get_value() is None
+    form.set_raw_value({"path": "x.csv", "usecols": ["a"]})
+    form.get_editor("usecols").set_value([])
+    assert form.get_raw_value()["usecols"] is None
+
+    # Custom encoding typed into editable dropdown; empty text is the None choice
     enc_editor = form.get_editor("encoding")
-    assert isinstance(enc_editor, PresetChoiceEditor)
+    assert isinstance(enc_editor, ChoiceEditor)
     enc_editor.setEditText("cp1250")
     assert enc_editor.get_value() == "cp1250"
     enc_editor.setEditText("")
-    assert enc_editor.get_value() is None
+    params = form.get_value()
+    assert params is not None
+    assert params.encoding is None
+    form.get_editor("sep").setEditText("")
+    params = form.get_value()
+    assert params is not None
+    assert params.sep is None
 
     # Header editor cycles between infer, None, and custom row int
     header_editor = form.get_editor("header")
@@ -113,9 +134,10 @@ def test_read_csv_widgets_and_values(qtbot) -> None:
     header_editor.set_value(2)
     assert header_editor.get_value() == 2
 
-    # Loading a non-default advanced option auto-expands the drawer
+    # Loading a non-default advanced option opens the "More options" section
     form.set_raw_value({"path": "x.csv", "na_values": ["-", "?"], "nrows": 20})
-    assert form.is_advanced_expanded()
+    assert form.get_section(MORE_OPTIONS).is_expanded()
+    assert form.get_section(MORE_OPTIONS).get_modified_count() == 2
     params = form.get_value()
     assert isinstance(params, sources.ReadCsv.Params)
     assert params.na_values == ["-", "?"]
@@ -144,7 +166,7 @@ def test_reader_dialog_auto_detects_german_csv_and_shows_raw(
         assert params.decimal == ","
         assert params.encoding == "iso-8859-1"
         assert params.comment == "#"
-        assert dialog.form.is_advanced_expanded()
+        assert dialog.form.get_section(MORE_OPTIONS).is_expanded()
 
         assert dialog.preview_tabs is not None
         assert dialog.raw_preview is not None
@@ -222,7 +244,7 @@ def test_params_form_retranslates_to_german(qtbot) -> None:
         i18n.set_language("de")
         form.retranslate()
         enc = form.get_editor("encoding")
-        assert isinstance(enc, PresetChoiceEditor)
+        assert isinstance(enc, ChoiceEditor)
         assert enc.itemText(0) == "Automatisch (UTF-8)"
         assert enc.get_value() is None
 
@@ -232,7 +254,7 @@ def test_params_form_retranslates_to_german(qtbot) -> None:
         assert header.combo.itemText(1) == "Keine Kopfzeile"
 
         skip = form.get_editor("skiprows")
-        assert isinstance(skip, OptionalCountEditor)
+        assert isinstance(skip, NullableSpinBox)
         assert skip.specialValueText() == "Keine"
 
         dtype = form.get_editor("dtype_backend")
@@ -306,7 +328,7 @@ def test_reader_dialog_auto_detects_excel_sheets_and_preamble(
         assert dialog.detect_button is not None
         qtbot.waitUntil(lambda: dialog.viewer.holder.df is not None, timeout=5000)
         sheet_ed = dialog.form.get_editor("sheet_name")
-        assert isinstance(sheet_ed, PresetChoiceEditor)
+        assert isinstance(sheet_ed, SheetEditor)
         assert sheet_ed.count() == 2
         assert "Summary" in sheet_ed.itemText(0)
         assert sheet_ed.itemText(1) == "Details"
@@ -382,11 +404,27 @@ def test_writer_params_dialog_uses_params_form(real_app: AppController, qtbot) -
 
     ctl.exec_dialog = capture
     assert ctl.ask_writer_params(WriteCsv) == WriteCsv.Params()
-    assert seen[-1].form.has_advanced
-    assert isinstance(seen[-1].form.get_editor("sep"), PresetChoiceEditor)
+    assert isinstance(seen[-1].form.get_editor("sep"), ChoiceEditor)
 
     assert ctl.ask_writer_params(WriteJson) == WriteJson.Params()
-    assert seen[-1].form.has_advanced
+    indent = seen[-1].form.get_editor("indent")
+    assert isinstance(indent, NullableSpinBox)
+    assert indent.specialValueText() == "Compact"
+
+
+@pytest.mark.parametrize("writer", [WriteCsv, WriteJson])
+def test_writer_options_are_one_more_options_section(writer, qtbot) -> None:
+    """The less used options fold into one "More options" section (none nested in it)."""
+    i18n.set_language("de")
+    try:
+        form = ParamsForm(writer.Params, debounce_ms=0, translate=i18n.translate)
+        qtbot.addWidget(form)
+        [section] = form.sections()
+        assert section is form.get_section(MORE_OPTIONS)
+        toggles = section.findChildren(QtWidgets.QToolButton)
+        assert [t.text() for t in toggles if t.isCheckable()] == ["Weitere Optionen"]
+    finally:
+        i18n.set_language(None)
 
 
 def test_sample_dataset_dialog_filters_previews_and_imports(real_app: AppController, qtbot) -> None:

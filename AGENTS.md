@@ -251,7 +251,12 @@ Docs: `documentation.yml` -> GitHub Pages.
   columns imply them) and `Op.column_menu` decide where an op appears in a column's
   "Transform" menu (`ops.base.column_target`); `ops.base.field_kinds(op, field)` gives the
   kinds per column param, and the form lists columns of other kinds disabled.
-  Form hints (prettyqt's `PydanticForm`, >= 1.75): `"when": {field: [values]}` shows a
+  Form hints (prettyqt's `PydanticForm`, >= 1.75; DataCook adds no names of its own besides
+  its `widget`s, `app/widgets/paramsform.py`): `"choices": [[value, label], ...]` (+
+  `"editable": True`), `"none_text"` (`int | None` spin box, its minimum is `None`: `ge=1`
+  when 0 means `None`), `"empty_as_none"` (`list[str] | None`), `"section":
+  ops.base.MORE_OPTIONS` (the one collapsible "More options" section of the less used
+  fields), `"when": {field: [values]}` shows a
   field only while those fields (the ones the model has) hold one of the values
   (algorithm-specific options, `estimators._when`); a `list[Model]` field whose model has
   only simple fields (`str`, numbers, `bool`, `Literal`; e.g. `Aggregation`) gets
