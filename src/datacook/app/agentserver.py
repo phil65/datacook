@@ -26,6 +26,7 @@ the server also checks Host / Origin (no DNS rebinding from a web page).
 import asyncio
 import contextlib
 import hmac
+import importlib.util
 import json
 import logging
 import pathlib
@@ -181,19 +182,22 @@ class AppBackend(Backend):
             dock.select_saved(index)
 
     def can_render_plots(self) -> bool:
-        from datacook.app.docks.plots import plot_view_class
-
-        return plot_view_class() is not None or super().can_render_plots()
+        return importlib.util.find_spec("pyqtgraph") is not None or super().can_render_plots()
 
     def render_plot(self, data: PlotData, width: int, height: int) -> bytes:
-        """The Plot dock's renderer (pyqtgraph) off screen on the GUI thread."""
-        from datacook.app.docks.plots import plot_view_class
+        """The Plot dock's renderer (pyqtgraph) off screen on the GUI thread.
 
-        if plot_view_class() is None:
+        pyqtgraph is imported there too (the first time, if the dock drew nothing yet).
+        """
+        if importlib.util.find_spec("pyqtgraph") is None:
             return super().render_plot(data, width, height)
-        from datacook.app.widgets.plotview import render_png
 
-        return self.call(lambda: render_png(data, width, height))
+        def render() -> bytes:
+            from datacook.app.widgets.plotview import render_png
+
+            return render_png(data, width, height)
+
+        return self.call(render)
 
     def save_project(self, path: pathlib.Path) -> None:
         project = self.window.project

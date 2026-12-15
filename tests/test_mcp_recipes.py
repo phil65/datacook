@@ -177,6 +177,8 @@ async def test_import_recipe_runs_on_files(
     assert "No such file" in message
     assert len(backend.session) == before + 4
     assert "import recipe" in await agent.fail("apply_recipe", recipe="First five", steps=reader.id)
+    assert "Empty steps / files" in await agent.fail("apply_recipe", recipe="First five", files=[])
+    assert len(backend.session) == before + 4
 
 
 async def test_save_recipe_names(agent: Agent, files: list[pathlib.Path]) -> None:

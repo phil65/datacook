@@ -6,12 +6,14 @@ The agent server's `render_plot` uses it headless (the app draws with its own re
 whole frame: the cost depends on the pixels, not on the rows (a scatter of 10M rows is a
 density image here too), and what the agent sees is what the user sees in the app.
 
-Object-oriented matplotlib only (`Figure` + the Agg canvas, no `pyplot`): no global state,
-so tool threads can render at the same time. matplotlib comes with the extra `plots`.
+Object-oriented matplotlib only (`Figure` + the Agg canvas, no `pyplot` figure state); still
+one image at a time (`_LOCK`: matplotlib's cached fonts are shared and not thread-safe).
+matplotlib comes with the extra `plots`.
 """
 
 import importlib.util
 import io
+import threading
 from typing import TYPE_CHECKING, Any
 
 lazy import numpy as np
@@ -47,18 +49,23 @@ def available() -> bool:
     return importlib.util.find_spec("matplotlib") is not None
 
 
+_LOCK = threading.Lock()
+"""One image at a time: matplotlib shares its font objects between figures."""
+
+
 def render_png(data: PlotData, width: int, height: int) -> bytes:
     """`data` drawn on a `width` x `height` pixel PNG (raises ImportError without matplotlib)."""
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
 
-    fig = Figure(figsize=(width / DPI, height / DPI), dpi=DPI)
-    FigureCanvasAgg(fig)
-    ax = fig.add_subplot()
-    _draw(fig, ax, data)
-    fig.set_layout_engine("tight")
-    out = io.BytesIO()
-    fig.savefig(out, format="png", dpi=DPI)
+    with _LOCK:
+        fig = Figure(figsize=(width / DPI, height / DPI), dpi=DPI)
+        FigureCanvasAgg(fig)
+        ax = fig.add_subplot()
+        _draw(fig, ax, data)
+        fig.set_layout_engine("tight")
+        out = io.BytesIO()
+        fig.savefig(out, format="png", dpi=DPI)
     return out.getvalue()
 
 
@@ -175,7 +182,10 @@ def _ticks(set_ticks: Any, labels: Sequence[str], *, rotate: bool = True) -> Non
     step = max(1, -(-len(labels) // MAX_TICK_LABELS))
     positions = list(range(0, len(labels), step))
     texts = [_cut(labels[i]) for i in positions]
-    long = rotate and (len(positions) > 8 or any(len(t) > 8 for t in texts))  # noqa: PLR2004
+    if not rotate:  # the y axis: matplotlib's alignment (right of the label at the axis)
+        set_ticks(positions, texts)
+        return
+    long = len(positions) > 8 or any(len(t) > 8 for t in texts)  # noqa: PLR2004
     set_ticks(positions, texts, rotation=45 if long else 0, ha="right" if long else "center")
 
 

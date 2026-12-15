@@ -262,6 +262,8 @@ class RecipeTools:
                     "dock approves it). Its other steps can be added with batch."
                 )
                 raise ToolError(msg)
+        if steps == [] or files == []:
+            raise ToolError("Empty steps / files: leave them out for the default.")
         if found.is_import:
             targets, plans = self._import_plans(found, steps, files)
         else:

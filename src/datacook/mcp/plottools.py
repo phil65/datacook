@@ -13,6 +13,7 @@ import base64
 import datetime as dt
 import difflib
 import json
+import math
 from typing import TYPE_CHECKING, Any
 
 from fastmcp.exceptions import ToolError
@@ -56,11 +57,22 @@ def _column_hint(_name: str | None, node: dict[str, Any]) -> str:
     return "a column name of the step's table"
 
 
-def _when(value: float, time: bool) -> float | str:
-    """An axis value for the agent: seconds since the epoch as an ISO time."""
+EPOCH = dt.datetime(1970, 1, 1, tzinfo=dt.UTC)
+
+
+def _when(value: float, time: bool) -> float | str | None:
+    """An axis value for the agent: seconds since the epoch as an ISO time; None if invalid.
+
+    (`EPOCH + timedelta`: `fromtimestamp` refuses times before 1970 on Windows.)
+    """
+    if not math.isfinite(value):
+        return None
     if not time:
         return round(value, 6)
-    return dt.datetime.fromtimestamp(value, dt.UTC).isoformat(timespec="seconds")
+    try:
+        return (EPOCH + dt.timedelta(seconds=value)).isoformat(timespec="seconds")
+    except OverflowError:
+        return None
 
 
 class PlotTools:
@@ -144,6 +156,7 @@ class PlotTools:
     ) -> dict:
         node = self.tools.step_or_current(step)
         values = dict(params or {})
+        old: PlotRecord | None = None
         if index is not None:
             old = self._saved(node, index)
             if kind is None or kind == old.plot_id:
@@ -157,12 +170,11 @@ class PlotTools:
         saved: list[int] = []
 
         def build() -> list[edits.Edit]:
-            plots = list(self.session[node.id].plots)
+            plots = list(self._current_plots(node.id, index, old))
             if index is None:
                 plots.append(record)
                 saved.append(len(plots) - 1)
             else:
-                self._saved(self.session[node.id], index)  # still there
                 plots[index] = record
                 saved.append(index)
             return [edits.SetPlots(node.id, tuple(plots))]
@@ -175,7 +187,7 @@ class PlotTools:
                 label=label,
                 then=lambda: self.backend.plot_saved(node.id, saved[-1]),
             )
-        plots = self.session[node.id].plots
+            plots = self._plots_after(node.id)
         out: dict[str, Any] = {
             "step": node.id,
             "index": saved[-1],
@@ -185,17 +197,16 @@ class PlotTools:
         }
         if data.note:
             out["note"] = data.note
-        out["plots"] = [plot_line(i, r) for i, r in enumerate(plots)]
+        out["plots"] = plots
         out["hint"] = f"render_plot(step={node.id!r}, index={saved[-1]}) shows it"
         return out
 
     def remove_plot(self, step: str | None, index: int) -> dict:
         node = self.tools.step_or_current(step)
-        self._saved(node, index)
+        old = self._saved(node, index)
 
         def build() -> list[edits.Edit]:
-            plots = list(self.session[node.id].plots)
-            self._saved(self.session[node.id], index)
+            plots = list(self._current_plots(node.id, index, old))
             del plots[index]
             return [edits.SetPlots(node.id, tuple(plots))]
 
@@ -205,12 +216,27 @@ class PlotTools:
                 lambda _i: f"Removing plot {index} of step {node.id}",
                 label=str(_("Delete plot")),
             )
-        plots = self.session[node.id].plots
-        return {
-            "step": node.id,
-            "removed": index,
-            "plots": [plot_line(i, r) for i, r in enumerate(plots)],
-        }
+            plots = self._plots_after(node.id)
+        return {"step": node.id, "removed": index, "plots": plots}
+
+    def _current_plots(
+        self, node_id: str, index: int | None, old: PlotRecord | None
+    ) -> tuple[PlotRecord, ...]:
+        """Mutation thread: the step's plots now; the one at `index` must still be `old`."""
+        node = self.session.get(node_id)
+        if node is None:
+            raise ToolError(f"Step {node_id} was removed meanwhile. Nothing was changed.")
+        if index is not None and (index >= len(node.plots) or node.plots[index] != old):
+            msg = (
+                f"Plot {index} of step {node_id} changed meanwhile (the user edited the "
+                "plots?): look again (inspect). Nothing was changed."
+            )
+            raise ToolError(msg)
+        return node.plots
+
+    def _plots_after(self, node_id: str) -> list[str]:
+        node = self.session.get(node_id)
+        return [plot_line(i, r) for i, r in enumerate(node.plots)] if node is not None else []
 
     # --- render_plot ------------------------------------------------------------------
     def render_plot(

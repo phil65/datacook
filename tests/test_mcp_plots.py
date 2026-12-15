@@ -194,3 +194,29 @@ async def test_plots_in_a_project_survive_open(tmp_path: pathlib.Path) -> None:
     assert info["kind"] == "histogram"
     assert png_size(image) == (800, 500)
     backend.session.close()
+
+
+async def test_time_axis_before_1970(client: Client, agent: Agent, tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "old.parquet"
+    days = pd.date_range("1950-01-01", periods=50, freq="365D")
+    pd.DataFrame({"day": days, "v": range(50)}).to_parquet(path)
+    await agent.call("open", path=str(path))
+    info, _image = await render(client, kind="line", params={"x": "day", "y": ["v"]})
+    assert info["x"]["range"][0].startswith("1950-01-01")
+
+
+async def test_plot_changed_meanwhile(backend: HeadlessBackend, step: str) -> None:
+    from fastmcp.exceptions import ToolError
+
+    from datacook.engine.plots import default_plots
+    from datacook.mcp.plottools import PlotTools
+    from datacook.mcp.tools import Tools
+
+    kinds = default_plots()
+    first = kinds["histogram"].record(column="price")
+    bar = kinds["bar"].record(x="region")
+    backend.session.update(step, plots=[first, bar])
+    plots = PlotTools(Tools(backend))
+    with pytest.raises(ToolError, match="changed meanwhile"):
+        plots._current_plots(step, 0, bar)
+    assert plots._current_plots(step, 0, first)[0] == first
