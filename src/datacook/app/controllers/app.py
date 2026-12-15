@@ -82,7 +82,12 @@ class AppController(QtCore.QObject):
         self.pins = PinBook(session)
         # connected first: removed ids are unpinned before controllers react
         self.bridge.nodes_removed.connect(self.pins.forget)
-        self.jobs = JobRunner(session, self.bridge.post, view_threads=settings.view_threads)
+        self.jobs = JobRunner(
+            session,
+            self.bridge.post,
+            view_threads=settings.view_threads,
+            release=self.release_frames,
+        )
         self.jobs.add_listener(self.jobs_changed.emit)
         self.commands = CommandController(session, self)
         self.nodes = NodeController(session, self.state, self.bridge, self.jobs, self.pins, self)

@@ -234,6 +234,23 @@ def test_jobrunner_one_live_request_per_slot() -> None:
     jobs.shutdown()
 
 
+def test_jobrunner_hands_finished_requests_to_release() -> None:
+    """With `release`, a finished job keeps no request: its future holds the result frame."""
+    fake = FakeSession()
+    _root, a, _b = _tree(fake)
+    pump = Pump()
+    handed: list[object] = []
+    jobs = JobRunner(fake, pump, release=handed.extend)
+    seen: list[object] = []
+    job = jobs.request("current", a, seen.append)
+    fake.complete(fake.pending(a)[0], _frame())
+    pump.run()
+    assert len(seen) == 1
+    assert handed == seen  # the delivered request, handed over after `on_done`
+    assert job.request is None
+    jobs.shutdown()
+
+
 def test_jobrunner_drops_stale_and_superseded_results() -> None:
     fake = FakeSession()
     _root, a, _ = _tree(fake)

@@ -69,9 +69,17 @@ class JobRunner:
         *,
         view_executor: concurrent.futures.Executor | None = None,
         view_threads: int = 2,
+        release: Callable[[list[Any]], object] | None = None,
     ) -> None:
+        """Runner of the slots' jobs.
+
+        `release(handles)` frees a finished job's request / future (which holds its
+        result, often a frame) elsewhere: given, `_finish` hands them over and the job keeps
+        none (the app: the release thread).
+        """
         self.session = session
         self._post = post
+        self._release = release
         self._own_view = view_executor is None
         self.view_executor = view_executor or concurrent.futures.ThreadPoolExecutor(
             max_workers=view_threads, thread_name_prefix="datacook-view"
@@ -157,6 +165,18 @@ class JobRunner:
 
     def _finish(self, job: Job, on_done: Callable[[Any], Any]) -> None:
         """GUI thread: deliver the result if the job is still the slot's live one."""
+        try:
+            self._deliver(job, on_done)
+        finally:
+            if self._release is not None:
+                # the request's future holds the result: the GUI thread must not drop the
+                # last reference to a frame the cache and the views have let go of already
+                handles = [h for h in (job.request, job.future) if h is not None]
+                job.request = job.future = None
+                if handles:
+                    self._release(handles)
+
+    def _deliver(self, job: Job, on_done: Callable[[Any], Any]) -> None:
         if self._live.get(job.slot) is not job:
             return  # superseded or cancelled; its cache entry (if fresh) is not lost
         del self._live[job.slot]
