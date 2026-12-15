@@ -55,14 +55,14 @@ confirmation on first run.)*
 ### Option 2: With `uv` or `pip` (Python ≥ 3.15)
 
 ```bash
-# Install as an isolated desktop tool (recommended)
-uv tool install "datacook-app[excel]"
+# Install as an isolated desktop tool with everything (recommended)
+uv tool install "datacook-app[all]"
 datacook
 
 # Or run directly without installing
-uvx --from "datacook-app[excel]" datacook
+uvx --from "datacook-app[all]" datacook
 
-# Or with pip
+# Or with pip, only what you need
 pip install "datacook-app[excel]"
 datacook
 ```
@@ -70,7 +70,7 @@ datacook
 Extras: `excel` (Excel files), `plots` (draw plots in the Plot dock, pyqtgraph), `console`
 (IPython console for a step's table), `sklearn` (clustering and other estimators), `samples`
 (sample datasets), `mcp` (serve DataCook to agents, see below), `agents` (the Agent dock: chat
-with an ACP agent in the app); e.g.
+with an ACP agent in the app); `all` = all of these; e.g.
 `uv tool install "datacook-app[excel,plots]"`.
 
 ## The app
