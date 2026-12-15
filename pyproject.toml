@@ -190,7 +190,7 @@ agents = [
   "prettyqt[markdown]>=1.75.0",
 ]
 all = [
-  "datacook-app[agents,console,excel,mcp,plots,samples,sklearn]",
+  "datacook-app[agents,console,excel,gpuplots,mcp,plots,samples,sklearn]",
 ]
 console = [
   "ipykernel>=7.4.0",
