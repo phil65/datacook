@@ -34,6 +34,11 @@ Event and threading contract (the app's views build on this):
 - **Lock scope.** The lock is held only for dict / cache bookkeeping, never while an op
   runs, a reader does IO, a frame is measured or code is generated, so getters (`get`,
   `summary`, `error`, `memory`, ...) stay O(1)-ish for a GUI thread while workers compute.
+- **Freeing frames.** Frames leaving the cache (remove, edit, drop, eviction) are let go
+  after the lock: by `release(frames)` if the session was given one, else on the calling
+  thread. Freeing a large frame takes ~0.15 s per GiB (its buffers are unmapped) and
+  releases the GIL, so the app passes a callable that frees them on a thread of its own:
+  removing or editing steps on the GUI thread then never waits for it.
 - **Cache.** LRU under `memory_budget` bytes; shared copy-on-write buffers are counted once.
   Pinned nodes (`pin`/`unpin`, e.g. the selected node and its parent) are not evicted.
   Summaries (shape, schema, bytes) survive eviction until the node's generation changes.
@@ -191,6 +196,36 @@ class _Inflight:
     error: BaseException | None = None
 
 
+class _Lock:
+    """The session's re-entrant lock, freeing frames after it.
+
+    Frames the cache let go of while it was held are handed to `release` (or dropped) after
+    the outermost `with` released it.
+    """
+
+    __slots__ = ("_cache", "_depth", "_lock", "_release")
+
+    def __init__(self, cache: FrameCache, release: Callable[[list[Frame]], object] | None) -> None:
+        self._lock = threading.RLock()
+        self._cache = cache
+        self._release = release
+        self._depth = 0  # only changed while the lock is held
+
+    def __enter__(self) -> None:
+        self._lock.acquire()
+        self._depth += 1
+
+    def __exit__(self, *exc: object) -> None:
+        self._depth -= 1
+        released = self._cache.take_released() if self._depth == 0 else None
+        self._lock.release()
+        if released and self._release is not None:
+            try:
+                self._release(released)
+            except Exception:
+                logger.exception("cannot hand frames to the release callable")
+
+
 class Session:
     def __init__(
         self,
@@ -198,12 +233,18 @@ class Session:
         memory_budget: int | None = None,
         registry: Registry[type[Op]] | None = None,
         executor: concurrent.futures.Executor | None = None,
+        release: Callable[[list[Frame]], object] | None = None,
     ) -> None:
+        """A session; `release(frames)` frees the frames that left the cache.
+
+        For example on another thread (`frames.clear()` there); default: they are freed on
+        the thread that dropped them, after the lock.
+        """
         self.registry = registry if registry is not None else default_ops()
-        self._lock = threading.RLock()
         self._nodes: dict[str, Node] = {}
         self._children: dict[str, list[str]] = {}
         self._cache = FrameCache(memory_budget if memory_budget is not None else default_budget())
+        self._lock = _Lock(self._cache, release)
         self._summaries: dict[str, tuple[int, FrameSummary]] = {}
         self._errors: dict[str, tuple[int, BaseException]] = {}
         self._inflight: dict[str, _Inflight] = {}

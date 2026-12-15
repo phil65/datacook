@@ -230,6 +230,33 @@ def test_real_engine_select_preview_commit(qtbot, real_app: AppController) -> No
     check_invariant(app)
 
 
+def test_frames_are_freed_off_the_gui_thread(qtbot, real_app: AppController) -> None:
+    """Removed steps' frames go to the release thread; a slot hands over the frame it drops."""
+    app = real_app
+    root = app.commands.add_node(sources.InlineData.record(data={"k": [3, 1, 2]}))
+    sort = app.commands.add_node(rows.SortRows.record(by=["k"]), [root])
+    app.state.current = sort
+    qtbot.waitUntil(lambda: app.nodes.slot.state == SlotState.READY, timeout=5000)
+    shown = app.nodes.slot.frame
+    handed: list[object] = []
+    app.nodes.slot.release = handed.extend
+    freed_on: list[str] = []
+    frees = app.release_frames
+
+    def release(frames: list[object]) -> None:
+        frees(frames)
+        app._releaser.submit(lambda: freed_on.append(threading.current_thread().name))
+
+    app.session._lock._release = release  # ty: ignore[unresolved-attribute]
+    app.commands.remove_subtree(sort)
+    qtbot.waitUntil(lambda: app.nodes.slot.node_id == root, timeout=5000)  # the fallback
+    assert len(handed) == 1
+    assert handed[0] is shown  # the slot's reference, handed over
+    app.flush_released()
+    assert freed_on
+    assert all(name.startswith("datacook-release") for name in freed_on)
+
+
 def test_real_engine_error_and_undo(qtbot, real_app: AppController) -> None:
     app = real_app
     root = app.commands.add_node(sources.InlineData.record(data={"k": [1, 2]}))

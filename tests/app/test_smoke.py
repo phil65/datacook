@@ -299,6 +299,7 @@ def test_memory_scenario_millions_of_rows(window: MainWindow, qtbot, tmp_path) -
     def record(stage: str) -> None:
         now = time.perf_counter()
         _settle(app, qtbot)
+        app.flush_released()  # dropped frames are freed on the release thread
         gc.collect()
         allocator.release()
         mem = app.session.memory()

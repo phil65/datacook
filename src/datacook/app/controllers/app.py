@@ -4,9 +4,10 @@ This is the object every dock / widget gets (`create(app, window)`); see
 `datacook/app/README.md` for what docks use.
 """
 
+import contextlib
 from dataclasses import dataclass
 import logging
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 lazy import concurrent.futures
 
 from prettyqt.qt import QtCore
@@ -61,12 +62,20 @@ class AppController(QtCore.QObject):
         self.state = AppState(settings, self)
         settings = self.state.settings
         self._compute: concurrent.futures.ThreadPoolExecutor | None = None
+        self._releaser = concurrent.futures.ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="datacook-release"
+        )
+        """Frees dropped frames off the GUI thread (`release_frames`), in order."""
         self._owns_session = session is None
         if session is None:
             self._compute = concurrent.futures.ThreadPoolExecutor(
                 max_workers=settings.compute_threads, thread_name_prefix="datacook-compute"
             )
-            session = Session(executor=self._compute, memory_budget=settings.memory_budget)
+            session = Session(
+                executor=self._compute,
+                memory_budget=settings.memory_budget,
+                release=self.release_frames,
+            )
         self.session: SessionLike = session
         self.bridge = SessionBridge(session, self)
         self.pins = PinBook(session)
@@ -79,10 +88,28 @@ class AppController(QtCore.QObject):
         self.preview = PreviewController(
             session, self.state, self.bridge, self.jobs, self.pins, self.commands, self.nodes, self
         )
+        self.nodes.slot.release = self.release_frames
+        self.preview.slot.release = self.release_frames
         self.state.settings_changed.connect(self._on_settings_changed)
         self._closed = False
 
     # --- memory ------------------------------------------------------------------------
+    def release_frames(self, frames: list[Any]) -> None:
+        """Free `frames` (the caller's last references) on the release thread (any thread).
+
+        Freeing a large frame unmaps its buffers (~0.15 s per GiB) and releases the GIL
+        meanwhile: on the GUI thread that would be a stall, on the release thread it is not.
+        """
+        try:
+            self._releaser.submit(frames.clear)
+        except RuntimeError:  # shut down: free them here
+            frames.clear()
+
+    def flush_released(self) -> None:
+        """Wait until every frame handed to `release_frames` so far is freed (tests)."""
+        with contextlib.suppress(RuntimeError):
+            self._releaser.submit(lambda: None).result()
+
     def held_ids(self) -> frozenset[str]:
         """Nodes whose full frame a view references (invariant: ⊆ `pins.pinned_ids()`)."""
         return self.nodes.held_ids()
@@ -90,14 +117,18 @@ class AppController(QtCore.QObject):
     def free_memory(self) -> tuple[str, ...]:
         """Drop every cached frame that is not pinned; returns the dropped ids.
 
-        Then returns freed allocator memory to the OS (`allocator.release`).
+        Then returns freed allocator memory to the OS (`allocator.release`, on the release
+        thread after the frames).
         """
         pinned = self.pins.pinned_ids()
         dropped = tuple(n for n in self.session.cached_ids() if n not in pinned)
         for nid in dropped:
             self.session.drop(nid)
         self.session.drop_evaluated()
-        allocator.release()
+        try:  # after the frames dropped above (one release thread: in order)
+            self._releaser.submit(allocator.release)
+        except RuntimeError:
+            allocator.release()
         return dropped
 
     # --- messages ----------------------------------------------------------------------
@@ -145,6 +176,7 @@ class AppController(QtCore.QObject):
                 close()
         if self._compute is not None:
             self._compute.shutdown(wait=False, cancel_futures=True)
+        self._releaser.shutdown(wait=False)  # queued frames are still freed
 
     def _on_settings_changed(self, settings: AppSettings) -> None:
         if settings.memory_budget is not None and settings.memory_budget != (

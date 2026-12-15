@@ -10,6 +10,7 @@ from prettyqt.utils import guithreadgc
 
 MAIN = """
 import gc
+import sys
 from prettyqt.qt import QtCore, QtWidgets
 from prettyqt.utils import guithreadgc
 from datacook.app import application
@@ -23,13 +24,15 @@ seen = {}
 def probe():
     seen["helper"] = guithreadgc.is_enabled()
     seen["automatic"] = gc.isenabled()
+    seen["switch"] = sys.getswitchinterval()
+    seen["frozen"] = gc.get_freeze_count() > 10_000  # the window, modules, classes
     for widget in QtWidgets.QApplication.topLevelWidgets():
         widget.close()
     qapp.quit()
 
 QtCore.QTimer.singleShot(300, probe)
 assert application.main(["datacook"]) == 0
-assert seen == {"helper": True, "automatic": False}, seen
+assert seen == {"helper": True, "automatic": False, "switch": 0.001, "frozen": True}, seen
 # workers may outlive exec(): collection stays on the GUI thread until the process exits
 assert guithreadgc.is_enabled() and not gc.isenabled()
 print("ok")

@@ -447,6 +447,7 @@ def test_free_memory_drops_unpinned_and_releases_allocator_memory(
     released: list[bool] = []
     monkeypatch.setattr(allocator, "release", lambda: released.append(True))
     assert app.free_memory() == (root,)  # b + its parent a are pinned
+    app.flush_released()  # on the release thread, after the dropped frames
     assert released == [True]
     assert fake.dropped_evaluated == 1  # the engine's kept preview result too
 
