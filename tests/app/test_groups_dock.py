@@ -3,7 +3,6 @@
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
-from cutepandas.pandasmodels import DataFrameHolder
 import numpy as np
 import pandas as pd
 from prettyqt.qt import QtCore
@@ -323,11 +322,7 @@ def test_invalid_keys_and_errors(qtbot, app, fake, dock) -> None:
     assert "time column needs a time window" in dock.status.text()
 
 
-# --- marks in the data view (cutepandas >= 0.8) ---------------------------------------------
-
-marks_needed = pytest.mark.skipif(
-    not hasattr(DataFrameHolder, "set_row_marks"), reason="cutepandas without row marks"
-)
+# --- marks in the data view ---------------------------------------------
 
 
 def _marked(qtbot, app: AppController, dock: GroupsDock) -> list[int]:
@@ -339,7 +334,6 @@ def _marked(qtbot, app: AppController, dock: GroupsDock) -> list[int]:
     return np.flatnonzero(dock.marks()).tolist()
 
 
-@marks_needed
 def test_selected_groups_are_marked_in_the_data_view(qtbot, app, fake, dock) -> None:
     root = _root(app, fake)
     dock.set_options(by=["region"], time_column="t", window="1D")
@@ -368,7 +362,6 @@ def test_selected_groups_are_marked_in_the_data_view(qtbot, app, fake, dock) -> 
     assert dock.marks() is None
 
 
-@marks_needed
 def test_data_view_scrolls_to_a_marked_row(qtbot, app, fake, dock) -> None:
     from datacook.app.docks.dataview import DataView
 
@@ -399,7 +392,6 @@ def test_data_view_scrolls_to_a_marked_row(qtbot, app, fake, dock) -> None:
     assert model.data(model.index(499, 0), QtCore.Qt.ItemDataRole.BackgroundRole) is None
 
 
-@marks_needed
 def test_marks_go_with_the_table(qtbot, app, fake, dock) -> None:
     """A table reset (no keys, another step) clears marks; the same group marks again."""
     root = _root(app, fake)
@@ -423,7 +415,6 @@ def test_marks_go_with_the_table(qtbot, app, fake, dock) -> None:
     assert _marked(qtbot, app, dock) == [0, 2, 5]
 
 
-@marks_needed
 def test_marks_job_does_not_hold_the_frame(qtbot, app, fake, dock, monkeypatch) -> None:
     """Its done callback keeps no frame (freed on the release thread, not the GUI thread)."""
     _root(app, fake)

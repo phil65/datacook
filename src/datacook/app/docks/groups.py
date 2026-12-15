@@ -26,7 +26,7 @@
 - Selected groups are marked in the data view (display only: no step): their rows
   (`groups.group_rows`, the rows "Keep selected" keeps) are computed on the view pool (slot
   "group-marks", after a short pause in the selection) and set as row marks of the current
-  slot's holder (cutepandas >= 0.8: `DataFrameHolder.set_row_marks`; older: no marks). An
+  slot's holder (cutepandas' `DataFrameHolder.set_row_marks`). An
   empty selection, a new table or another step clear them (a new frame drops them too).
 - Only the current step's computed frame is used (the "current" view slot); the dock keeps
   no frame of its own (the job holds it while it runs). Hidden (a tab behind Code): no work
@@ -596,9 +596,8 @@ class GroupsDock(QtWidgets.QWidget):
 
     # --- marks in the data view ----------------------------------------------------------
     def _holder(self) -> Any:
-        """The current slot's holder if cutepandas can mark rows (>= 0.8), else None."""
-        holder = self.app.nodes.slot.holder
-        return holder if hasattr(holder, "set_row_marks") else None
+        """The current slot's holder (its row marks are the data view's)."""
+        return self.app.nodes.slot.holder
 
     def _on_selection_changed(self, *_args: object) -> None:
         if not self.view.selectionModel().hasSelection():
