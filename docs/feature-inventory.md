@@ -253,7 +253,7 @@ ported, its open part is in the list below. The old op catalogue (95 method clas
 | Per-group descriptive stats (Ctrl+S), correlations, covariances | `actions/groupbyactions.py`, `gui/trees/groupedtree.py` | ported partly: statistics of one column per group in the table (count, mean, std, min, max, sum / distinct); correlations / covariances per group: extract, then the Statistics ops (backlog) |
 | Filter groups (by size, custom function), hide empty, extract ungrouped rows | `gui/trees/groupedtree.py` | ported: op "Filter groups" (size or an aggregate of a column compared with a value; no custom function), "Drop selected"; empty time windows are never listed; rows with a missing key: in no group |
 | Group transform (new column), apply recipe to groups | `gui/trees/groupedtree.py` | ported: op "Calculate per group" (`group_transform`), "Apply recipe per group" |
-| Resample browser: method choice, transform, apply recipe | `gui/trees/resampledtree.py` | ported: Groups dock with a time window (time windows = `filter_between` steps); aggregation per interval = op "Resample" |
+| Resample browser: method choice, transform, apply recipe | `gui/trees/resampledtree.py` | ported: Groups dock with a time window (windows kept / dropped exactly by `get_groups`); aggregation per interval = op "Resample" |
 | Signal analysis (score matrix of processes) | `actions/groupbyactions.py` | dropped (§0 processvalues) |
 
 ## 7. Recipes, estimators, files, projects pages

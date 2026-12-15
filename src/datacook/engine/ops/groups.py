@@ -19,7 +19,7 @@ to no group (pandas' `dropna=True`): a transform gives them a missing value, a f
 them. Everything is vectorised pandas (no Python loop over groups or rows).
 
 `summarize()` is the group table of the Groups dock (keys, size, start / end / duration of a
-time column, statistics of a column), `window_bounds()` the time range of a time window.
+time column, statistics of a column).
 """
 
 from dataclasses import dataclass
@@ -285,10 +285,12 @@ def _periods(node: ast.AST) -> int:
             and isinstance(item.func, ast.Attribute)
             and item.func.attr in PERIOD_FUNCS
             and len(item.args) == 1
-            and isinstance(arg := item.args[0], ast.Constant)
-            and type(arg.value) is int
         ):
-            return arg.value
+            try:
+                value = base.literal_value(item.args[0])  # `-1` is a unary minus, not a constant
+            except ValueError:
+                return 1
+            return value if type(value) is int else 1
     return 1
 
 
@@ -355,36 +357,47 @@ def _aggregate(func: str, grouped_column: Any, column: Any) -> Any:
 
 
 class GetGroups(base.Op):
-    """`df[pd.MultiIndex.from_frame(df[["k", "s"]]).isin([(1, "a"), (2, "b")])]`.
+    """Keep (or drop) whole groups, chosen by their key values; the rows keep their order.
 
-    The rows keep their order. Key values are typed per key column (`key_types`, see
-    `ops.scalars`): a group of a date column is `(datetime.date(2024, 3, 1),)`.
+    Key columns only: `df[pd.MultiIndex.from_frame(df[["k", "s"]]).isin([(1, "a")])]`.
+    With a time window the groups are numbered by the same `groupby` that lists them, so a
+    window is exactly pandas' bin (right-labelled frequencies like W / ME end with the label's
+    day), whatever the key values and windows chosen:
+
+        groups = df.groupby(["k", pd.Grouper(key="t", freq="1W")])
+        chosen = groups.size().index.isin([(1, pd.Timestamp(...))])
+        out = df[groups.ngroup().isin(chosen.nonzero()[0])]
+
+    (in one statement: the numbers of the groups whose key is one of the chosen ones).
+
+    Key values are typed per key (`key_types`, see `ops.scalars`; a window's label is a
+    timestamp). Rows with a missing key are in no group: kept when dropping groups.
     """
 
     id = "get_groups"
     title = _("Keep groups")
     description = _(
         "Keep the rows of the groups with the given key values (or drop those groups): "
-        "one or several groups of the key columns as a table."
+        "one or several groups of key columns and / or time windows as a table."
     )
     category = categories.GROUPS
     icon = "mdi.group"
     column_menu = False
 
-    class Params(base.Params):
-        by: list[str] = Field(
-            title=N_("Group by"), min_length=1, json_schema_extra={"widget": "columns"}
-        )
+    class Params(GroupKeys):
         keys: list[list[scalars.Scalar]] = Field(
             title=N_("Groups"),
             min_length=1,
-            description=N_("The key values of each group: one value per key column."),
+            description=N_(
+                "The key values of each group: one value per key column (and the window's "
+                "label for a time window, as the Groups dock lists it)."
+            ),
         )
         key_types: list[scalars.ValueType] | None = Field(
             None,
             title=N_("Types of the key values"),
             description=N_(
-                "One per key column (value, timestamp, date, time, timedelta); empty: as written."
+                "One per key (value, timestamp, date, time, timedelta); empty: as written."
             ),
             json_schema_extra={"section": base.MORE_OPTIONS},
         )
@@ -400,29 +413,31 @@ class GetGroups(base.Op):
             keys = data.get("keys")
             if not isinstance(types, list) or not isinstance(keys, list):
                 return data
-            if all(t == "value" for t in types):
-                return {**data, "key_types": None}
+            if any(t not in ("value", *scalars.TYPED) for t in types):
+                return data  # pydantic's own error for the unknown type
             normalized = []
             for key in keys:
                 if not isinstance(key, (list, tuple)) or len(key) != len(types):
                     return data  # the length check below says it
                 normalized.append([scalars.normalize(v, t) for v, t in zip(key, types)])
-            return {**data, "keys": normalized}
+            n = len(data.get("by") or ()) + (1 if data.get("time_column") else 0)
+            plain = all(t == "value" for t in types) and len(types) == n
+            return {**data, "keys": normalized, "key_types": None if plain else types}
 
         @model_validator(mode="after")
         def _lengths(self) -> Self:
-            n = len(self.by)
+            n = len(self.key_columns())
             if any(len(key) != n for key in self.keys):
-                message = _("Each group needs one value per key column ({n}).")
+                message = _("Each group needs one value per key ({n}).")
                 raise ValueError(str(message).format(n=n))
             if self.key_types is not None and len(self.key_types) != n:
-                message = _("Give one type per key column ({n}).")
+                message = _("Give one type per key ({n}).")
                 raise ValueError(str(message).format(n=n))
             return self
 
     @classmethod
     def _types(cls, params: Params) -> list[scalars.ValueType]:
-        return list(params.key_types or ["value"] * len(params.by))
+        return list(params.key_types or ["value"] * len(params.key_columns()))
 
     @classmethod
     def imports_for(cls, params: Params) -> tuple[str, ...]:
@@ -430,14 +445,45 @@ class GetGroups(base.Op):
         return (*cls.imports, *sorted(extra))
 
     @classmethod
-    def _mask(cls, params: Params, frame: Frame) -> Any:
-        check_columns(frame, params.by)
+    def _keys(cls, params: Params, frame: Frame | None = None) -> list[Any]:
+        """The key values as the code builds them: tuples, a scalar for a single key.
+
+        With `frame`, timestamps are in their column's time zone: the same instants (the
+        code's `pd.Timestamp("...+01:00")` matches them too), but an Arrow index looks up
+        values of another zone one by one (seconds for a million groups).
+        """
         types = cls._types(params)
-        keys = [
-            tuple(scalars.python_value(v, t) for v, t in zip(key, types)) for key in params.keys
-        ]
-        mask = pd.MultiIndex.from_frame(frame[params.by]).isin(keys)
-        return pd.Series(~mask if params.invert else mask, index=frame.index)
+        zones: list[Any] = [None] * len(types)
+        if frame is not None:
+            for position, column in enumerate(params.key_columns()):
+                if types[position] == "timestamp":
+                    zones[position] = getattr(frame[column].dt, "tz", None)
+        keys = []
+        for key in params.keys:
+            values = []
+            for value, kind, zone in zip(key, types, zones):
+                typed = scalars.python_value(value, kind)
+                if zone is not None and getattr(typed, "tzinfo", None) is not None:
+                    typed = typed.tz_convert(zone)
+                values.append(typed)
+            keys.append(tuple(values))
+        return [key[0] for key in keys] if len(types) == 1 else keys
+
+    @classmethod
+    def _mask(cls, params: Params, frame: Frame) -> Any:
+        check_columns(frame, params.key_columns())
+        keys = cls._keys(params, frame)
+        if params.time_column is None:
+            assert params.by is not None
+            found = pd.MultiIndex.from_frame(frame[params.by]).isin([
+                k if isinstance(k, tuple) else (k,) for k in keys
+            ])
+            mask = pd.Series(found, index=frame.index)
+        else:
+            group = frame.groupby(group_keys(params))
+            numbers = group.size().index.isin(keys).nonzero()[0]
+            mask = group.ngroup().isin(numbers)
+        return ~mask if params.invert else mask
 
     @classmethod
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
@@ -450,23 +496,101 @@ class GetGroups(base.Op):
         return frames.mask_head(frame, cls._mask(params, frame), n)
 
     @classmethod
-    def _key_code(cls, key: Sequence[scalars.Scalar], types: Sequence[scalars.ValueType]) -> str:
-        values = [scalars.code(v, t) for v, t in zip(key, types)]
-        return f"({values[0]},)" if len(values) == 1 else f"({', '.join(values)})"
+    def _key_codes(cls, params: Params, *, tuples: bool) -> list[str]:
+        types = cls._types(params)
+        out = []
+        for key in params.keys:
+            values = [scalars.code(v, t) for v, t in zip(key, types)]
+            if len(values) > 1:
+                out.append(f"({', '.join(values)})")
+            else:
+                out.append(f"({values[0]},)" if tuples else values[0])
+        return out
 
     @classmethod
-    def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
+    def to_code(
+        cls, params: Params, inputs: Sequence[str], output: str, *, local: str = "groups"
+    ) -> str:
         var = inputs[0]
-        types = cls._types(params)
-        index = f"pd.MultiIndex.from_frame({var}[{base.literal(params.by)}])"
-        tuples = [cls._key_code(key, types) for key in params.keys]
         invert = "~" if params.invert else ""
-        mask = f"{invert}{index}.isin([{', '.join(tuples)}])"
-        line = f"{output} = {var}[{mask}]"
-        if len(line) <= base.LINE_LENGTH:
-            return line
-        inner = "".join(f"        {t},\n" for t in tuples)
-        return f"{output} = {var}[\n    {invert}{index}.isin([\n{inner}    ])\n]"
+        if params.time_column is None:
+            head = f"{invert}pd.MultiIndex.from_frame({var}[{base.literal(params.by)}]).isin"
+            keys = cls._key_codes(params, tuples=True)
+            line = f"{output} = {var}[{head}([{', '.join(keys)}])]"
+            if len(line) <= base.LINE_LENGTH:
+                return line
+            inner = "".join(f"        {key},\n" for key in keys)
+            return f"{output} = {var}[\n    {head}([\n{inner}    ])\n]"
+        first = f"{local} = {var}.groupby({keys_code(params)})"
+        keys = cls._key_codes(params, tuples=False)
+        found = f"{local}.size().index.isin"
+        numbers = f"{found}([{', '.join(keys)}]).nonzero()[0]"
+        line = f"{output} = {var}[{invert}{local}.ngroup().isin({numbers})]"
+        if len(line) > base.LINE_LENGTH:
+            inner = "".join(f"            {key},\n" for key in keys)
+            line = (
+                f"{output} = {var}[\n    {invert}{local}.ngroup().isin(\n"
+                f"        {found}([\n{inner}        ]).nonzero()[0]\n    )\n]"
+            )
+        return f"{first}\n{line}"
+
+    @classmethod
+    def to_code_block(
+        cls, params: Params, inputs: Sequence[str], output: str, used: set[str]
+    ) -> str:
+        if params.time_column is None:
+            return cls.to_code(params, inputs, output)
+        local = fresh_name("groups", used | set(inputs) | {output})
+        used.add(local)
+        return cls.to_code(params, inputs, output, local=local)
+
+    @classmethod
+    def _typed_keys(
+        cls, items: ast.List, n: int | None
+    ) -> tuple[list[list[scalars.Scalar]], list[scalars.ValueType]] | None:
+        """Key values and their types from the literal list of keys; None if not keys."""
+        keys: list[list[scalars.Scalar]] = []
+        types: list[set[scalars.ValueType]] = []
+        try:
+            for item in items.elts:
+                elts = item.elts if isinstance(item, ast.Tuple) else [item]
+                if n is not None and len(elts) != n:
+                    return None
+                typed = [scalars.from_node(e) for e in elts]
+                keys.append([v for v, _t in typed])
+                if not types:
+                    types = [set() for _ in typed]
+                if len(typed) != len(types):
+                    return None
+                for kinds, (_v, t) in zip(types, typed):
+                    kinds.add(t)
+        except ValueError:
+            return None
+        if any(len(kinds) != 1 for kinds in types):
+            return None
+        return keys, [kinds.pop() for kinds in types]
+
+    @classmethod
+    def _params(
+        cls, fields: Mapping[str, Any], keys: Any, types: list[scalars.ValueType], invert: bool
+    ) -> Params | None:
+        try:
+            return cls.Params.model_validate({
+                **fields,
+                "keys": keys,
+                "key_types": None if all(t == "value" for t in types) else types,
+                "invert": invert,
+            })
+        except ValueError:
+            return None
+
+    @staticmethod
+    def _inverted(mask: ast.expr) -> tuple[ast.expr, bool] | None:
+        if isinstance(mask, ast.UnaryOp):
+            if not isinstance(mask.op, ast.Invert):
+                return None
+            return mask.operand, True
+        return mask, False
 
     @classmethod
     def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:  # noqa: PLR0911
@@ -475,14 +599,9 @@ class GetGroups(base.Op):
             return None
         output, value = assign
         found = _frame_mask(value, bound)
-        if found is None:
+        if found is None or (inverted := cls._inverted(found[1])) is None:
             return None
-        var, mask = found
-        invert = isinstance(mask, ast.UnaryOp) and isinstance(mask.op, ast.Invert)
-        if isinstance(mask, ast.UnaryOp):
-            if not invert:
-                return None
-            mask = mask.operand
+        var, (mask, invert) = found[0], inverted
         if not (
             isinstance(mask, ast.Call)
             and isinstance(mask.func, ast.Attribute)
@@ -497,35 +616,70 @@ class GetGroups(base.Op):
             and isinstance(columns := index.args[0], ast.Subscript)
             and isinstance(columns.value, ast.Name)
             and columns.value.id == var
+            and all(isinstance(item, ast.Tuple) for item in items.elts)
         ):
             return None
         try:
             by = base.literal_value(columns.slice)
-            keys: list[list[scalars.Scalar]] = []
-            types: list[set[scalars.ValueType]] = []
-            for item in items.elts:
-                if not isinstance(item, ast.Tuple):
-                    return None
-                typed = [scalars.from_node(e) for e in item.elts]
-                keys.append([v for v, _t in typed])
-                if not types:
-                    types = [set() for _ in typed]
-                if len(typed) != len(types):
-                    return None
-                for kinds, (_v, t) in zip(types, typed):
-                    kinds.add(t)
         except ValueError:
             return None
-        if not isinstance(by, list) or any(len(kinds) != 1 for kinds in types):
+        typed = cls._typed_keys(items, None)
+        if not isinstance(by, list) or typed is None:
             return None
-        key_types = [kinds.pop() for kinds in types]
-        params = cls.Params(
-            by=by,
-            keys=keys,
-            key_types=None if all(t == "value" for t in key_types) else key_types,
-            invert=invert,
-        )
+        params = cls._params({"by": by}, typed[0], typed[1], invert)
+        if params is None:
+            return None
         return series.confirm(cls, params, [var], output, stmt)
+
+    @classmethod
+    def from_block(cls, stmts: Sequence[ast.stmt], bound: Mapping[str, Any]) -> base.Match | None:  # noqa: PLR0911
+        """The time window form: `groups = df.groupby([...])` + the `ngroup()` mask."""
+        if len(stmts) != 2:  # noqa: PLR2004
+            return super().from_block(stmts, bound)
+        first, second = base.assignment(stmts[0]), base.assignment(stmts[1])
+        if first is None or second is None or first[0] in bound:
+            return None
+        local, grouped_expr = first
+        if not (
+            isinstance(grouped_expr, ast.Call)
+            and isinstance(grouped_expr.func, ast.Attribute)
+            and grouped_expr.func.attr == "groupby"
+            and isinstance(grouped_expr.func.value, ast.Name)
+            and grouped_expr.func.value.id in bound
+            and len(grouped_expr.args) == 1
+            and not grouped_expr.keywords
+        ):
+            return None
+        var = grouped_expr.func.value.id
+        fields = _keys_from(grouped_expr.args[0])
+        output, value = second
+        found = _frame_mask(value, bound)
+        if fields is None or found is None or found[0] != var:
+            return None
+        inverted = cls._inverted(found[1])
+        lists = [n for n in ast.walk(found[1]) if isinstance(n, ast.List)]
+        if inverted is None or len(lists) != 1:
+            return None
+        n = len(fields.get("by") or ()) + 1
+        typed = cls._typed_keys(lists[0], None if n > 1 else 1)
+        if typed is None:
+            return None
+        params = cls._params(fields, typed[0], typed[1], inverted[1])
+        if params is None or not base.same_block(
+            stmts, cls.to_code(params, [var], output, local=local)
+        ):
+            return None
+        return base.Match(params, (var,), output)
+
+
+def fresh_name(prefix: str, used: set[str]) -> str:
+    """`prefix`, or `prefix2`, `prefix3`, ... if taken."""
+    if prefix not in used:
+        return prefix
+    number = 2
+    while f"{prefix}{number}" in used:
+        number += 1
+    return f"{prefix}{number}"
 
 
 # --- filter groups ------------------------------------------------------------------------
@@ -534,8 +688,11 @@ class GetGroups(base.Op):
 class FilterGroups(base.Op):
     """`df[df.groupby(["k"])["x"].transform("mean") > 2.0]`: whole groups by an aggregate.
 
-    The size needs no column: `df.groupby(["k"]).transform("size")`. The range of a time
-    column is its duration (compare with a duration, e.g. `pd.Timedelta("0 days 01:00:00")`).
+    The size is that of the first key column (`df.groupby(["k"])["k"].transform("size")`):
+    rows with a missing key get a missing size, not a crash when no row has a key. The range
+    of a time column is its duration (compare with a duration, e.g.
+    `pd.Timedelta("0 days 01:00:00")`). `!=` drops rows of no group (NumPy results have NaN
+    there, and NaN != x is true): `agg.pipe(lambda v: v.notna() & (v != x))`.
     """
 
     id = "filter_groups"
@@ -587,8 +744,8 @@ class FilterGroups(base.Op):
     def _aggregate_parts(cls, params: Params, var: str) -> list[str]:
         """The aggregate's code, split where a long line wraps."""
         group = f"{var}.groupby({keys_code(params)})"
-        if params.column is None:
-            return [f'{group}.transform("size")']
+        if params.column is None:  # the size of a key column: missing keys stay missing
+            return [f'{group}[{base.literal(params.key_columns()[0])}].transform("size")']
         grouped_code = f"{group}[{base.literal(params.column)}]"
         if params.func == "range":
             return [f'{grouped_code}.transform("max")', f'- {grouped_code}.transform("min")']
@@ -598,12 +755,15 @@ class FilterGroups(base.Op):
     def _mask(cls, params: Params, frame: Frame) -> Any:
         group = grouped(frame, params)
         if params.column is None:
-            values = group.transform("size")
+            values = group[params.key_columns()[0]].transform("size")
         else:
             check_columns(frame, [params.column])
             values = _aggregate(params.func, group[params.column], frame[params.column])
         value = scalars.python_value(params.value, params.value_type)
-        return rows.COMPARISONS[params.comparison](values, value)
+        result = rows.COMPARISONS[params.comparison](values, value)
+        if params.comparison == "!=":  # NaN != x is true: rows of no group stay out
+            result = values.notna() & result
+        return result
 
     @classmethod
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
@@ -614,8 +774,19 @@ class FilterGroups(base.Op):
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
         var = inputs[0]
         value = scalars.code(params.value, params.value_type)
-        parts = [*cls._aggregate_parts(params, var), f"{params.comparison} {value}"]
-        return _mask_statement(output, var, parts)
+        parts = cls._aggregate_parts(params, var)
+        if params.comparison != "!=":
+            return _mask_statement(output, var, [*parts, f"{params.comparison} {value}"])
+        # a missing aggregate (rows of no group) is NaN in NumPy results: NaN != x is true
+        receiver = parts[0] if len(parts) == 1 else f"({' '.join(parts)})"
+        test = f".pipe(lambda v: v.notna() & (v != {value}))"
+        line = f"{output} = {var}[{receiver}{test}]"
+        if len(line) <= base.LINE_LENGTH:
+            return line
+        if len(parts) == 1:
+            return f"{output} = {var}[\n    {receiver}\n    {test}\n]"
+        inner = "\n        ".join(parts)
+        return f"{output} = {var}[\n    (\n        {inner}\n    ){test}\n]"
 
     @classmethod
     def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:  # noqa: PLR0911
@@ -627,36 +798,60 @@ class FilterGroups(base.Op):
         if found is None:
             return None
         var, mask = found
-        if not (
-            isinstance(mask, ast.Compare)
-            and len(mask.ops) == 1
-            and type(mask.ops[0]) in rows.AST_COMPARISONS
-        ):
+        compared = _comparison(mask)
+        if compared is None:
             return None
-        keys = _found_keys(mask.left, var)
-        if keys is None:
+        aggregate, comparison, comparator = compared
+        keys = _found_keys(aggregate, var)
+        if keys is None or keys[1] is None:
             return None
         fields, column = keys
         try:
-            typed, value_type = scalars.from_node(mask.comparators[0])
+            typed, value_type = scalars.from_node(comparator)
         except ValueError:
             return None
         common = {
             **fields,
             "column": column,
-            "comparison": rows.AST_COMPARISONS[type(mask.ops[0])],
+            "comparison": comparison,
             "value": typed,
             "value_type": value_type,
         }
-        funcs = ["size"] if column is None else [f for f in AGGREGATES if f != "size"]
-        for func in funcs:
+        for func in AGGREGATES:
             try:
                 params = cls.Params.model_validate({**common, "func": func})
             except ValueError:
-                return None
-            if _same_expr(mask.left, " ".join(cls._aggregate_parts(params, var))):
+                continue
+            if _same_expr(aggregate, " ".join(cls._aggregate_parts(params, var))):
                 return series.confirm(cls, params, [var], output, stmt)
         return None
+
+
+def _comparison(mask: ast.expr) -> tuple[ast.expr, rows.Comparison, ast.expr] | None:
+    """`(aggregate, comparison, value)` of `agg > v` or the `!=` form.
+
+    `!=`: `agg.pipe(lambda v: v.notna() & (v != x))` (`FilterGroups.to_code`).
+    """
+    if isinstance(mask, ast.Compare):
+        if len(mask.ops) == 1 and type(mask.ops[0]) in rows.AST_COMPARISONS:
+            return mask.left, rows.AST_COMPARISONS[type(mask.ops[0])], mask.comparators[0]
+        return None
+    if not (
+        isinstance(mask, ast.Call)
+        and isinstance(mask.func, ast.Attribute)
+        and mask.func.attr == "pipe"
+        and len(mask.args) == 1
+        and not mask.keywords
+        and isinstance(func := mask.args[0], ast.Lambda)
+        and len(func.args.args) == 1
+        and isinstance(body := func.body, ast.BinOp)
+        and isinstance(body.op, ast.BitAnd)
+        and isinstance(test := body.right, ast.Compare)
+        and len(test.ops) == 1
+        and isinstance(test.ops[0], ast.NotEq)
+    ):
+        return None
+    return mask.func.value, "!=", test.comparators[0]
 
 
 # --- group transform ----------------------------------------------------------------------
@@ -858,16 +1053,3 @@ def summarize(
     key_frame = table.index.to_frame(index=False)
     out = pd.concat([key_frame, table.reset_index(drop=True)], axis=1)
     return GroupTable(out, key_frame.shape[1], len(sizes), int(sizes.sum()), stats_column, stats)
-
-
-def window_bounds(label: Any, freq: str) -> tuple[Any, Any, rows.Inclusive]:
-    """`(start, end, inclusive)` of the time window `label` of `pd.Grouper(freq=freq)`.
-
-    Left-labelled windows (the default of most frequencies) are `[label, label + freq)`,
-    right-labelled ones (week, month / quarter / year end) `(label - freq, label]`.
-    """
-    grouper = pd.Grouper(freq=freq)
-    offset = pd.tseries.frequencies.to_offset(freq)
-    if getattr(grouper, "label", "left") == "right":
-        return label - offset, label, "right"
-    return label, label + offset, "left"

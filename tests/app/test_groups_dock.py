@@ -9,7 +9,8 @@ import pytest
 
 from datacook.app.docks.groups import GROUPS_SLOT, GroupsDock
 from datacook.app.docks.recipes import RecipeController
-from datacook.engine.ops import rows, sources
+from datacook.engine.ops import groups, rows, sources
+from datacook.engine.ops.code import CustomCode
 from datacook.engine.recipes import Recipe, RecipeLibrary, RecipeStep
 from tests.app.conftest import check_invariant, drain
 
@@ -97,23 +98,62 @@ def test_group_table_by_key_column(qtbot, app, fake, dock) -> None:
 
 def test_time_windows(qtbot, app, fake, dock) -> None:
     root = _root(app, fake)
-    dock.set_options(time_column="t", window="1D")
+    dock.set_options(by=["region"], time_column="t", window="1D")
     _wait(qtbot, app, dock)
+    assert dock.window_combo.currentText() == "1 day"
+    assert dock.freq() == "1D"
     assert dock.table is not None
-    assert dock.table.frame["size"].tolist() == [2, 2, 2]
-    dock.select_rows([0, 1])
+    assert _cells(dock, 0) == ["East", "East", "East", "North", "West", "West"]
+    dock.select_rows([0, 5])  # East on Jan 1, West on Jan 3: exactly these two groups
+    assert dock.drop_button.isEnabled()
     new = dock.keep()
     assert new is not None
-    record = fake[new].record
-    assert record == rows.FilterBetween.record(
-        column="t",
-        left="2024-01-01 00:00:00",
-        right="2024-01-03 00:00:00",
-        inclusive="left",
-        value_type="timestamp",
-    )
+    params = fake[new].record.params
+    assert (params.by, params.time_column, params.freq) == (["region"], "t", "1D")
+    assert params.keys == [["East", "2024-01-01 00:00:00"], ["West", "2024-01-03 00:00:00"]]
     assert fake[new].parents == (root,)
-    assert not dock.drop_button.isEnabled()  # windows: no drop
+    rows_kept = groups.GetGroups.apply(params, FRAME)
+    assert rows_kept["x"].tolist() == [1.0, 5.0]
+
+
+def test_typed_window_waits_for_a_pause(qtbot, app, fake, dock) -> None:
+    _root(app, fake)
+    dock.set_options(time_column="t")
+    calls: list[int] = []
+    dock.refresh = lambda: calls.append(1)  # ty: ignore[invalid-assignment]
+    dock.window_combo.lineEdit().textEdited.emit("2")
+    dock.window_combo.lineEdit().textEdited.emit("2D")
+    assert calls == []
+    qtbot.waitUntil(lambda: calls == [1], timeout=2000)
+
+
+def test_no_actions_on_an_outdated_table(qtbot, app, fake, dock) -> None:
+    """While the groups of new keys / another step compute, the old ones cannot be used."""
+    _root(app, fake)
+    dock.set_options(by=["region"])
+    _wait(qtbot, app, dock)
+    dock.select_rows([0])
+    assert dock.keep_button.isEnabled()
+    dock.set_options(by=["region"], stats_column="x")  # a new job; old table still shown
+    assert app.jobs.is_running(GROUPS_SLOT)
+    assert not dock.keep_button.isEnabled()
+    assert not dock.filter_button.isEnabled()
+    assert dock.selected() == []
+    assert dock.keep() is None
+    assert dock.extract() == []
+    _wait(qtbot, app, dock)
+    assert dock.is_current()
+    assert len(fake) == 1  # nothing was added from the outdated table
+
+
+def test_closed_dock_ignores_its_job(qtbot, app, fake, window) -> None:
+    widget = GroupsDock(app, window)  # ty: ignore[invalid-argument-type]
+    _root(app, fake)
+    widget.set_options(by=["region"])
+    assert app.jobs.is_running(GROUPS_SLOT)
+    widget.deleteLater()
+    qtbot.waitUntil(lambda: not app.jobs.is_running(GROUPS_SLOT), timeout=3000)
+    drain(app)  # a result posted before the cancel is dropped, no deleted widget touched
 
 
 def test_keep_drop_extract_are_undoable_steps(qtbot, app, fake, dock) -> None:
@@ -180,11 +220,31 @@ def test_apply_recipe_per_group(qtbot, app, fake, dock) -> None:
     dock.set_options(by=["region"])
     _wait(qtbot, app, dock)
     dock.select_rows([0, 2])
-    recipe = Recipe("first", (RecipeStep(rows.Head.record(n=1), name="first row"),))
-    ends = dock.apply_recipe(recipe)
+    recipe = Recipe(
+        "first",
+        (RecipeStep(rows.Head.record(n=1), name="first row"),),
+        required_columns=("x",),
+    )
+    ends = dock.apply_recipe(recipe)  # columns known: nothing computed for the check
     assert ends is not None
+    assert not app.jobs.is_running("recipe-check")
     assert [fake[e].name for e in ends] == ["first row", "first row"]
     assert {fake[fake[e].parents[0]].name for e in ends} == {"East", "West"}
+
+
+def test_recipe_checks_come_before_extracting(qtbot, app, fake, dock, window) -> None:
+    _root(app, fake)
+    dock.set_options(by=["region"])
+    _wait(qtbot, app, dock)
+    dock.select_rows([0, 2])
+    n = len(fake)
+    missing = Recipe("needs y", (RecipeStep(rows.Head.record(n=1)),), required_columns=("y",))
+    assert dock.apply_recipe(missing) is None
+    assert len(fake) == n
+    code = Recipe("code", (RecipeStep(CustomCode.record(code="df = df.head(1)")),))
+    window.recipes.ask_code_trust = lambda *_args: "cancel"
+    assert dock.apply_recipe(code) is None
+    assert len(fake) == n  # declined: no group was extracted
 
 
 def test_invalid_keys_and_errors(qtbot, app, fake, dock) -> None:

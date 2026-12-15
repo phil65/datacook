@@ -9,12 +9,17 @@
   `groupby` over the current step's frame (vectorised, fine on 10M rows); at most
   `groups.MAX_GROUPS` groups are listed (key order), the status line says how many there are.
   Sorting by a header click is display-only.
-- Selected groups become steps (`app.groupsteps`, one undo step each action): "Keep" /
-  "Drop" (one step, the new step is selected), "Extract each" (one step per group, the
-  current step stays selected), "Apply recipe per group" (extract each, then the recipe on
-  every new step: `RecipeController.apply`). "Filter groups…" / "Calculate per group…"
-  open the Operations form of `filter_groups` / `group_transform` with the keys filled in
-  (`OpActions.start`); a double click previews one group the same way.
+- Selected groups become `get_groups` steps (`app.groupsteps`; exactly the rows of those
+  groups, also for time windows): "Keep" / "Drop" (one step, selected afterwards), "Extract
+  each" (one step per group, the current step stays selected), "Apply recipe per group"
+  (code approval and columns checked first, then extract each and the recipe on every new
+  step: `RecipeController.apply`). "Filter groups…" / "Calculate per group…" open the
+  Operations form of `filter_groups` / `group_transform` with the keys filled in
+  (`OpActions.start`); a double click previews one group the same way. Actions only on a
+  table of the current step and keys (`is_current()`): while a new one computes the
+  selection is cleared and the actions are disabled.
+- "Window" lists readable names (`groupsteps.WINDOWS`) and takes a typed pandas frequency,
+  used after a pause (`TYPING_DELAY_MS`).
 - Only the current step's computed frame is used (the "current" view slot); the dock keeps
   no frame of its own (the job holds it while it runs). Hidden (a tab behind Code): no work
   until shown (`install()` follows the dock's `visibilityChanged`).
@@ -29,9 +34,10 @@ from prettyqt.qt import QtCore, QtGui, QtWidgets
 import pydantic
 
 from datacook.app import groupsteps
+from datacook.app.docks.nodetree import node_label
 from datacook.app.slots import SlotState
 from datacook.app.uimodules import DockSpec
-from datacook.engine import timecol
+from datacook.engine import recipes, timecol
 from datacook.engine.frames import kind_of_dtype
 from datacook.engine.ops import groups
 from datacook.i18n import N_, _, translate
@@ -50,8 +56,9 @@ logger = logging.getLogger(__name__)
 
 GROUPS_SLOT = "groups"
 """`JobRunner` slot of the group table job."""
-WINDOWS = ("1min", "10min", "1h", "1D", "1W", "1MS")
-"""Time windows offered (any pandas frequency can be typed)."""
+WINDOWS = groupsteps.WINDOWS
+TYPING_DELAY_MS = 500
+"""A typed time window is used after this pause (no grouping per keystroke)."""
 MANY_STEPS = 20
 """Extracting more groups than this asks first."""
 
@@ -88,6 +95,10 @@ class GroupsDock(QtWidgets.QWidget):
         self.table_keys: groups.GroupKeys | None = None
         """The keys `table` was computed for."""
         self._key: tuple[Any, ...] | None = None
+        """What the table is (being) computed for: frame, keys, columns."""
+        self._table_key: tuple[Any, ...] | None = None
+        """What the shown `table` was computed for (actions only while it equals `_key`)."""
+        self._alive = [True]
         self._shown = True
         self._dirty = False
         self._columns: list[tuple[str, str]] = []
@@ -109,8 +120,18 @@ class GroupsDock(QtWidgets.QWidget):
         self.window_combo = QtWidgets.QComboBox()
         self.window_combo.setObjectName("groups-window")
         self.window_combo.setEditable(True)
-        self.window_combo.addItems(["", *WINDOWS])
-        self.window_combo.setMinimumContentsLength(6)
+        self.window_combo.setInsertPolicy(QtWidgets.QComboBox.InsertPolicy.NoInsert)
+        self.window_combo.addItem("", None)
+        for freq, _label in WINDOWS:
+            self.window_combo.addItem(freq, freq)
+        self.window_combo.setSizeAdjustPolicy(
+            QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.window_combo.setMinimumContentsLength(10)
+        self._typing = QtCore.QTimer(self)
+        self._typing.setSingleShot(True)
+        self._typing.setInterval(TYPING_DELAY_MS)
+        self._typing.timeout.connect(self.refresh)
         self.stats_label = QtWidgets.QLabel()
         self.stats_combo = QtWidgets.QComboBox()
         self.stats_combo.setObjectName("groups-stats")
@@ -198,12 +219,22 @@ class GroupsDock(QtWidgets.QWidget):
 
         self.time_combo.currentIndexChanged.connect(self._on_option_changed)
         self.stats_combo.currentIndexChanged.connect(self._on_option_changed)
-        self.window_combo.currentTextChanged.connect(self._on_option_changed)
+        self.window_combo.currentIndexChanged.connect(self._on_option_changed)
+        if (edit := self.window_combo.lineEdit()) is not None:
+            edit.textEdited.connect(lambda _text: self._typing.start())
+            edit.returnPressed.connect(self._on_option_changed)
         self.view.selectionModel().selectionChanged.connect(self._update_buttons)
         app.nodes.slot.holder.changed.connect(self._on_frame_changed)
         app.nodes.slot.state_changed.connect(self._on_frame_changed)
         app.state.language_changed.connect(self.retranslate)
-        app.closing.connect(lambda: app.jobs.cancel(GROUPS_SLOT))
+        alive, jobs = self._alive, app.jobs
+
+        def _on_destroyed(_obj: object = None) -> None:
+            alive[0] = False
+            jobs.cancel(GROUPS_SLOT)
+
+        self.destroyed.connect(_on_destroyed)
+        app.closing.connect(lambda: jobs.cancel(GROUPS_SLOT))
         self.retranslate()
         self._on_frame_changed()
 
@@ -281,6 +312,7 @@ class GroupsDock(QtWidgets.QWidget):
         self.refresh()
 
     def _on_option_changed(self, *_args: object) -> None:
+        self._typing.stop()
         self.refresh()
 
     # --- options -------------------------------------------------------------------------
@@ -288,7 +320,12 @@ class GroupsDock(QtWidgets.QWidget):
         return self.time_combo.currentData()
 
     def freq(self) -> str | None:
-        return self.window_combo.currentText().strip() or None
+        """The time window: a listed one (by its label) or a typed pandas frequency."""
+        text = self.window_combo.currentText().strip()
+        index = self.window_combo.findText(text)
+        if index >= 0:
+            return self.window_combo.itemData(index)
+        return text or None
 
     def stats_column(self) -> str | None:
         return self.stats_combo.currentData()
@@ -310,8 +347,13 @@ class GroupsDock(QtWidgets.QWidget):
             combo.setCurrentIndex(max(combo.findData(value), 0) if value is not None else 0)
             combo.blockSignals(False)
         self.window_combo.blockSignals(True)
-        self.window_combo.setEditText(window or "")
+        index = self.window_combo.findData(window) if window else 0
+        if index >= 0:
+            self.window_combo.setCurrentIndex(index)
+        else:
+            self.window_combo.setEditText(window or "")
         self.window_combo.blockSignals(False)
+        self._typing.stop()
         self.refresh()
 
     def keys(self) -> groups.GroupKeys:
@@ -334,6 +376,7 @@ class GroupsDock(QtWidgets.QWidget):
         if not self._shown or (self.window().isVisible() and not self.isVisible()):
             self._dirty = True
             self._cancel()
+            self._update_buttons()
             return
         self._dirty = False
         frame = self._frame()
@@ -361,6 +404,8 @@ class GroupsDock(QtWidgets.QWidget):
         if key == self._key:
             return
         self._key = key
+        self.view.clearSelection()  # the shown groups are not those of the new keys / step
+        self._update_buttons()
         self.app.jobs.submit_view(
             GROUPS_SLOT,
             functools.partial(groups.summarize, span_column=span, stats_column=stats),
@@ -381,7 +426,7 @@ class GroupsDock(QtWidgets.QWidget):
         keys: groups.GroupKeys,
         future: concurrent.futures.Future[groups.GroupTable],
     ) -> None:
-        if key != self._key:
+        if not self._alive[0] or key != self._key:
             return
         try:
             table = future.result()
@@ -390,6 +435,7 @@ class GroupsDock(QtWidgets.QWidget):
             self._show(None, None)
             self._set_status(str(_("Cannot group: {error}")).format(error=e), error=True)
             return
+        self._table_key = key
         self._show(table, keys)
         text = str(_("{groups:,} groups · {rows:,} rows")).format(
             groups=table.groups, rows=table.rows
@@ -400,6 +446,8 @@ class GroupsDock(QtWidgets.QWidget):
         self._set_status(text)
 
     def _show(self, table: groups.GroupTable | None, keys: groups.GroupKeys | None) -> None:
+        if table is None:
+            self._table_key = None
         self.table = table
         self.table_keys = keys
         self.holder.set_df(None if table is None else self._display_frame(table))
@@ -431,9 +479,18 @@ class GroupsDock(QtWidgets.QWidget):
         self.status.setStyleSheet("color: #b00020;" if error else "")
 
     # --- selected groups -----------------------------------------------------------------
+    def is_current(self) -> bool:
+        """Whether the shown table is that of the current step and the chosen keys."""
+        return (
+            self.table is not None
+            and self._key is not None
+            and self._key == self._table_key
+            and self.app.state.current is not None
+        )
+
     def selected(self) -> list[groupsteps.Group]:
-        """Key tuples of the selected groups, in table order."""
-        if self.table is None:
+        """Key tuples of the selected groups, in table order (none while recomputing)."""
+        if self.table is None or not self.is_current():
             return []
         rows = sorted({
             self.model.source_row(index.row())
@@ -454,67 +511,76 @@ class GroupsDock(QtWidgets.QWidget):
             selection.select(self.model.index(row, 0), flags)
 
     def _update_buttons(self, *_args: object) -> None:
-        has_table = self.table is not None and self.app.state.current is not None
+        has_table = self.is_current()
         chosen = has_table and self.view.selectionModel().hasSelection()
-        windows = self.table_keys is not None and self.table_keys.time_column is not None
         self.keep_button.setEnabled(chosen)
-        self.drop_button.setEnabled(chosen and not windows)
+        self.drop_button.setEnabled(chosen)
         self.extract_button.setEnabled(chosen)
         self.recipe_button.setEnabled(chosen)
         self.filter_button.setEnabled(has_table)
         self.transform_button.setEnabled(has_table)
 
-    def _add_chain(self, parent: str, steps: Sequence[groupsteps.Step]) -> str:
-        for step in steps:
-            parent = self.app.commands.add_node(step.record, (parent,), name=step.name)
-        return parent
+    def _add(self, parent: str, step: groupsteps.Step) -> str:
+        return self.app.commands.add_node(step.record, (parent,), name=step.name)
 
     def keep(self, *, invert: bool = False) -> str | None:
         """One step keeping (or dropping) the selected groups; it becomes the current step."""
         current = self.app.state.current
-        if current is None or self.table_keys is None:
+        if current is None or self.table_keys is None or not self.is_current():
             return None
         try:
-            steps = groupsteps.keep(self.table_keys, self.selected(), invert=invert)
+            step = groupsteps.keep(self.table_keys, self.selected(), invert=invert)
         except groupsteps.SelectionError as e:
             self.app.notify(str(e), "warning")
             return None
-        text = _("Drop groups") if invert else _("Keep groups")
-        with self.app.commands.macro(text):
-            new = self._add_chain(current, steps)
+        new = self._add(current, step)
         self.app.state.current = new
         return new
 
     def extract(self) -> list[str]:
         """One step (chain) per selected group; the current step stays selected."""
         current = self.app.state.current
-        if current is None or self.table_keys is None:
+        if current is None or self.table_keys is None or not self.is_current():
             return []
         chosen = self.selected()
         try:
-            chains = groupsteps.extract(self.table_keys, chosen)
+            steps = groupsteps.extract(self.table_keys, chosen)
         except groupsteps.SelectionError as e:
             self.app.notify(str(e), "warning")
             return []
-        if len(chains) > MANY_STEPS:
+        if len(steps) > MANY_STEPS:
             question = _("Add {n} steps, one per group?")
-            if not self.confirm(str(question).format(n=len(chains))):
+            if not self.confirm(str(question).format(n=len(steps))):
                 return []
         with self.app.commands.macro(_("Extract groups")):
-            ends = [self._add_chain(current, chain) for chain in chains]
+            ends = [self._add(current, step) for step in steps]
         message = _("Added {n} steps, one per group.")
         self.app.notify(str(message).format(n=len(ends)))
         return ends
 
     def apply_recipe(self, recipe: Recipe) -> list[str] | None:
-        """Extract each selected group, then apply `recipe` to every new step."""
+        """Extract each selected group, then apply `recipe` to every new step.
+
+        Its code (approval) and required columns are checked first, against the current
+        step's columns (a group has the same ones): nothing is added if they fail, and no
+        extracted group is computed just for the check.
+        """
         controller = getattr(self.main_window, "recipes", None)
-        if controller is None:
+        current = self.app.state.current
+        if controller is None or current is None or not self.is_current():
+            return None
+        if not self.selected() or not controller.allow_code(recipe):
+            return None
+        columns = [name for name, _dtype in self._columns]
+        try:
+            recipes.check_target(recipe, columns, repr(node_label(self.app.session, current)))
+        except recipes.RecipeError as e:
+            self.app.notify(str(e), "error", current)
             return None
         ends = self.extract()
         if not ends:
             return None
-        return controller.apply(recipe, ends)
+        return controller.apply(recipe, ends, columns=columns)
 
     def _fill_recipe_menu(self) -> None:
         self.recipe_menu.clear()
@@ -541,6 +607,8 @@ class GroupsDock(QtWidgets.QWidget):
         ops = getattr(self.main_window, "op_actions", None)
         if ops is None or self.table_keys is None:
             return False
+        if not self.is_current():
+            return False
         prefill = self._prefill()
         stats = self.stats_column()
         if stats is not None:
@@ -555,16 +623,16 @@ class GroupsDock(QtWidgets.QWidget):
         ops = getattr(self.main_window, "op_actions", None)
         if ops is None or self.table_keys is None or not index.isValid():
             return
+        row = self.model.source_row(index.row())
+        if self.table is None or not self.is_current():
+            return
+        group = tuple(self.table.frame.iloc[row, : self.table.n_keys])
         try:
-            steps = groupsteps.keep(self.table_keys, self.selected()[:1] or [])
+            step = groupsteps.keep(self.table_keys, [group])
         except groupsteps.SelectionError as e:
             self.app.notify(str(e), "warning")
             return
-        if len(steps) != 1:
-            self.keep()  # key columns and a window: two steps, added at once
-            return
-        record = steps[0].record
-        ops.start(record.op_id, prefill=record.params.model_dump(mode="json"))
+        ops.start(step.record.op_id, prefill=step.record.params.model_dump(mode="json"))
 
     def _confirm(self, text: str) -> bool:
         answer = QtWidgets.QMessageBox.question(self, str(_("Groups")), text)
@@ -577,22 +645,22 @@ class GroupsDock(QtWidgets.QWidget):
         self.window_label.setText(str(_("Window:")))
         if (edit := self.window_combo.lineEdit()) is not None:
             edit.setPlaceholderText(str(_("none")))
+        for position, (_freq, label) in enumerate(WINDOWS, start=1):
+            self.window_combo.setItemText(position, translate(label))
         self.window_combo.setToolTip(
-            str(_("Groups per time window of the time column, e.g. 1min, 1h, 1D, 1W, 1MS."))
+            str(
+                _(
+                    "Groups per time window of the time column: pick one or type a pandas "
+                    "frequency, e.g. 15min, 2h, 1D, 1W-MON, 1ME."
+                )
+            )
         )
         self.time_combo.setToolTip(
             str(_("Start, end and duration of each group; with a window also a group key."))
         )
         self.stats_label.setText(str(_("Statistics of:")))
         self.keep_button.setText(str(_("Keep selected")))
-        self.keep_button.setToolTip(
-            str(
-                _(
-                    "A new step with only the rows of the selected groups (time windows: the "
-                    "range from the first to the last selected window)."
-                )
-            )
-        )
+        self.keep_button.setToolTip(str(_("A new step with only the rows of the selected groups.")))
         self.drop_button.setText(str(_("Drop selected")))
         self.drop_button.setToolTip(str(_("A new step without the rows of the selected groups.")))
         self.extract_button.setText(str(_("Extract each")))

@@ -48,7 +48,7 @@ feature without a row saying where it went or which owner decision dropped it. O
     from cells via `from_python`): "Filter by values / comparison / range" (`ops/rows.py`).
   - `ops/groups.py`: group ops that keep the rows (`get_groups`, `filter_groups`,
     `group_transform`; keys = columns and / or a time window, `pd.Grouper`) and the Groups
-    dock's table (`summarize`, `window_bounds`). Design: `docs/design/group-browser.md`.
+    dock's table (`summarize`). Design: `docs/design/group-browser.md`.
   - `ops/{strings,dates,timeseries}.py`: text, date / time and time series ops. Column-wise
     ops derive from `ops/series.py`: `ColumnOp` is the one per-column base (columns from
     `columns` or a single `column`, one `df.assign(...)` per step, results replace the

@@ -234,6 +234,26 @@ CASES = {
             "func": "first",
         },
     ),
+    "get_groups_window": (
+        groups.GetGroups,
+        {
+            "by": ["g"],
+            "time_column": "t",
+            "freq": "1min",
+            "keys": [["a", "2024-03-31 03:00:00+02:00"], ["b", "2024-03-31 03:01:00+02:00"]],
+            "key_types": ["value", "timestamp"],
+        },
+    ),
+    "get_groups_drop_windows": (
+        groups.GetGroups,
+        {
+            "time_column": "naive",
+            "freq": "1W",
+            "keys": [["2024-03-31"]],
+            "key_types": ["timestamp"],
+            "invert": True,
+        },
+    ),
     "get_groups_timestamp": (
         groups.GetGroups,
         {
@@ -425,7 +445,10 @@ GOLDEN = {
         "]"
     ),
     "filter_groups_window_size": (
-        'df = df[df.groupby([pd.Grouper(key="naive", freq="1min")]).transform("size") == 2]'
+        "df = df[\n"
+        '    df.groupby([pd.Grouper(key="naive", freq="1min")])["naive"].transform("size")\n'
+        "    == 2\n"
+        "]"
     ),
     "group_transform_window": (
         'df = df.assign(x_rank=df.groupby([pd.Grouper(key="naive", freq="1min")])["x"].rank())'
@@ -436,6 +459,27 @@ GOLDEN = {
         '    epoch_first=df.groupby(["g", pd.Grouper(key="t", freq="2min")])["epoch"]'
         '.transform("first"),\n'
         ")"
+    ),
+    "get_groups_window": (
+        'groups = df.groupby(["g", pd.Grouper(key="t", freq="1min")])\n'
+        "df = df[\n"
+        "    groups.ngroup().isin(\n"
+        "        groups.size().index.isin([\n"
+        '            ("a", pd.Timestamp("2024-03-31 03:00:00+02:00")),\n'
+        '            ("b", pd.Timestamp("2024-03-31 03:01:00+02:00")),\n'
+        "        ]).nonzero()[0]\n"
+        "    )\n"
+        "]"
+    ),
+    "get_groups_drop_windows": (
+        'groups = df.groupby([pd.Grouper(key="naive", freq="1W")])\n'
+        "df = df[\n"
+        "    ~groups.ngroup().isin(\n"
+        "        groups.size().index.isin([\n"
+        '            pd.Timestamp("2024-03-31 00:00:00"),\n'
+        "        ]).nonzero()[0]\n"
+        "    )\n"
+        "]"
     ),
     "get_groups_timestamp": (
         "df = df[\n"

@@ -6,13 +6,14 @@ apply == exec(to_code), parse(to_code) == record and golden code of every case a
 
 import datetime as dt
 
+import numpy as np
 import pandas as pd
 import pydantic
 import pytest
 
 from datacook.app import groupsteps
 from datacook.engine import default_ops, parser
-from datacook.engine.ops import OpError, groups, rows
+from datacook.engine.ops import OpError, groups
 from tests.op_cases_text_time import frame as time_frame
 
 
@@ -125,7 +126,7 @@ def test_group_keys_validation() -> None:
     with pytest.raises(pydantic.ValidationError, match="cannot also be a key"):
         groups.GroupKeys(by=["t"], time_column="t", freq="1D")
     assert groups.GroupKeys(by=["a"], freq="  ").freq is None
-    with pytest.raises(pydantic.ValidationError, match="one value per key column"):
+    with pytest.raises(pydantic.ValidationError, match="one value per key"):
         groups.GetGroups.Params(by=["a", "b"], keys=[["x"]])
     with pytest.raises(pydantic.ValidationError, match="column to aggregate"):
         groups.FilterGroups.Params(by=["a"], func="mean", value=1)
@@ -203,51 +204,35 @@ def test_summarize_key_named_like_a_statistic() -> None:
     assert table.frame.iloc[:, 1].tolist() == [2, 1]
 
 
-def test_window_bounds() -> None:
-    day = pd.Timestamp("2024-03-31", tz="Europe/Berlin")
-    assert groups.window_bounds(day, "1D") == (
-        day,
-        pd.Timestamp("2024-04-01", tz="Europe/Berlin"),
-        "left",
-    )
-    sunday = pd.Timestamp("2024-03-10")
-    assert groups.window_bounds(sunday, "1W") == (pd.Timestamp("2024-03-03"), sunday, "right")
-
-
-# --- steps from chosen groups (app.groupsteps, Qt-free) ------------------------------------------
-
-
-def test_keep_and_drop_groups_of_key_columns(df: pd.DataFrame) -> None:
+def test_keep_and_drop_groups_of_key_columns() -> None:
     keys = groups.GroupKeys(by=["g", "h"])
-    [step] = groupsteps.keep(keys, [("b", 1), ("a", 2)])
+    step = groupsteps.keep(keys, [("b", 1), ("a", 2)])
     assert step.name == "2 groups"
     assert step.record == groups.GetGroups.record(by=["g", "h"], keys=[["b", 1], ["a", 2]])
-    [drop] = groupsteps.keep(keys, [("a", 1)], invert=True)
+    drop = groupsteps.keep(keys, [("a", 1)], invert=True)
     assert drop.name == "Without a, 1"
     assert drop.record.params.invert
-    chains = groupsteps.extract(keys, [("b", 1), ("a", 2)])
-    assert [[s.name for s in chain] for chain in chains] == [["b, 1"], ["a, 2"]]
+    steps = groupsteps.extract(keys, [("b", 1), ("a", 2)])
+    assert [s.name for s in steps] == ["b, 1", "a, 2"]
 
 
-def test_time_window_steps() -> None:
+def test_time_window_steps_are_one_get_groups_step() -> None:
     keys = groups.GroupKeys(by=["g"], time_column="t", freq="1D")
     first = pd.Timestamp("2024-01-01")
     third = pd.Timestamp("2024-01-03")
-    steps = groupsteps.keep(keys, [("a", first), ("a", third)])
-    assert steps[0].record == groups.GetGroups.record(by=["g"], keys=[["a"]])
-    assert steps[1].record == rows.FilterBetween.record(
-        column="t",
-        left="2024-01-01 00:00:00",
-        right="2024-01-04 00:00:00",
-        inclusive="left",
-        value_type="timestamp",
+    step = groupsteps.keep(keys, [("a", first), ("b", third)], invert=True)
+    assert step.record == groups.GetGroups.record(
+        by=["g"],
+        time_column="t",
+        freq="1D",
+        keys=[["a", "2024-01-01 00:00:00"], ["b", "2024-01-03 00:00:00"]],
+        key_types=["value", "timestamp"],
+        invert=True,
     )
-    with pytest.raises(groupsteps.SelectionError, match="cannot be dropped"):
-        groupsteps.keep(keys, [("a", first)], invert=True)
     only_time = groups.GroupKeys(time_column="t", freq="1D")
-    [step] = groupsteps.keep(only_time, [(first,)])
-    assert step.record.op_id == "filter_between"
+    step = groupsteps.keep(only_time, [(first,)])
     assert step.name == "2024-01-01"
+    assert step.record.params.keys == [["2024-01-01 00:00:00"]]
 
 
 def test_unusable_selections() -> None:
@@ -258,3 +243,156 @@ def test_unusable_selections() -> None:
         groupsteps.keep(keys, [(1,), (pd.Timestamp("2024-01-01"),)])
     with pytest.raises(groupsteps.SelectionError, match="missing"):
         groupsteps.keep(keys, [(float("nan"),)])
+
+
+# --- review fixes -------------------------------------------------------------------------------
+
+
+def test_negative_periods_read_back() -> None:
+    record = groups.GroupTransform.record(by=["k"], columns=["x"], func="shift", periods=-2)
+    code = groups.GroupTransform.to_code(record.params, ["df"], "df")
+    assert code == 'df = df.assign(x_shift=df.groupby(["k"])["x"].shift(-2))'
+    assert parser.parse(code, default_ops(), ["df"]).records == [record]
+
+
+@pytest.mark.parametrize("arrow", [True, False])
+def test_size_filter_without_any_key(arrow: bool) -> None:
+    frame = pd.DataFrame({"k": [None, None], "t": [pd.NaT, pd.NaT], "x": [1.0, 2.0]})
+    frame = frame.astype({"k": "float64", "t": "datetime64[ns]"})
+    if arrow:
+        frame = frame.convert_dtypes(dtype_backend="pyarrow")
+    for params in (
+        groups.FilterGroups.Params(by=["k"], comparison=">=", value=1),
+        groups.FilterGroups.Params(time_column="t", freq="1D", comparison=">=", value=1),
+    ):
+        assert groups.FilterGroups.apply(params, frame).empty
+        namespace = {"pd": pd, "df": frame}
+        exec(groups.FilterGroups.to_code(params, ["df"], "df"), namespace)
+        assert namespace["df"].empty
+
+
+@pytest.mark.parametrize("arrow", [True, False])
+@pytest.mark.parametrize(("func", "column"), [("size", None), ("nunique", "x"), ("mean", "x")])
+def test_not_equal_drops_rows_of_no_group(arrow: bool, func: str, column: str | None) -> None:
+    frame = pd.DataFrame({"g": ["a", "a", "b", None], "x": [1.0, 3.0, 10.0, 5.0]})
+    if arrow:
+        frame = frame.convert_dtypes(dtype_backend="pyarrow")
+    params = groups.FilterGroups.Params(
+        by=["g"], func=func, column=column, comparison="!=", value=1
+    )
+    out = groups.FilterGroups.apply(params, frame)
+    assert out["g"].notna().all()
+    record = groups.FilterGroups.record(params)
+    code = groups.FilterGroups.to_code(params, ["df"], "df")
+    assert ".pipe(lambda v: v.notna() & (v != 1))" in code
+    assert parser.parse(code, default_ops(), ["df"]).records == [record]
+    namespace = {"pd": pd, "df": frame}
+    exec(code, namespace)
+    pd.testing.assert_frame_equal(namespace["df"], out)
+
+
+def test_unknown_key_types_are_validation_errors() -> None:
+    with pytest.raises(pydantic.ValidationError):
+        groups.GetGroups.Params(by=["d"], keys=[["2024-01-01"]], key_types=["datetime"])
+    with pytest.raises(pydantic.ValidationError, match="one type per key"):
+        groups.GetGroups.Params(by=["a", "b"], keys=[[1, 2]], key_types=["value"])
+
+
+# --- exact time windows (property test) -----------------------------------------------------------
+
+FREQS = (
+    *(freq for freq, _label in groupsteps.WINDOWS),
+    "1W",
+    "W-MON",
+    "1ME",
+    "1QE",
+    "1YE",
+    "2W",
+    "1BME",
+)
+
+
+def _random_frame(seed: int, tz: str | None, days: int) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    n = 400
+    start = pd.Timestamp("2023-12-20 13:17:00")
+    seconds = rng.integers(0, days * 24 * 3600, n)
+    stamps = start + pd.to_timedelta(np.sort(seconds), unit="s")
+    stamps = stamps.insert(5, pd.Timestamp("2024-03-31 23:59:59"))  # end of a week / month
+    stamps = stamps.insert(6, pd.Timestamp("2024-03-31 00:00:00"))
+    stamps = stamps.insert(7, pd.Timestamp("2024-03-31 12:00:00"))
+    time = pd.Series(stamps)
+    if tz is not None:
+        time = time.dt.tz_localize(tz, nonexistent="shift_forward", ambiguous="NaT")
+    frame = pd.DataFrame({
+        "t": time.sample(frac=1, random_state=seed).reset_index(drop=True),
+        "g": rng.choice(["a", "b", None], len(time)),
+        "x": rng.random(len(time)),
+    })
+    return frame.convert_dtypes(dtype_backend="pyarrow") if seed % 2 else frame
+
+
+@pytest.mark.parametrize("tz", [None, "Europe/Berlin"])
+@pytest.mark.parametrize("by", [None, ["g"]])
+@pytest.mark.parametrize("freq", FREQS)
+def test_selected_windows_are_exactly_the_groups(
+    freq: str, by: list[str] | None, tz: str | None
+) -> None:
+    """Rows kept / dropped == the rows of exactly the chosen groups of pandas' groupby."""
+    days = 20 if freq.endswith(("min", "h")) else 3 * 365  # not millions of empty windows
+    frame = _random_frame(len(freq) + (3 if by else 0) + (5 if tz else 0), tz, days)
+    keys = groups.GroupKeys(by=by, time_column="t", freq=freq)
+    table = groups.summarize(frame, keys)
+    indices = frame.groupby(groups.group_keys(keys)).indices
+    rng = np.random.default_rng(len(table.frame))
+    listed = [tuple(row) for row in table.frame.iloc[:, : table.n_keys].itertuples(index=False)]
+    for size in {1, 2, min(7, len(listed))}:
+        chosen = [listed[i] for i in sorted(rng.choice(len(listed), size, replace=False))]
+        expected = np.sort(np.concatenate([indices[g if by else g[0]] for g in chosen]))
+        record = groupsteps.keep(keys, chosen).record
+        kept = groups.GetGroups.apply(record.params, frame)
+        assert frame.index.get_indexer(kept.index).tolist() == expected.tolist()
+        dropped = groups.GetGroups.apply(record.params.model_copy(update={"invert": True}), frame)
+        assert len(kept) + len(dropped) == len(frame)
+        code = groups.GetGroups.to_code(record.params, ["df"], "df")
+        namespace = {"pd": pd, "df": frame}
+        exec(code, namespace)
+        pd.testing.assert_frame_equal(namespace["df"], kept)
+        assert parser.parse(code, default_ops(), ["df"]).records == [record]
+
+
+def test_window_steps_in_a_script_and_notebook() -> None:
+    """Two window steps: their `groups` names do not clash; script and marimo read back."""
+    from datacook.engine import Session, notebooks
+    from datacook.engine.ops import dates, sources
+
+    data = {"t": ["2024-01-01 10:00", "2024-01-02 11:00", "2024-01-08 09:00"], "x": [1, 2, 3]}
+    with Session() as session:
+        root = session.add(sources.InlineData.record(data=data))
+        timed = session.add(dates.ToDatetime.record(columns=["t"]), [root.id])
+        first = session.add(
+            groups.GetGroups.record(
+                time_column="t", freq="1W", keys=[["2024-01-07"]], key_types=["timestamp"]
+            ),
+            [timed.id],
+        )
+        second = session.add(
+            groups.GetGroups.record(
+                time_column="t", freq="1D", keys=[["2024-01-01"]], key_types=["timestamp"]
+            ),
+            [first.id],
+            name="first day",
+        )
+        text = session.code()
+        assert "groups = df.groupby" in text
+        assert "groups2 = df.groupby" in text
+        namespace: dict = {}
+        exec(text, namespace)
+        expected = session.materialize(second.id)
+        pd.testing.assert_frame_equal(namespace["df"], expected)
+        assert [s.record for s in parser.parse(text, session.registry).steps] == [
+            n.record for n in session.nodes()
+        ]
+        cells = notebooks.cells({n.id: n for n in session.nodes()}, session.registry)
+        notebook = notebooks.to_marimo(cells)
+        assert "_groups = df2.groupby" in notebook  # cell-local names in marimo
