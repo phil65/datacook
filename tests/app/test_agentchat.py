@@ -187,14 +187,14 @@ def test_tool_batch_keep_and_undo(window: MainWindow, qtbot, tmp_path: pathlib.P
     button(batch, "agent-undo").click()
     assert [n.id for n in session.nodes()] == [reader]
     assert batch.is_resolved()
-    assert "Undone" in batch.note_label.text()
+    assert "Undone" in batch.get_note()
     app.commands.redo()  # Edit > Redo brings the steps back; the card says so
     assert len(session.nodes()) == 3
-    assert "Redone" in batch.note_label.text()
+    assert "Redone" in batch.get_note()
     assert window.project is not None
     window.project.confirm_discard = lambda: True
     window.project.new()  # the undo stack is cleared
-    assert "Project closed" in batch.note_label.text()
+    assert "Project closed" in batch.get_note()
 
 
 def test_keep_then_undo_from_the_menu(window: MainWindow, qtbot, tmp_path: pathlib.Path) -> None:
@@ -208,9 +208,9 @@ def test_keep_then_undo_from_the_menu(window: MainWindow, qtbot, tmp_path: pathl
     wait_idle(qtbot, dock)
     batch = dock.controller.cards[0].card
     button(batch, "agent-keep").click()
-    assert "Kept" in batch.note_label.text()
+    assert "Kept" in batch.get_note()
     app.commands.undo()
-    assert "then undone" in batch.note_label.text()
+    assert "then undone" in batch.get_note()
 
 
 def test_undo_stops_at_a_user_change(window: MainWindow, qtbot, tmp_path: pathlib.Path) -> None:
@@ -227,7 +227,7 @@ def test_undo_stops_at_a_user_change(window: MainWindow, qtbot, tmp_path: pathli
     entry = dock.controller.cards[0]
     assert not dock.controller.undo(entry)
     assert len(app.session.nodes()) == 3
-    assert "undo them first" in entry.card.note_label.text()
+    assert "undo them first" in entry.card.get_note()
 
 
 def test_permission_rejected(window: MainWindow, qtbot, tmp_path: pathlib.Path) -> None:
@@ -605,3 +605,22 @@ def test_setup_environment_box(make_window, qtbot, monkeypatch: pytest.MonkeyPat
     dialog.own_login.setChecked(True)
     dialog.remove_current()
     assert "custom:fake" not in state.settings.agent_env
+
+
+def test_prettyqt_chat_texts_are_in_our_catalog(make_window) -> None:
+    from prettyqt.custom_widgets import chat
+
+    from datacook import i18n
+    from datacook.app.agentchat import PRETTYQT_CHAT_LABELS
+
+    assert set(chat.MESSAGES) <= set(PRETTYQT_CHAT_LABELS)
+    window = make_window()
+    dock = chat_dock(window)
+    dock.view.add_tool_call("Read data", id="t", status="completed")
+    i18n.set_language("de")
+    try:
+        dock.retranslate()
+        assert dock.view.jump_button.text() == i18n.translate("Jump to latest") != "Jump to latest"
+    finally:
+        i18n.set_language("en")
+        dock.retranslate()

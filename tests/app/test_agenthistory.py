@@ -89,15 +89,15 @@ def test_one_card_per_turn(make_window, qtbot, tmp_path: pathlib.Path) -> None:
     assert ops == ["read_csv", "filter_rows", "groupby_aggregate"]
 
     app.commands.undo()  # Edit > Undo: only the turn's last batch
-    assert "Partly undone (Edit > Undo): 1 of 2 changes" in entry.card.note_label.text()
+    assert "Partly undone (Edit > Undo): 1 of 2 changes" in entry.card.get_note()
     assert not entry.card.is_resolved()  # Undo / Keep still there for the rest
     button(entry.card, "agent-undo").click()
     assert [n.id for n in app.session.nodes()] == [reader]
-    assert entry.card.note_label.text() == "Undone"
+    assert entry.card.get_note() == "Undone"
     app.commands.redo()
-    assert "Partly undone" in entry.card.note_label.text()
+    assert "Partly undone" in entry.card.get_note()
     app.commands.redo()
-    assert "Redone" in entry.card.note_label.text()
+    assert "Redone" in entry.card.get_note()
 
     send(dock, "multi")  # the next turn: a card of its own
     wait_text(qtbot, dock, "Agent added 2 steps")
@@ -117,9 +117,9 @@ def test_user_change_inside_a_turn_blocks_undo(make_window, qtbot, tmp_path: pat
     stack = app.commands.undo_stack
     stack.undo()
     app.commands.rename(app.session.nodes()[-1].id, "mine")  # drops batch 2 (redo history)
-    assert "Partly undone" in entry.card.note_label.text()
+    assert "Partly undone" in entry.card.get_note()
     assert not dock.controller.undo(entry)
-    assert "undo them first" in entry.card.note_label.text()
+    assert "undo them first" in entry.card.get_note()
 
 
 def test_batches_outside_a_turn_get_a_card_each(make_window, qtbot, tmp_path: pathlib.Path) -> None:

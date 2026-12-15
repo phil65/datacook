@@ -56,7 +56,7 @@ from prettyqt.qt import QtCore, QtGui, QtWidgets
 from datacook.app import acpclient, agentconfig, agenthistory
 from datacook.app.agentserver import AppBackend
 from datacook.engine import edits
-from datacook.i18n import _
+from datacook.i18n import N_, _, translate
 
 
 if TYPE_CHECKING:
@@ -71,6 +71,57 @@ if TYPE_CHECKING:
 
 
 logger = logging.getLogger(__name__)
+
+# prettyqt's chat widget texts (`prettyqt.custom_widgets.chat.MESSAGES`), translated through
+# `translate`; listed so that the gettext scan keeps them in our catalog
+# (`tests/app/test_agentchat.py` checks the list is complete).
+PRETTYQT_CHAT_LABELS = (
+    N_("You"),
+    N_("Assistant"),
+    N_("System"),
+    N_("Tool"),
+    N_("Copy message"),
+    N_("Copy code block"),
+    N_("Thinking…"),
+    N_("Thought"),
+    N_("Thought for {seconds} s"),
+    N_("Pending"),
+    N_("Running"),
+    N_("Paused"),
+    N_("Done"),
+    N_("Failed"),
+    N_("Cancelled"),
+    N_("Read"),
+    N_("Edit"),
+    N_("Delete"),
+    N_("Move"),
+    N_("Search"),
+    N_("Execute"),
+    N_("Think"),
+    N_("Fetch"),
+    N_("Switch mode"),
+    N_("Other"),
+    N_("Show input and output"),
+    N_("Input"),
+    N_("Output"),
+    N_("Changes"),
+    N_("Tool call: {title} ({status})"),
+    N_("✓ {option}"),
+    N_("Plan"),
+    N_("In progress"),
+    N_("Completed"),
+    N_("high priority"),
+    N_("medium priority"),
+    N_("low priority"),
+    N_("{status}, {priority}"),
+    N_("{done} / {total}"),
+    N_("Jump to latest"),
+    N_("Message…"),
+    N_("Send (Enter); new line: Shift+Enter"),
+    N_("Stop"),
+    N_("Waiting for your answer above…"),
+    N_("Copy"),
+)
 
 SYSTEM_PROMPT = """\
 You work inside DataCook, a desktop app for table analysis, next to the user. Use the \
@@ -233,10 +284,8 @@ class ChatAdapter:
                 case "refusal":
                     self.view.add_message("system", str(_("The agent refused to continue.")))
         elif state in ("running", "requires_action"):
-            self.chat.set_state(state)
-            if state == "requires_action":
-                self.chat.set_placeholder_text(str(_("Waiting for your answer above…")))
-            else:
+            self.chat.set_state(state)  # requires_action: prettyqt's "Waiting for your answer"
+            if state == "running":
                 self.chat.set_placeholder_text(placeholder())
 
     def tool_call(self, update: Any) -> None:
@@ -338,12 +387,6 @@ class BatchCard:
     def command(self) -> QtGui.QUndoCommand:
         """The first batch's command."""
         return self.commands[0]
-
-
-def set_note(card: ChatCard, text: str) -> None:
-    """A note next to the card's buttons (they stay)."""
-    card.note_label.setText(text)
-    card.note_label.setVisible(bool(text))
 
 
 class HistorySeparator(QtWidgets.QFrame):
@@ -713,7 +756,7 @@ class AgentController(QtCore.QObject):
                 if entry in self.view:
                     card = self.view.get_widget(entry)
                     if isinstance(card, PermissionCard) and not card.is_resolved():
-                        card.set_cancelled(str(_("Cancelled")))
+                        card.set_cancelled()
             case acpclient.Failed():
                 self.failed(event)
             case acpclient.Ended():
@@ -905,7 +948,6 @@ class AgentController(QtCore.QObject):
             description=description or "",
         )
         self.chat.set_state("requires_action")
-        self.chat.set_placeholder_text(str(_("Waiting for your answer above…")))
 
     def _on_permission(self, entry: str, option_id: str) -> None:
         if entry.startswith("permission:"):
@@ -992,9 +1034,8 @@ class AgentController(QtCore.QObject):
         ours = {id(c) for card in self.cards for c in card.commands}
         for i in range(lowest + 1, stack.index()):
             if id(stack.command(i)) not in ours:
-                set_note(
-                    entry.card,
-                    str(_("Changes made after it are in the way: undo them first (Edit > Undo).")),
+                entry.card.set_note(
+                    str(_("Changes made after it are in the way: undo them first (Edit > Undo)."))
                 )
                 return False
         stack.setIndex(lowest)  # newest first; `indexChanged` resolves the cards ("Undone")
@@ -1018,12 +1059,10 @@ class AgentController(QtCore.QObject):
             card.set_resolved(str(_("Project closed")))
             entry.state = "closed"
         elif applied == total:
-            if entry.state == "undone" or (entry.state == "partial" and card.is_resolved()):
-                card.set_resolved(str(_("Redone (Edit > Redo)")))
-                entry.kept = True
-                entry.state = "kept"
-            elif entry.state == "partial":  # the buttons never went away
-                set_note(card, "")
+            if entry.state in ("undone", "partial"):
+                # Keep / Undo again: the user decides anew about the redone changes
+                card.reopen(str(_("Redone (Edit > Redo)")))
+                entry.kept = False
                 entry.state = "open"
         elif applied == 0:
             if entry.state != "undone":
@@ -1036,12 +1075,12 @@ class AgentController(QtCore.QObject):
             text = str(_("Partly undone (Edit > Undo): {count} of {total} changes")).format(
                 count=total - applied, total=total
             )
-            if card.note_label.text() == text:
+            if card.get_note() == text:
                 return False
-            if entry.kept or entry.state == "undone":
+            if entry.kept:
                 card.set_resolved(text)
             else:
-                set_note(card, text)  # Undo still undoes the rest, Keep keeps it
+                card.reopen(text)  # Undo undoes the rest, Keep keeps it
             entry.state = "partial"
             return True
         return entry.state != before
@@ -1059,7 +1098,7 @@ class AgentController(QtCore.QObject):
         if self._recorder is None:
             return
         card = entry.card
-        note = card.note_label.text() if not card.note_label.isHidden() else ""
+        note = card.get_note()
         self._recorder.card(card.objectName(), card.get_title(), card.get_text(), note)
         self._save()
 
@@ -1335,12 +1374,11 @@ def placeholder() -> str:
 
 
 def renderer() -> MarkdownRenderer:
-    """Comrak (extra `markdown`) or Qt's own parser, with our "Copy" text."""
-    copy_text = str(_("Copy"))
+    """Comrak (extra `markdown`) or Qt's own parser ("Copy" comes from the view, translated)."""
     try:
-        return ComrakRenderer(copy_text=copy_text)
+        return ComrakRenderer()
     except ImportError:
-        return QtMarkdownRenderer(copy_text=copy_text)
+        return QtMarkdownRenderer()
 
 
 class ElidedLabel(QtWidgets.QLabel):
@@ -1380,7 +1418,9 @@ class AgentChat(QtWidgets.QWidget):
         self.setObjectName("agent-chat")
         self.app = app
         self.window_ = window
-        self.chat = ChatWidget(self, renderer=renderer(), placeholder_text=placeholder())
+        self.chat = ChatWidget(
+            self, renderer=renderer(), placeholder_text=placeholder(), translate=translate
+        )
         self.chat.setObjectName("agent-chat-widget")
         self.view = self.chat.view
         self.controller = AgentController(app, window, self.chat)
@@ -1445,11 +1485,9 @@ class AgentChat(QtWidgets.QWidget):
         self.stop_button.setToolTip(
             str(_("Stop the agent (it starts again with your next message)"))
         )
+        self.chat.retranslate()  # prettyqt's own texts (roles, statuses, "Copy", ...)
         self.chat.set_placeholder_text(placeholder())
-        self.view.jump_button.setText(str(_("Jump to latest")))
-        self.view.set_role_name("user", str(_("You")))
         self.view.set_role_name("system", "DataCook")
-        self.view.set_renderer(renderer())
         self.refresh()
 
     def refresh(self, *_args: object) -> None:

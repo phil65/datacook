@@ -40,7 +40,7 @@ dependencies = [
   "numpy",
   "pandas",
   "platformdirs",
-  "prettyqt>=1.76.0",
+  "prettyqt>=1.77.0",
   "psutil>=7.2.2",
   "pyarrow>=26.0.1",
   "pydantic",
@@ -189,7 +189,7 @@ ipynb = "datacook.engine.formats:WriteJupyter"
 [project.optional-dependencies]
 agents = [
   "aclientp[fastmcp]>=0.17.0",
-  "prettyqt[markdown]>=1.76.0",
+  "prettyqt[markdown]>=1.77.0",
 ]
 all = [
   "datacook-app[agents,console,excel,gpuplots,mcp,plots,samples,sklearn]",
