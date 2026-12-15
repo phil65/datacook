@@ -55,6 +55,12 @@ class AppSettings(BaseModel):
     """Op ids of the last added steps, newest first (operations panel: "Recently used")."""
     recipe_folder: str | None = None
     """Recipe library folder (`None`: `recipes` in the user data dir)."""
+    agent_port: int = Field(8742, ge=0, le=65535)
+    """Port of "Serve to agents" on 127.0.0.1 (0: a free one; taken: a free one too)."""
+    agent_token: str | None = None
+    """Bearer token agents send (made on the first start, kept so their config stays valid)."""
+    agent_code: bool = True
+    """Agents may add steps that run their own Python code (custom code)."""
     trusted_code: tuple[str, ...] = ()
     """Fingerprints (`engine.trust.fingerprint`) of file code the user ran or saved, newest
     first: opening a project / applying a recipe with this code does not ask again."""

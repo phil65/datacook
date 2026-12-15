@@ -404,37 +404,8 @@ class ReaderDialog(QtWidgets.QDialog):
 
     def _apply_probe(self, result: FileProbe, raw: dict[str, Any]) -> None:
         detected = result.detection
-        if isinstance(detected, probe.CsvDetection):
-            self._set_detected(
-                {
-                    "sep": detected.sep,
-                    "decimal": detected.decimal,
-                    "thousands": detected.thousands,
-                    "encoding": detected.encoding,
-                    "header": detected.header,
-                    "comment": detected.comment,
-                    "skiprows": detected.skiprows,
-                    "quotechar": detected.quotechar,
-                    "escapechar": detected.escapechar,
-                    "doublequote": detected.doublequote,
-                    "skipinitialspace": detected.skipinitialspace,
-                    "index_col": detected.index_col,
-                    "compression": detected.compression,
-                    # ISO timestamps as dates: the C parser keeps them as text otherwise
-                    "parse_dates": list(detected.timestamp_columns) or None,
-                },
-                raw,
-            )
-        elif isinstance(detected, probe.JsonDetection):
-            self._set_detected(
-                {
-                    "orient": detected.orient,
-                    "lines": detected.lines,
-                    "encoding": detected.encoding,
-                    "compression": detected.compression,
-                },
-                raw,
-            )
+        if isinstance(detected, (probe.CsvDetection, probe.JsonDetection)):
+            self._set_detected(probe.detected_params(detected), raw)
         elif isinstance(detected, probe.ExcelDetection):
             sheet_editor = self.form.get_editor("sheet_name")
             if isinstance(sheet_editor, PresetChoiceEditor):
@@ -446,15 +417,7 @@ class ReaderDialog(QtWidgets.QDialog):
                 else:
                     presets = [[0, N_("First sheet (0)")]]
                 sheet_editor.set_presets(presets, tr=i18n.translate)
-            self._set_detected(
-                {
-                    "sheet_name": detected.sheet_name,
-                    "header": detected.header,
-                    "skiprows": detected.skiprows,
-                    "engine": detected.engine,
-                },
-                raw,
-            )
+            self._set_detected(probe.detected_params(detected), raw)
         elif isinstance(detected, probe.TabularFileDetection):
             self._probed_total_rows = detected.num_rows
             col_editor = self.form.get_editor("columns")

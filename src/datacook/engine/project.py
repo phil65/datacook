@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from datacook.engine.session import Session
 
 FORMAT = "datacook-project"
+SUFFIX = ".datacook"
 VERSION = 1
 
 

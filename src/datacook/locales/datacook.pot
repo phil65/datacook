@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: DataCook\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 03:07+0100\n"
+"POT-Creation-Date: 2026-12-15 04:03+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -69,6 +69,102 @@ msgstr ""
 msgid "Tables to add after the current one:"
 msgstr ""
 
+#: datacook/app/agentserver.py:104
+msgid "Agent changes"
+msgstr ""
+
+#: datacook/app/agentserver.py:104
+#, python-brace-format
+msgid "Agent: {steps}"
+msgstr ""
+
+#: datacook/app/agentserver.py:365
+msgid "Serve to agents"
+msgstr ""
+
+#: datacook/app/agentserver.py:366
+msgid "Claude Code:"
+msgstr ""
+
+#: datacook/app/agentserver.py:367
+msgid "Other agents (MCP config, streamable HTTP):"
+msgstr ""
+
+#: datacook/app/agentserver.py:368
+msgid "Agents may add code steps"
+msgstr ""
+
+#: datacook/app/agentserver.py:372
+msgid ""
+"Custom code steps run Python on this computer. Code from project files you "
+"have not approved never runs, whatever this says."
+msgstr ""
+
+#: datacook/app/agentserver.py:378
+msgid "Copy"
+msgstr ""
+
+#: datacook/app/agentserver.py:379
+msgid "Close"
+msgstr ""
+
+#: datacook/app/agentserver.py:381
+msgid "Start serving"
+msgstr ""
+
+#: datacook/app/agentserver.py:381
+msgid "Stop serving"
+msgstr ""
+
+#: datacook/app/agentserver.py:386
+#, python-brace-format
+msgid ""
+"Agents can now work on this project at {url}: they add steps you see in the "
+"Steps tree and the Code dock, and you can undo each of their changes. They "
+"see the step you select."
+msgstr ""
+
+#: datacook/app/agentserver.py:395
+msgid "Not serving. Start to let agents (Claude Code, …) work on this project."
+msgstr ""
+
+#: datacook/app/agentserver.py:410
+#, python-brace-format
+msgid "Serving to agents needs the extra 'mcp' (datacook-app[mcp]): {error}"
+msgstr ""
+
+#: datacook/app/agentserver.py:414
+#, python-brace-format
+msgid "Cannot serve to agents: {error}"
+msgstr ""
+
+#: datacook/app/agentserver.py:417 datacook/app/agentserver.py:446
+#, python-brace-format
+msgid "Serving to agents at {url}"
+msgstr ""
+
+#: datacook/app/agentserver.py:445
+#, python-brace-format
+msgid "Agents: port {port}"
+msgstr ""
+
+#: datacook/app/agentserver.py:448
+#, python-brace-format
+msgid "Last change: {text}"
+msgstr ""
+
+#: datacook/app/agentserver.py:473
+msgid "Serve to agents…"
+msgstr ""
+
+#: datacook/app/agentserver.py:474
+msgid "Let agents (Claude Code, …) build steps in this project"
+msgstr ""
+
+#: datacook/app/agentserver.py:487
+msgid "Agents"
+msgstr ""
+
 #: datacook/app/application.py:120
 msgid "Language"
 msgstr ""
@@ -87,41 +183,41 @@ msgstr ""
 msgid "Only one project can be open: opening {path}"
 msgstr ""
 
-#: datacook/app/commands.py:68
+#: datacook/app/commands.py:69
 msgid "Add step"
 msgstr ""
 
-#: datacook/app/commands.py:94 datacook/app/docks/nodetree.py:684
+#: datacook/app/commands.py:95 datacook/app/docks/nodetree.py:684
 #: datacook/app/docks/nodetree.py:692
 msgid "Delete step"
 msgstr ""
 
-#: datacook/app/commands.py:126 datacook/app/docks/nodetree.py:686
+#: datacook/app/commands.py:127 datacook/app/docks/nodetree.py:686
 #: datacook/app/docks/nodetree.py:693
 msgid "Delete step (keep following steps)"
 msgstr ""
 
-#: datacook/app/commands.py:157
+#: datacook/app/commands.py:158
 msgid "Edit step"
 msgstr ""
 
-#: datacook/app/commands.py:217
+#: datacook/app/commands.py:218
 msgid "Rename step"
 msgstr ""
 
-#: datacook/app/commands.py:228
+#: datacook/app/commands.py:229
 msgid "Edit comment"
 msgstr ""
 
-#: datacook/app/controllers/command.py:90
+#: datacook/app/controllers/command.py:95
 msgid "Save plot"
 msgstr ""
 
-#: datacook/app/controllers/command.py:103
+#: datacook/app/controllers/command.py:108
 msgid "Edit plot"
 msgstr ""
 
-#: datacook/app/controllers/command.py:113
+#: datacook/app/controllers/command.py:118
 msgid "Delete plot"
 msgstr ""
 
@@ -686,7 +782,7 @@ msgstr ""
 msgid "Preview failed: {error}"
 msgstr ""
 
-#: datacook/app/docks/params.py:591 datacook/app/widgets/readerdialog.py:559
+#: datacook/app/docks/params.py:591 datacook/app/widgets/readerdialog.py:522
 #: datacook/app/widgets/sampledialog.py:262
 #, python-brace-format
 msgid "Preview: first {rows} rows, {cols} columns"
@@ -1397,32 +1493,32 @@ msgstr ""
 msgid "Detecting file format…"
 msgstr ""
 
-#: datacook/app/widgets/readerdialog.py:447 datacook/engine/ops/sources.py:949
+#: datacook/app/widgets/readerdialog.py:418 datacook/engine/ops/sources.py:949
 msgid "First sheet (0)"
 msgstr ""
 
-#: datacook/app/widgets/readerdialog.py:496
+#: datacook/app/widgets/readerdialog.py:459
 #, python-brace-format
 msgid "Cannot read file: {error}"
 msgstr ""
 
-#: datacook/app/widgets/readerdialog.py:504
+#: datacook/app/widgets/readerdialog.py:467
 #, python-brace-format
 msgid "Some characters could not be decoded as {encoding}."
 msgstr ""
 
-#: datacook/app/widgets/readerdialog.py:534
+#: datacook/app/widgets/readerdialog.py:497
 #: datacook/app/widgets/sampledialog.py:243
 msgid "Reading preview…"
 msgstr ""
 
-#: datacook/app/widgets/readerdialog.py:549
+#: datacook/app/widgets/readerdialog.py:512
 #: datacook/app/widgets/sampledialog.py:256
 #, python-brace-format
 msgid "Cannot read: {error}"
 msgstr ""
 
-#: datacook/app/widgets/readerdialog.py:555
+#: datacook/app/widgets/readerdialog.py:518
 msgid "Preview: first {rows} of {total:,} rows, {cols} columns"
 msgstr ""
 

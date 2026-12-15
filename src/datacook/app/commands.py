@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from prettyqt.qt import QtGui
 
+from datacook.engine import edits
 from datacook.engine.node import new_id
 from datacook.i18n import _
 
@@ -278,3 +279,26 @@ class SetPlotsCommand(SessionCommand):
 
     def affected(self) -> tuple[str, ...]:
         return (self.node_id,)
+
+
+class EditsCommand(SessionCommand):
+    """Engine edits (`engine.edits`) that were applied before the push (an agent's batch).
+
+    The edits ran (and their results were checked) before the command goes on the stack, so
+    its first `redo` is skipped like any pushed command's; undo reverts them all, redo
+    applies them again.
+    """
+
+    def __init__(self, session: SessionLike, applied: Sequence[edits.Edit], text: object) -> None:
+        super().__init__(session, text)
+        self.edits = tuple(applied)
+        self._ran = True  # already applied: see the class docstring
+
+    def _redo(self) -> None:
+        edits.apply_all(self.session, self.edits)
+
+    def _undo(self) -> None:
+        edits.revert_all(self.session, self.edits)
+
+    def affected(self) -> tuple[str, ...]:
+        return tuple(e.node_id for e in self.edits)

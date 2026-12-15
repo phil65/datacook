@@ -8,12 +8,14 @@ its backend (`Op.backend`); `ensure_backend()` is the conversion point when a se
 (polars) arrives.
 """
 
+import contextlib
 from dataclasses import dataclass
 import functools
 import os
 import re
 from typing import TYPE_CHECKING, Any, Literal
 lazy import concurrent.futures
+lazy import math
 
 lazy import numpy as np
 lazy import pandas as pd
@@ -489,3 +491,80 @@ def cell_aggregate(
         out[result.index.to_numpy()] = result.to_numpy(dtype=np.float64, na_value=np.nan)
     out[rows == 0] = np.nan
     return out, rows
+
+
+# --- text for agents (bounded) ----------------------------------------------------------
+
+
+def plain(value: Any) -> Any:
+    """A JSON-friendly scalar: Python numbers / bool / str, None for missing values."""
+    if value is None or value is pd.NA or value is pd.NaT:
+        return None
+    if isinstance(value, float) and math.isnan(value):
+        return None
+    if isinstance(value, np.generic):
+        return plain(value.item())
+    if isinstance(value, (pd.Timestamp, pd.Timedelta)):
+        return str(value)
+    if isinstance(value, (bool, int, float, str)):
+        return value
+    return str(value)
+
+
+def _cell(value: Any, width: int) -> str:
+    value = plain(value)
+    text = "" if value is None else repr(value) if isinstance(value, float) else str(value)
+    text = text.replace("\n", "\\n").replace("|", "\\|")
+    return text if len(text) <= width else text[: width - 1] + "…"
+
+
+def text_table(frame: Frame, *, width: int = 40, index: bool | None = None) -> str:
+    """The rows of a small frame as a pipe table (header line first; empty cell = missing).
+
+    `index`: show the index as the first column (None: only if it is not 0, 1, 2, ...).
+    Cells longer than `width` are cut.
+    """
+    if index is None:
+        index = not isinstance(frame.index, pd.RangeIndex)
+    header = [str(c) for c in frame.columns]
+    columns = [frame.iloc[:, i].tolist() for i in range(frame.shape[1])]
+    lines = []
+    if index:
+        header.insert(0, "(index)")
+        columns.insert(0, list(frame.index))
+    lines.append(" | ".join(_cell(h, width) for h in header))
+    lines.extend(" | ".join(_cell(col[r], width) for col in columns) for r in range(len(frame)))
+    return "\n".join(lines)
+
+
+def column_profile(frame: Frame, column: str, top: int = 5) -> dict[str, Any]:
+    """Short statistics of one column: missing / distinct values, range or most common."""
+    series = frame[column]
+    if isinstance(series, pd.DataFrame):  # duplicate column names
+        series = series.iloc[:, 0]
+    kind = kind_of_dtype(str(series.dtype))
+    result: dict[str, Any] = {"missing": int(series.isna().sum())}
+    with contextlib.suppress(TypeError):  # unhashable values (lists, dicts)
+        result["distinct"] = int(series.nunique(dropna=True))
+    valid = series.dropna()
+    if not len(valid):
+        return result
+    if kind == "number":
+        numbers = valid.astype("float64")
+        result |= {
+            "min": plain(valid.min()),
+            "max": plain(valid.max()),
+            "mean": plain(round(float(numbers.mean()), 6)),
+            "std": plain(round(float(numbers.std()), 6)) if len(numbers) > 1 else None,
+        }
+    elif kind == "bool":
+        result["true"] = int(valid.astype(bool).sum())
+    elif kind in ("datetime", "timedelta"):
+        result |= {"min": plain(valid.min()), "max": plain(valid.max())}
+    else:
+        try:
+            counts = valid.value_counts().head(top)
+        except TypeError:
+            return result
+        result["top"] = {_cell(k, 40): int(v) for k, v in counts.items()}
+    return result

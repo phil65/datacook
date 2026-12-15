@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
     from datacook.app.protocols import SessionLike
     from datacook.engine import OpRecord
+    from datacook.engine.edits import Edit
     from datacook.engine.plots import PlotRecord
 
 
@@ -73,6 +74,10 @@ class CommandController(QtCore.QObject):
         if node is not None and node.record == record:
             return
         self.push(commands.EditParamsCommand(self.session, node_id, record))
+
+    def push_applied(self, applied: Sequence[Edit], text: object) -> None:
+        """Put engine edits that already ran (an agent's batch) on the stack as one step."""
+        self.undo_stack.push(commands.EditsCommand(self.session, applied, text))
 
     def rename(self, node_id: str, name: str) -> None:
         self.push(commands.RenameCommand(self.session, node_id, name))
