@@ -1,0 +1,44 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.phil65/datacook",
+  "title": "DataCook",
+  "description": "Build table analyses as steps of pandas ops: open data, add steps, read and save the code.",
+  "version": "2.17.0",
+  "websiteUrl": "https://phil65.github.io/datacook/",
+  "repository": {
+    "url": "https://github.com/phil65/datacook",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "datacook-app",
+      "version": "2.17.0",
+      "runtimeHint": "uvx",
+      "runtimeArguments": [
+        {
+          "type": "named",
+          "name": "--from",
+          "value": "datacook-app[mcp]"
+        }
+      ],
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        },
+        {
+          "type": "positional",
+          "valueHint": "file",
+          "description": "Project (.datacook) or data file to open first",
+          "format": "filepath",
+          "isRequired": false
+        }
+      ],
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

@@ -10,12 +10,14 @@ can be replayed, branched or exported as a Python script.
 standalone binaries on GitHub releases. The rebuild of the old app (plan: owner's OSS workspace,
 `DATACOOK_PLAN.md`, "Status and next steps" at its top) is done: a Qt-free engine (tree of typed
 op records, code generated from them and parsed back, frames materialized on demand) with a Qt
-app on top (prettyqt + cutepandas). 105 ops, recipes, plots, IPython console. Open: the plan's
-phase 6 (AI / MCP) and the open groups of the feature inventory (O4 group browser, O5 editing in
+app on top (prettyqt + cutepandas). 105 ops, recipes, plots, IPython console, an MCP server
+(headless and in the app, WP6.2). Open: the rest of the plan's phase 6 (in-app agent dock) and
+the open groups of the feature inventory (O4 group browser, O5 editing in
 views, O10-O12 autosave / settings / window layout).
 
 `datacook [project.datacook | data file]` (GUI script, or `python -m datacook.app`) starts the
-app; `tools/demo_data.py <dir>` writes sample data and a demo project. The old op catalogue
+app; `datacook-app mcp [project | data file]` (console script, `python -m datacook.mcp`) serves
+a headless session to agents over stdio; `tools/demo_data.py <dir>` writes sample data and a demo project. The old op catalogue
 (`methods/`) and plugins are in `legacy/` (to port in phases 4 / 5).
 
 **Feature inventory: `docs/feature-inventory.md`.** Every feature of the old app (tag
@@ -77,6 +79,9 @@ feature without a row saying where it went or which owner decision dropped it. O
     that `query` / `eval` expressions (filter rows, calculate columns) only compute on the
     table (no `@`, attributes from an allowlist): they cannot run code, so they are not
     listed as code.
+  - `edits.py`: tree edits that can be reverted (`AddStep`, `EditStep`, `RemoveSubtree`,
+    `RemoveStep`; `apply_all` reverts the applied ones when one fails): the agent server's
+    all-or-nothing batches, one undo step in the app (`commands.EditsCommand`).
   - `recipes.py`: recipes (op records with relative inputs, `.datacookrecipe` JSON, versioned),
     create from a path / subtree, `plan` / `apply` / `apply_many` / `import_files`, merge,
     `RecipeLibrary` (folder of recipe files). Required columns come from
@@ -108,6 +113,17 @@ feature without a row saying where it went or which owner decision dropped it. O
   `widgets/`, `actions.py` (Steps menu, command palette and the "Transform '<column>'" menu of the column header and the Columns list, from the op registry; `OpActions.start` is the one way to start an op), the "Operations" dock `docks/params.py` (browse: prettyqt's `FilterTree`, groups from `widgets/opbrowser.py`; edit: the params form), `controllers/project.py`
   (File menu, project files, reader dialog, exports, unsaved-changes prompt). The app runs on
   a plain `QApplication` (why: `application.py` docstring).
+- `src/datacook/mcp/` (extra `mcp`, fastmcp 4.x; Qt-free): the MCP server. `tools.py` = the
+  tools (`find_ops`, `describe_op`, `open`, `batch`, `preview`, `inspect`, `tree`, `code`,
+  `save`; outputs bounded by its `MAX_*` constants, English texts via `LazyText.msgid`) on a
+  `backend.Backend` (`HeadlessBackend`: own session; the app's `AppBackend`: tree changes on
+  the GUI thread, the undo stack, the user's selection); `server.create_server(backend)` =
+  the `FastMCP` object (instructions text = the workflow), served over stdio (`cli.py`), HTTP
+  (`app/agentserver.py`: File > Serve to agents…, token + Host check, status bar indicator)
+  or later over ACP. Trust: project code not approved stays blocked (`--trust-project-code`
+  for the file given on the command line), `--no-code` / `AppSettings.agent_code` refuse
+  custom code steps, expressions go through `ops/expressions.py`. Tests: `tests/test_mcp.py`
+  (in-memory client, stdio round trip), `tests/app/test_agentserver.py` (HTTP, undo).
 - `src/datacook/i18n.py`: `_()` returns a `LazyText` (translated when used as a string, so
   `set_language()` works after import); `N_()` marks pydantic field titles (plain strings,
   translate them in the UI with `translate()`). German catalog in `src/datacook/locales/de`
@@ -142,6 +158,7 @@ feature without a row saying where it went or which owner decision dropped it. O
 | App state / sync, a new dock | `src/datacook/app/README.md`, `uimodules.py`, `tests/app/test_flows.py` |
 | Whole-app behaviour, memory numbers | `tests/app/test_smoke.py` (smoke test; `DATACOOK_MEMORY_SCENARIO=1` for the 3M-row memory scenario) |
 | Recipes, delete a middle step | `engine/recipes.py`, `engine/restructure.py`, `app/docks/recipes.py`, `tests/test_recipes.py`, `tests/app/test_recipes.py` |
+| MCP server / agent tools | `src/datacook/mcp/`, `app/agentserver.py`, `tests/test_mcp.py`, `tests/app/test_agentserver.py` |
 | Generated code / code parser | `codegen.py`, `parser.py`, `tests/test_codegen.py` |
 | Old ops / readers to port | `legacy/methods/`, `legacy/plugins/`, status in `docs/feature-inventory.md` |
 | Old app code (incl. deleted GUI) | `git show pre-rework:processanalyzer/<path>` (old history: private archive repo, not in this one) |
@@ -157,6 +174,7 @@ uv run mknodes build          # docs (README + auto-generated pages)
 uv build
 uv run duty lang              # gettext: rescan, merge, compile, stats (needs GNU gettext)
 uv run python tools/demo_data.py demo   # demo data + project in ./demo
+uv run datacook-app mcp demo/demo.datacook   # headless MCP server (stdio) on the demo
 uv run python tools/ui_inspect.py --scenario all --tree --out /tmp/dc-ui  # UI screenshots
 ARROW_DEFAULT_MEMORY_POOL=system uv run python tools/bench_memory.py engine_keep
 ```
