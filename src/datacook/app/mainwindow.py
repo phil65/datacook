@@ -14,6 +14,7 @@ files), after the drop event has returned.
 
 import base64
 import contextlib
+import pathlib
 from typing import TYPE_CHECKING, Protocol
 
 from prettyqt.qt import QtCore, QtGui, QtWidgets
@@ -25,7 +26,6 @@ lazy from datacook.app.application import open_paths
 
 
 if TYPE_CHECKING:
-    import pathlib
     from types import ModuleType
 
     from datacook.app.actions import OpActions
@@ -68,10 +68,11 @@ def _decode(text: str) -> QtCore.QByteArray | None:
 
 
 def dropped_paths(mime: QtCore.QMimeData) -> list[str]:
-    """Local files of a drag from the OS (file manager)."""
+    """Local files of a drag from the OS (file manager), with the OS path separators."""
     if not mime.hasUrls():
         return []
-    return [url.toLocalFile() for url in mime.urls() if url.isLocalFile()]
+    # QUrl gives "/" on Windows too; the reader step and recent files keep the native form
+    return [str(pathlib.Path(url.toLocalFile())) for url in mime.urls() if url.isLocalFile()]
 
 
 class CloseGuard(Protocol):

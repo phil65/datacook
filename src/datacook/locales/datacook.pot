@@ -1114,27 +1114,27 @@ msgstr ""
 msgid "&Help"
 msgstr ""
 
-#: datacook/app/mainwindow.py:122
+#: datacook/app/mainwindow.py:123
 msgid "No data view installed"
 msgstr ""
 
-#: datacook/app/mainwindow.py:216
+#: datacook/app/mainwindow.py:217
 msgid "Full screen"
 msgstr ""
 
-#: datacook/app/mainwindow.py:217
+#: datacook/app/mainwindow.py:218
 msgid "Reset layout"
 msgstr ""
 
-#: datacook/app/mainwindow.py:258
+#: datacook/app/mainwindow.py:259
 msgid "Undo"
 msgstr ""
 
-#: datacook/app/mainwindow.py:259
+#: datacook/app/mainwindow.py:260
 msgid "Redo"
 msgstr ""
 
-#: datacook/app/mainwindow.py:363
+#: datacook/app/mainwindow.py:364
 msgid "Untitled"
 msgstr ""
 
