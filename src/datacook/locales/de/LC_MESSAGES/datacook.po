@@ -5917,8 +5917,13 @@ msgid "min / max per pixel"
 msgstr "Min. / Max. je Pixel"
 
 #: datacook/engine/plots/kinds.py:322
-msgid "x not sorted: every k-th row"
-msgstr "x nicht sortiert: jede k-te Zeile"
+#, python-brace-format
+msgid ""
+"x is not sorted: {shown:,} of {rows:,} rows drawn, sort by x for the full "
+"line"
+msgstr ""
+"x ist nicht sortiert: {shown:,} von {rows:,} Zeilen gezeichnet, nach x "
+"sortieren für die ganze Linie"
 
 #: datacook/engine/plots/kinds.py:329
 msgid "Scatter"

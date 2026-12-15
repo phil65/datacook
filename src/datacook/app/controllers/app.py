@@ -6,7 +6,7 @@ This is the object every dock / widget gets (`create(app, window)`); see
 
 from dataclasses import dataclass
 import logging
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 lazy import concurrent.futures
 
 from prettyqt.qt import QtCore
@@ -23,6 +23,8 @@ lazy from datacook.engine import Session
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from datacook.app.protocols import SessionLike
     from datacook.app.settings import AppSettings
 
@@ -61,43 +63,86 @@ class AppController(QtCore.QObject):
         self.state = AppState(settings, self)
         settings = self.state.settings
         self._compute: concurrent.futures.ThreadPoolExecutor | None = None
+        self._releaser = concurrent.futures.ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="datacook-release"
+        )
+        """Frees dropped frames off the GUI thread (`release_frames`), in order."""
         self._owns_session = session is None
         if session is None:
             self._compute = concurrent.futures.ThreadPoolExecutor(
                 max_workers=settings.compute_threads, thread_name_prefix="datacook-compute"
             )
-            session = Session(executor=self._compute, memory_budget=settings.memory_budget)
+            session = Session(
+                executor=self._compute,
+                memory_budget=settings.memory_budget,
+                release=self.release_frames,
+            )
         self.session: SessionLike = session
         self.bridge = SessionBridge(session, self)
         self.pins = PinBook(session)
         # connected first: removed ids are unpinned before controllers react
         self.bridge.nodes_removed.connect(self.pins.forget)
-        self.jobs = JobRunner(session, self.bridge.post, view_threads=settings.view_threads)
+        self.jobs = JobRunner(
+            session,
+            self.bridge.post,
+            view_threads=settings.view_threads,
+            release=self.release_frames,
+        )
         self.jobs.add_listener(self.jobs_changed.emit)
         self.commands = CommandController(session, self)
         self.nodes = NodeController(session, self.state, self.bridge, self.jobs, self.pins, self)
         self.preview = PreviewController(
             session, self.state, self.bridge, self.jobs, self.pins, self.commands, self.nodes, self
         )
+        self.nodes.slot.release = self.release_frames
+        self.preview.slot.release = self.release_frames
         self.state.settings_changed.connect(self._on_settings_changed)
         self._closed = False
 
     # --- memory ------------------------------------------------------------------------
+    def release_frames(self, frames: list[Any]) -> None:
+        """Free `frames` (the caller's last references) on the release thread (any thread).
+
+        Freeing a large frame unmaps its buffers (~0.15 s per GiB): on the GUI thread that
+        is a stall. (Freeing one frame at a time with pauses was measured too: no gain.)
+        """
+        try:
+            self._releaser.submit(frames.clear)
+        except RuntimeError:  # shut down: free them here
+            frames.clear()
+
+    def flush_released(self) -> None:
+        """Wait until every frame handed to `release_frames` so far is freed (tests)."""
+        try:
+            self._releaser.submit(lambda: None).result()
+        except RuntimeError:  # closed: wait for what was queued before
+            self._releaser.shutdown(wait=True)
+
     def held_ids(self) -> frozenset[str]:
         """Nodes whose full frame a view references (invariant: ⊆ `pins.pinned_ids()`)."""
         return self.nodes.held_ids()
 
-    def free_memory(self) -> tuple[str, ...]:
+    def free_memory(self, on_released: Callable[[], object] | None = None) -> tuple[str, ...]:
         """Drop every cached frame that is not pinned; returns the dropped ids.
 
-        Then returns freed allocator memory to the OS (`allocator.release`).
+        Then returns freed allocator memory to the OS (`allocator.release`, on the release
+        thread after the frames); `on_released()` runs on the GUI thread once that is done
+        (e.g. to show the new process memory).
         """
         pinned = self.pins.pinned_ids()
         dropped = tuple(n for n in self.session.cached_ids() if n not in pinned)
         for nid in dropped:
             self.session.drop(nid)
         self.session.drop_evaluated()
-        allocator.release()
+        try:  # after the frames dropped above (one release thread: in order)
+            future = self._releaser.submit(allocator.release)
+        except RuntimeError:
+            allocator.release()
+            if on_released is not None:
+                on_released()
+            return dropped
+        if on_released is not None:
+            future.add_done_callback(lambda _f: self.bridge.post(on_released))
         return dropped
 
     # --- messages ----------------------------------------------------------------------
@@ -145,6 +190,7 @@ class AppController(QtCore.QObject):
                 close()
         if self._compute is not None:
             self._compute.shutdown(wait=False, cancel_futures=True)
+        self._releaser.shutdown(wait=False)  # queued frames are still freed
 
     def _on_settings_changed(self, settings: AppSettings) -> None:
         if settings.memory_budget is not None and settings.memory_budget != (

@@ -14,7 +14,7 @@ pytest.importorskip("fastmcp")
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
-from datacook.engine import Session, notebooks, project
+from datacook.engine import Session, frames, notebooks, project
 from datacook.engine.ops import default_ops
 from datacook.mcp import tools as tools_mod
 from datacook.mcp.backend import HeadlessBackend
@@ -330,7 +330,9 @@ async def test_preview_adds_nothing(
     assert "failed" in await agent.fail("preview", op="filter_rows", params={"expr": "zz > 1"})
 
 
-async def test_inspect_is_bounded(agent: Agent, tmp_path: pathlib.Path) -> None:
+async def test_inspect_is_bounded(
+    agent: Agent, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     wide = pd.DataFrame({f"c{i}": range(300) for i in range(45)})
     wide["text"] = ["x" * 200] * 300
     path = tmp_path / "wide.parquet"
@@ -354,6 +356,11 @@ async def test_inspect_is_bounded(agent: Agent, tmp_path: pathlib.Path) -> None:
     assert numbers["profile"]["c1"]["max"] == 299
     assert "Unknown columns" in await agent.fail("inspect", columns=["nope"])
     assert "No steps yet" not in json.dumps(numbers)
+    monkeypatch.setattr(frames, "PROFILE_ROWS", 100)  # long frames: a sample, said so
+    sampled = await agent.call("inspect", rows=0, profile=["c1"])
+    assert "random sample of 100 of 300 rows" in sampled["profile_note"]
+    assert sampled["profile"]["c1"]["distinct_in_sample"] == 100
+    assert (sampled["profile"]["c1"]["min"], sampled["profile"]["c1"]["max"]) == (0, 299)
 
 
 async def test_inspect_without_steps(agent: Agent) -> None:

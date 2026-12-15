@@ -202,6 +202,11 @@ feature without a row saying where it went or which owner decision dropped it. O
   module docstring and the workspace plan).
 - `src/datacook/constants/iconnames.py`, `resources/`: fonts, theme, sample data (no app logo / icon yet).
 - `tools/bench_memory.py`: the plan's memory benchmark on the engine vs raw pandas.
+- `tools/bench_lag.py`: GUI lag probe: the real window through open / select / profile /
+  scroll / ops / custom code / plots / project / MCP / tree-edit scenarios on 1M-10M rows,
+  every event-loop stall > 50 ms with the GUI thread's CPU time (busy vs waiting for the GIL)
+  and sampled stacks; `suite --base <worktree>` for before / after. Findings and the fixes:
+  `docs/design/large-data.md`.
 - `tools/ui_inspect.py`: offscreen Qt UI screenshot and widget-tree inspection harness
   (captures full window, individual docks, named widgets or dialogs at configurable
   sizes/languages/scenarios, plus layout-clipping diagnostics).
@@ -244,6 +249,7 @@ uv run python tools/demo_data.py big --large   # 10M sensor rows + saved plots (
 uv run datacook-app mcp demo/demo.datacook   # headless MCP server (stdio) on the demo
 uv run python tools/ui_inspect.py --scenario all --tree --out /tmp/dc-ui  # UI screenshots
 ARROW_DEFAULT_MEMORY_POOL=system uv run python tools/bench_memory.py engine_keep
+uv run python tools/bench_lag.py gen --rows 1000000 --dir /tmp/lag   # then: run / suite
 ```
 
 CI (`.github/workflows/build.yml`, copier-phil65 template): ruff, ruff format, ty, pytest on

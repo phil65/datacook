@@ -3,6 +3,10 @@
 Memory is counted per buffer (`frames.buffers`), so frames sharing data through pandas
 copy-on-write (rename, column selection, ...) are counted once. Not thread-safe on its own:
 the `Session` guards it with its lock.
+
+Frames leaving the cache (discarded, evicted) are kept in `released` until the owner takes
+them (`take_released`): the `Session` lets them go after its lock, on a thread of its
+choice, because freeing a large frame (unmapping its buffers) takes ~0.15 s per GiB.
 """
 
 from collections import Counter, OrderedDict
@@ -31,6 +35,8 @@ class FrameCache:
         self._sizes: dict[int, int] = {}
         self._used = 0
         self._pins: Counter[str] = Counter()
+        self.released: list[Frame] = []
+        """Frames that left the cache and are not freed yet (see `take_released`)."""
 
     @property
     def used(self) -> int:
@@ -92,6 +98,7 @@ class FrameCache:
         entry = self._entries.pop(key, None)
         if entry is None:
             return False
+        self.released.append(entry.frame)
         for address in entry.buffers:
             self._refs[address] -= 1
             if self._refs[address] == 0:
@@ -128,6 +135,11 @@ class FrameCache:
             self.discard(key)
             evicted.append(key)
         return evicted
+
+    def take_released(self) -> list[Frame]:
+        """The frames that left the cache since the last call (the caller frees them)."""
+        released, self.released = self.released, []
+        return released
 
     def clear(self) -> None:
         for key in list(self._entries):

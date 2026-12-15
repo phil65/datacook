@@ -104,6 +104,29 @@ def test_remove_subtree(session: Session) -> None:
     assert set(session.cached_ids()) == {src.id}
 
 
+def test_frames_leaving_the_cache_are_released_after_the_lock() -> None:
+    """`Session(release=...)` gets every dropped frame, with the lock already free."""
+    calls: list[tuple[int, bool]] = []
+
+    def release(frames: list[Any]) -> None:
+        other = threading.Thread(target=session.memory)  # needs the lock
+        other.start()
+        other.join(timeout=5)
+        calls.append((len(frames), not other.is_alive()))
+        frames.clear()
+
+    with Session(release=release) as session:
+        src = _source(session)
+        head = session.add(rows.Head.record(n=3), [src])
+        session.materialize(head.id)
+        session.remove(head.id)
+        assert calls == [(1, True)]
+        session.drop(src.id)
+        assert calls == [(1, True), (1, True)]
+        session.materialize(src.id)
+    assert calls[-1] == (1, True)  # close() empties the cache
+
+
 def test_same_parent_twice(session: Session) -> None:
     """A self-concat lists its child once; removing it after remove_step completes."""
     src = _source(session)

@@ -85,6 +85,7 @@ widgets `translate=datacook.i18n.translate`.
 | `app.pins` | `PinBook`: `pinned_ids()` (tree badge "pinned") |
 | `app.held_ids()` | nodes whose full frame a view holds (invariant: ⊆ `pins.pinned_ids()`) |
 | `app.free_memory()` | drop every unpinned cached frame (memory indicator "Free memory") |
+| `app.release_frames(frames)` | free frames on the release thread (the session and the view slots hand over every frame they drop: freeing a large frame on the GUI thread is a stall, ~0.15 s per GiB); `flush_released()` waits for it (tests) |
 | `app.notify(text, level, node_id)` | user message -> `message_posted(Message)` (messages dock) |
 | `app.new_project()` | empty tree + undo history (project controller) |
 | signals | `jobs_changed()` (job indicator, "computing" badges), `message_posted(Message)`, `project_reset()` (`new_project()`: File > New / Open emptied the tree and the undo history), `closing()` (stop what the dock runs itself), `code_review_requested()` ("Check code…" of a step whose code from a file did not run yet) |

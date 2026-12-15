@@ -13,8 +13,17 @@ the agent client's asyncio thread, the MCP server) would free Qt objects of clos
 there and crash the process. It stays on the GUI thread until the process exits: `close()`
 shuts the executors down without waiting and the agent threads are daemons, so workers may
 still run after `exec()` returns.
+
+Two interpreter settings keep the event loop responsive (`tune_interpreter`, measured with
+`tools/bench_lag.py`, numbers in `docs/design/large-data.md`): a GIL switch interval of 1 ms
+instead of 5 ms (a worker running Python code, e.g. a custom code step's loop, hands the GIL
+back sooner each time Qt calls into Python: a 10M-row Python loop froze the window for 4 s,
+now 0.8 s), and `gc.freeze()` of the objects alive once the window is shown (a full
+collection then skips the ~250,000 start-up objects: ~0 ms instead of ~150 ms on the GUI
+thread).
 """
 
+import gc
 import logging
 import pathlib
 import sys
@@ -199,6 +208,24 @@ def app_icon() -> QtGui.QIcon:
     return icon
 
 
+SWITCH_INTERVAL = 0.001
+"""GIL switch interval (s) of the app; CPython's default is 0.005."""
+
+
+def tune_interpreter() -> None:
+    """Set the GIL switch interval and freeze the start-up objects (module docstring).
+
+    Called once, after the window is shown.
+    Qt paints a table by calling the model's `data()` (Python) per cell; each call needs the
+    GIL, and while a worker runs Python code it waits up to one switch interval for it. A
+    frozen object is never collected: only what lives as long as the app is frozen here (the
+    window, modules, classes).
+    """
+    sys.setswitchinterval(SWITCH_INTERVAL)
+    gc.collect()
+    gc.freeze()
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """`datacook [PROJECT.datacook | DATA_FILE ...]`."""
     logging.basicConfig(level=logging.INFO)
@@ -211,6 +238,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     window = create_window()
     window.app.state.settings_changed.connect(lambda settings: settings.save())  # recent files
     window.show()
+    tune_interpreter()
     # Qt removes the options it handles (-style, ...) from the QApplication's arguments
     paths = [a for a in QtCore.QCoreApplication.arguments()[1:] if not a.startswith("-")]
     QtCore.QTimer.singleShot(0, lambda: open_paths(window, paths))

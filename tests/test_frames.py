@@ -291,3 +291,28 @@ def test_take_few_on_chunked_arrow_columns() -> None:
         assert result.attrs == {"source": "test"}
     numpy = _numpy_frame()
     _same(frames.take_few(numpy, [3, 1]), numpy.take([3, 1]))
+
+
+def test_profile_samples_long_frames_but_counts_exact_values_on_every_row() -> None:
+    n = 10_000
+    frame = pd.DataFrame({
+        "x": pd.array(np.arange(n, dtype=float), dtype="double[pyarrow]"),
+        "s": pd.array(
+            [f"v{i % 50}" if i % 10 else None for i in range(n)], dtype="string[pyarrow]"
+        ),
+        "b": pd.array(np.arange(n) % 2 == 0, dtype="bool[pyarrow]"),
+    })
+    full, sampled = frames.profile(frame, ["x", "s", "b"])
+    assert sampled is None
+    assert full["x"]["distinct"] == n
+    small, sampled = frames.profile(frame, ["x", "s", "b"], max_rows=1000)
+    assert sampled == 1000
+    # exact on every row
+    assert (small["x"]["min"], small["x"]["max"]) == (0, n - 1)
+    assert small["s"]["missing"] == n // 10
+    assert small["b"]["true"] == n // 2
+    # of the sample, and named so
+    assert small["x"]["distinct_in_sample"] == 1000
+    assert "distinct" not in small["x"]
+    assert sum(small["s"]["top_in_sample"].values()) <= 1000
+    assert abs(small["x"]["mean"] - (n - 1) / 2) < n * 0.05

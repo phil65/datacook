@@ -19,6 +19,8 @@ from prettyqt.qt import QtCore
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from datacook.engine import FrameSummary
     from datacook.engine.frames import Frame
 
@@ -59,6 +61,9 @@ class ViewSlot(QtCore.QObject):
         self.error_node: str | None = None
         self.message: str = ""
         """Extra text for the overlay (e.g. "computing full result…")."""
+        self.release: Callable[[list[Frame]], object] | None = None
+        """Frees the replaced frame (`AppController.release_frames`: off the GUI thread);
+        None: it is freed here when the slot held its last reference."""
 
     def __repr__(self) -> str:
         return f"ViewSlot({self.name!r}, {self.state}, node={self.node_id})"
@@ -140,6 +145,15 @@ class ViewSlot(QtCore.QObject):
         self.error = error
         self.error_node = error_node
         self.message = message
-        if frame is not None or self.holder.df is not None:
+        old = self.holder.df
+        if frame is not None or old is not None:
             self.holder.set_df(frame)
+        if old is not None and old is not frame and self.release is not None:
+            # a frame that left the cache (stale, evicted) dies with the slot's reference:
+            # no local reference may outlive the hand-over, or the GUI thread frees it
+            box = [old]
+            del old
+            self.release(box)
+        else:
+            del old
         self.state_changed.emit(state.value)

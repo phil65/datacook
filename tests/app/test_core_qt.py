@@ -2,8 +2,10 @@
 
 import sys
 import threading
+import time
 import types
 from typing import TYPE_CHECKING
+import weakref
 
 import pandas as pd
 from prettyqt.qt import QtWidgets
@@ -228,6 +230,35 @@ def test_real_engine_select_preview_commit(qtbot, real_app: AppController) -> No
     assert len(frame) == 3
     assert app.pins.owned("current") == (new, sort)
     check_invariant(app)
+
+
+def test_frames_are_freed_off_the_gui_thread(qtbot, real_app: AppController) -> None:
+    """A removed step's frame dies on the release thread, not on the GUI thread.
+
+    Its last references are the session's cache and the view slot showing it: both hand
+    them over (`Session(release=...)`, `ViewSlot.release`) without keeping one.
+    """
+    app = real_app
+    root = app.commands.add_node(sources.InlineData.record(data={"k": [3, 1, 2]}))
+    sort = app.commands.add_node(rows.SortRows.record(by=["k"]), [root])
+    app.state.current = sort
+    qtbot.waitUntil(lambda: app.nodes.slot.state == SlotState.READY, timeout=5000)
+    freed_on: list[str] = []
+    weakref.finalize(app.nodes.slot.frame, lambda: freed_on.append(threading.current_thread().name))
+    app.commands.remove_subtree(sort)
+    qtbot.waitUntil(lambda: app.nodes.slot.node_id == root, timeout=5000)  # the fallback
+    app.flush_released()
+    qtbot.waitUntil(lambda: bool(freed_on), timeout=5000)
+    assert freed_on == ["datacook-release_0"]
+
+
+def test_flush_released_after_close_waits_for_the_queue(real_app: AppController) -> None:
+    app = real_app
+    done: list[bool] = []
+    app._releaser.submit(lambda: (time.sleep(0.2), done.append(True)))
+    app.close()
+    app.flush_released()  # the executor is shut down: joins it
+    assert done == [True]
 
 
 def test_real_engine_error_and_undo(qtbot, real_app: AppController) -> None:

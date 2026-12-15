@@ -603,6 +603,46 @@ def _round(value: float) -> float:
     return round(value, 6) if math.isfinite(value) else value
 
 
+PROFILE_ROWS = 1_000_000
+"""`profile` computes on a random sample of this many rows of a longer frame."""
+
+
+def profile(
+    frame: Frame, columns: Sequence[str], max_rows: int | None = None
+) -> tuple[dict[str, dict[str, Any]], int | None]:
+    """`column_profile` of `columns`; returns the profiles and the sample size (None: all).
+
+    A frame longer than `max_rows` is profiled on a random sample of that many rows (seed
+    0): counting distinct and most common values of 10M rows took 12.5-14.5 s for nine
+    columns, 1M rows about 2 s. Exact on every row (cheap): missing, min, max, true. Of the
+    sample: mean, std, and "distinct_in_sample" / "top_in_sample" (renamed so nobody takes
+    them for the whole column's).
+    """
+    max_rows = PROFILE_ROWS if max_rows is None else max_rows
+    sample = frame
+    if len(frame) > max_rows:
+        rng = np.random.default_rng(0)
+        positions = np.sort(rng.choice(len(frame), size=max_rows, replace=False))
+        sample = take_rows(frame, positions)
+    result = {c: column_profile(sample, c) for c in columns}
+    if sample is frame:
+        return result, None
+    for c in columns:
+        series = frame[c]
+        if isinstance(series, pd.DataFrame):  # duplicate column names
+            series = series.iloc[:, 0]
+        stats = result[c]
+        stats["missing"] = int(series.isna().sum())
+        for key in ("distinct", "top"):
+            if key in stats:
+                stats[f"{key}_in_sample"] = stats.pop(key)
+        if "min" in stats and stats["min"] is not None:
+            stats["min"], stats["max"] = plain(series.min()), plain(series.max())
+        if "true" in stats:
+            stats["true"] = int(series.dropna().astype(bool).sum())
+    return result, max_rows
+
+
 def column_profile(frame: Frame, column: str, top: int = 5) -> dict[str, Any]:
     """Short statistics of one column: missing / distinct values, range or most common."""
     series = frame[column]

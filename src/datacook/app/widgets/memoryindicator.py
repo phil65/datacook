@@ -121,7 +121,8 @@ class MemoryIndicator(QtWidgets.QToolButton):
             self.app.state.current = nid
 
     def free_memory(self) -> tuple[str, ...]:
-        dropped = self.app.free_memory()
+        # the cache numbers now, the process memory once the release thread freed it
+        dropped = self.app.free_memory(on_released=self.refresh)
         self.app.notify(
             str(_("Freed {n} cached steps")).format(n=len(dropped))
             if dropped
