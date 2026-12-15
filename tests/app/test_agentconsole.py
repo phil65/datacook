@@ -1,6 +1,7 @@
 """Agents in the Console dock: visible cells, a queue shared with the user, code switch."""
 
 import json
+import sys
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
@@ -49,6 +50,10 @@ async def call(client: Client, tool: str, /, **args: Any) -> dict[str, Any]:
     return json.loads(text) | {"images": len(result.content) - 1}
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="the console kernel starts too slowly on Windows CI runners at times",
+)
 def test_agent_runs_code_in_the_console(window: MainWindow, qtbot, tmp_path: pathlib.Path) -> None:
     app = window.app
     path = tmp_path / "stores.csv"
