@@ -7,17 +7,14 @@ fields, list heights.
 from typing import TYPE_CHECKING
 
 import pandas as pd
+from prettyqt.custom_widgets import pydanticform
+from prettyqt.custom_widgets.pydanticform import ModelListEditor
 import pytest
 
+from datacook import i18n
 from datacook.app.docks.params import ParamsPanel
-from datacook.app.widgets.columnchooser import (
-    MAX_VISIBLE_ROWS,
-    ColumnChooser,
-    ColumnsChooser,
-    form_factories,
-)
-from datacook.app.widgets.modellist import ModelListEditor
-from datacook.app.widgets.paramsform import ParamsForm
+from datacook.app.widgets.columnchooser import ColumnChooser, ColumnsChooser, form_factories
+from datacook.app.widgets.paramsform import PRETTYQT_LABELS, ParamsForm
 from datacook.engine.ops import combine, sources
 from tests.app.conftest import drain
 
@@ -234,7 +231,6 @@ def test_editing_a_step_shows_errors_at_once(
     app.preview.start_edit(node)
     form = panel.form
     assert form is not None
-    assert not form.defers_errors()
     form.get_editor("by").set_value([])  # ty: ignore[missing-attribute]
     assert form.visible_errors() == {"by": "Choose at least one column."}
     app.preview.cancel()
@@ -266,7 +262,7 @@ def test_algorithm_specific_fields_follow_the_algorithm(
 
 def test_lists_grow_with_their_rows_up_to_a_limit(qapp) -> None:
     short = ColumnsChooser(["a", "b", "c"])
-    longer = ColumnsChooser([f"c{i}" for i in range(MAX_VISIBLE_ROWS)])
+    longer = ColumnsChooser([f"c{i}" for i in range(pydanticform.LIST_MAX_ROWS)])
     many = ColumnsChooser([f"c{i}" for i in range(40)])
     assert short.height() < longer.height() == many.height()
     row = short.sizeHintForRow(0)
@@ -316,19 +312,42 @@ def test_hiding_an_invalid_field_resets_it(qapp) -> None:
     assert form.get_raw_value()["name"] == "cluster"
 
 
-def test_row_editor_only_for_rows_it_can_edit() -> None:
-    import pydantic
+def test_row_cells_follow_the_input_columns(
+    app: AppController, fake: FakeSession, panel: ParamsPanel
+) -> None:
+    """Column cells come from the "column" factory: refreshed with the input.
 
-    from datacook.app.widgets.modellist import simple_item_model
+    A removed row's cells leave the refresh list.
+    """
+    root = app.commands.add_node(sources.InlineData.record(data={"g": ["a"]}))
+    drain(app)
+    app.preview.start_add(combine.GroupByAggregate.id, [root])
+    assert panel.form is not None
+    rows = panel.form.get_editor("aggregations")
+    assert isinstance(rows, ModelListEditor)
+    rows.add_row()
+    rows.remove_row(0)
+    drain(app)  # the removed row's widgets are deleted
+    fake.put(root, FRAME)  # the input is computed: every column editor refreshes
+    drain(app)
+    cell = rows.cell(0, "column")
+    assert isinstance(cell, ColumnChooser)
+    assert cell.columns() == ["g", "x", "n", "t"]
+    app.preview.cancel()
 
-    class Row(pydantic.BaseModel):
-        column: str
-        name: str | None = None
 
-    class Nullable(pydantic.BaseModel):
-        limit: int | None = None
-
-    assert simple_item_model(list[Row]) is Row
-    assert simple_item_model(list[Row] | None) is None  # no "unset" state
-    assert simple_item_model(tuple[Row, int]) is None
-    assert simple_item_model(list[Nullable]) is None  # a spin box cannot be empty
+def test_prettyqt_texts_are_in_the_catalog(qapp) -> None:
+    assert set(pydanticform.MESSAGES) <= set(PRETTYQT_LABELS)
+    form = ParamsForm(combine.GroupByAggregate.Params, debounce_ms=0, translate=i18n.translate)
+    i18n.set_language("de")
+    try:
+        form.retranslate()
+        form.reveal_errors()
+        assert form.get_errors() == {
+            "by": "Mindestens eine Spalte wählen.",
+            "aggregations": "Zeile 1: Eine Spalte wählen.",
+        }
+        bound = {"type": "greater_than_equal", "loc": ("x",), "msg": "", "input": 0}
+        assert form.error_text(bound | {"ctx": {"ge": 1}}) == "1 oder mehr eingeben."  # ty: ignore[invalid-argument-type]
+    finally:
+        i18n.set_language(None)

@@ -1,4 +1,4 @@
-"""Qt-free rules behind the params forms: error texts (`app/errortext.py`), column kinds."""
+"""Qt-free rules behind the params forms: our error texts (`app/errortext.py`), kinds."""
 
 import pydantic
 import pytest
@@ -16,35 +16,23 @@ def _errors(model: type[pydantic.BaseModel], data: dict) -> list:
 
 def test_empty_values_are_worded_for_the_editor() -> None:
     (error,) = _errors(estimators.Cluster.Params, {"columns": []})
-    assert errortext.error_text(error, "columns") == "Choose at least one column."
+    assert errortext.widget_text(error, "columns") == "Choose at least one column."
     (error,) = _errors(columns.RenameColumns.Params, {"columns": {}})
-    assert errortext.error_text(error, "column_map") == "Fill in at least one row."
+    assert errortext.widget_text(error, "column_map") == "Fill in at least one row."
     missing = {"type": "string_type", "loc": ("column",), "msg": "x", "input": None}
-    assert errortext.error_text(missing, "column") == "Choose a column."
-    assert errortext.error_text(missing) == "Enter a value."
-    (error,) = _errors(combine.GroupByAggregate.Params, {"by": ["a"], "aggregations": []})
-    assert errortext.error_text(error, "model_list") == "Add at least one row."
-
-
-def test_types_bounds_and_validators_get_plain_texts() -> None:
-    errors = _errors(estimators.Cluster.Params, {"columns": ["a"], "n_clusters": 0, "eps": "x"})
-    texts = {e["loc"][0]: errortext.error_text(e) for e in errors}
-    assert texts == {"n_clusters": "Enter 1 or more.", "eps": "Enter a number."}
-    (error,) = _errors(estimators.Cluster.Params, {"columns": ["a"], "algorithm": "nope"})
-    assert errortext.error_text(error) == "Choose one of the offered values."
-    data = {"by": ["g"], "aggregations": [{"column": "a"}, {"column": "a"}]}
-    (error,) = _errors(combine.GroupByAggregate.Params, data)
-    assert errortext.error_text(error) == "Two aggregations have the same result name: a_sum"
-    unknown = {"type": "some_new_type", "loc": (), "msg": "Original text", "input": 1}
-    assert errortext.error_text(unknown) == "Original text"
-    assert errortext.row_text(1, "Choose a column.") == "Row 2: Choose a column."
+    assert errortext.widget_text(missing, "column") == "Choose a column."
+    assert errortext.widget_text(missing, None) is None  # prettyqt's "Enter a value."
+    short = {"type": "too_short", "loc": ("c",), "msg": "x", "input": [], "ctx": {"min_length": 2}}
+    assert errortext.widget_text(short, "columns") == "Choose at least 2 columns."
+    bound = {"type": "greater_than_equal", "loc": ("c",), "msg": "x", "input": 0}
+    assert errortext.widget_text(bound, "column") is None  # not about an empty value
 
 
 def test_error_texts_are_translated() -> None:
     (error,) = _errors(estimators.Cluster.Params, {"columns": []})
     i18n.set_language("de")
     try:
-        assert errortext.error_text(error, "columns") == "Mindestens eine Spalte wählen."
+        assert errortext.widget_text(error, "columns") == "Mindestens eine Spalte wählen."
     finally:
         i18n.set_language(None)
 

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: 1.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 05:19+0100\n"
+"POT-Creation-Date: 2026-12-15 06:48+0100\n"
 "PO-Revision-Date: 2026-11-25 12:00+0100\n"
 "Last-Translator: Philipp Temminghoff <philipptemminghoff@gmail.com>\n"
 "Language-Team: Philipp Temminghoff <philipptemminghoff@gmail.com>\n"
@@ -69,32 +69,32 @@ msgstr "Zweite Tabelle (rechte Seite):"
 msgid "Tables to add after the current one:"
 msgstr "Tabellen, die nach der aktuellen angehängt werden:"
 
-#: datacook/app/agentserver.py:138
+#: datacook/app/agentserver.py:141
 msgid "Agent changes"
 msgstr "Änderungen eines Agenten"
 
-#: datacook/app/agentserver.py:138
+#: datacook/app/agentserver.py:141
 #, python-brace-format
 msgid "Agent: {steps}"
 msgstr "Agent: {steps}"
 
-#: datacook/app/agentserver.py:413
+#: datacook/app/agentserver.py:460
 msgid "Serve to agents"
 msgstr "Für Agenten bereitstellen"
 
-#: datacook/app/agentserver.py:414
+#: datacook/app/agentserver.py:461
 msgid "Claude Code:"
 msgstr "Claude Code:"
 
-#: datacook/app/agentserver.py:415
+#: datacook/app/agentserver.py:462
 msgid "Other agents (MCP config, streamable HTTP):"
 msgstr "Andere Agenten (MCP-Konfiguration, Streamable HTTP):"
 
-#: datacook/app/agentserver.py:416
+#: datacook/app/agentserver.py:463
 msgid "Agents may run code"
 msgstr "Agenten dürfen Code ausführen"
 
-#: datacook/app/agentserver.py:420
+#: datacook/app/agentserver.py:467
 msgid ""
 "Custom code steps and the console run Python on this computer. Code steps of "
 "project files you have not approved stay blocked either way."
@@ -103,23 +103,23 @@ msgstr ""
 "Schritte aus Projektdateien, die Sie nicht freigegeben haben, bleiben in "
 "jedem Fall gesperrt."
 
-#: datacook/app/agentserver.py:426
+#: datacook/app/agentserver.py:473
 msgid "Copy"
 msgstr "Kopieren"
 
-#: datacook/app/agentserver.py:427
+#: datacook/app/agentserver.py:474
 msgid "Close"
 msgstr "Schließen"
 
-#: datacook/app/agentserver.py:429
+#: datacook/app/agentserver.py:476
 msgid "Start serving"
 msgstr "Bereitstellen"
 
-#: datacook/app/agentserver.py:429
+#: datacook/app/agentserver.py:476
 msgid "Stop serving"
 msgstr "Bereitstellung beenden"
 
-#: datacook/app/agentserver.py:434
+#: datacook/app/agentserver.py:481
 #, python-brace-format
 msgid ""
 "Agents can now work on this project at {url}: they add steps you see in the "
@@ -131,48 +131,48 @@ msgstr ""
 "können jede ihrer Änderungen rückgängig machen. Sie sehen den Schritt, den "
 "Sie auswählen."
 
-#: datacook/app/agentserver.py:443
+#: datacook/app/agentserver.py:490
 msgid "Not serving. Start to let agents (Claude Code, …) work on this project."
 msgstr ""
 "Nicht bereitgestellt. Starten Sie, damit Agenten (Claude Code, …) an diesem "
 "Projekt arbeiten können."
 
-#: datacook/app/agentserver.py:458
+#: datacook/app/agentserver.py:505
 #, python-brace-format
 msgid "Serving to agents needs the extra 'mcp' (datacook-app[mcp]): {error}"
 msgstr ""
 "Die Bereitstellung für Agenten braucht das Extra 'mcp' (datacook-app[mcp]): "
 "{error}"
 
-#: datacook/app/agentserver.py:462
+#: datacook/app/agentserver.py:509
 #, python-brace-format
 msgid "Cannot serve to agents: {error}"
 msgstr "Bereitstellung für Agenten nicht möglich: {error}"
 
-#: datacook/app/agentserver.py:465 datacook/app/agentserver.py:494
+#: datacook/app/agentserver.py:512 datacook/app/agentserver.py:541
 #, python-brace-format
 msgid "Serving to agents at {url}"
 msgstr "Für Agenten bereitgestellt unter {url}"
 
-#: datacook/app/agentserver.py:493
+#: datacook/app/agentserver.py:540
 #, python-brace-format
 msgid "Agents: port {port}"
 msgstr "Agenten: Port {port}"
 
-#: datacook/app/agentserver.py:496
+#: datacook/app/agentserver.py:543
 #, python-brace-format
 msgid "Last change: {text}"
 msgstr "Letzte Änderung: {text}"
 
-#: datacook/app/agentserver.py:521
+#: datacook/app/agentserver.py:568
 msgid "Serve to agents…"
 msgstr "Für Agenten bereitstellen…"
 
-#: datacook/app/agentserver.py:522
+#: datacook/app/agentserver.py:569
 msgid "Let agents (Claude Code, …) build steps in this project"
 msgstr "Agenten (Claude Code, …) Schritte in diesem Projekt erstellen lassen"
 
-#: datacook/app/agentserver.py:535
+#: datacook/app/agentserver.py:582
 msgid "Agents"
 msgstr "Agenten"
 
@@ -220,15 +220,15 @@ msgstr "Schritt umbenennen"
 msgid "Edit comment"
 msgstr "Kommentar bearbeiten"
 
-#: datacook/app/controllers/command.py:95
+#: datacook/app/controllers/command.py:95 datacook/mcp/plottools.py:182
 msgid "Save plot"
 msgstr "Diagramm speichern"
 
-#: datacook/app/controllers/command.py:108
+#: datacook/app/controllers/command.py:108 datacook/mcp/plottools.py:182
 msgid "Edit plot"
 msgstr "Diagramm bearbeiten"
 
-#: datacook/app/controllers/command.py:118
+#: datacook/app/controllers/command.py:118 datacook/mcp/plottools.py:217
 msgid "Delete plot"
 msgstr "Diagramm löschen"
 
@@ -350,7 +350,9 @@ msgstr "{count} Schritte aus {path} importiert"
 
 #: datacook/app/controllers/project.py:422
 msgid "The imported code did not run. Select a code step to check and run it."
-msgstr "Der importierte Code wurde nicht ausgeführt. Einen Code-Schritt auswählen, um ihn zu prüfen und auszuführen."
+msgstr ""
+"Der importierte Code wurde nicht ausgeführt. Einen Code-Schritt auswählen, "
+"um ihn zu prüfen und auszuführen."
 
 #: datacook/app/controllers/project.py:436
 #: datacook/app/controllers/project.py:472
@@ -991,6 +993,7 @@ msgid "Computing the steps to check the recipe's columns…"
 msgstr "Berechne die Schritte, um die Spalten des Rezepts zu prüfen…"
 
 #: datacook/app/docks/recipes.py:217 datacook/app/docks/recipes.py:412
+#: datacook/mcp/recipetools.py:287
 #, python-brace-format
 msgid "Apply recipe {name}"
 msgstr "Rezept {name} anwenden"
@@ -1157,8 +1160,8 @@ msgstr "Mittelwert"
 msgid "Std"
 msgstr "Std.-Abw."
 
-#: datacook/app/docks/schema.py:65 datacook/app/widgets/columnchooser.py:293
-#: datacook/app/widgets/columnchooser.py:381 datacook/engine/ops/missing.py:53
+#: datacook/app/docks/schema.py:65 datacook/app/widgets/columnchooser.py:281
+#: datacook/app/widgets/columnchooser.py:369 datacook/engine/ops/missing.py:53
 msgid "Value"
 msgstr "Wert"
 
@@ -1205,130 +1208,30 @@ msgstr "Letzter Schritt"
 msgid "Tables"
 msgstr "Tabellen"
 
-#: datacook/app/errortext.py:23
+#: datacook/app/errortext.py:20
 msgid "Choose a column."
 msgstr "Eine Spalte wählen."
 
-#: datacook/app/errortext.py:24
+#: datacook/app/errortext.py:21
 msgid "Choose at least one column."
 msgstr "Mindestens eine Spalte wählen."
 
-#: datacook/app/errortext.py:25
+#: datacook/app/errortext.py:22
 msgid "Fill in at least one row."
 msgstr "Mindestens eine Zeile ausfüllen."
 
-#: datacook/app/errortext.py:26
-msgid "Add at least one row."
-msgstr "Mindestens eine Zeile hinzufügen."
-
-#: datacook/app/errortext.py:27
+#: datacook/app/errortext.py:23
 msgid "Choose a file."
 msgstr "Eine Datei wählen."
 
-#: datacook/app/errortext.py:28
+#: datacook/app/errortext.py:24
 msgid "Enter some code."
 msgstr "Code eingeben."
 
-#: datacook/app/errortext.py:32 datacook/app/errortext.py:33
-#: datacook/app/errortext.py:34
-msgid "Enter a whole number."
-msgstr "Eine ganze Zahl eingeben."
-
-#: datacook/app/errortext.py:35 datacook/app/errortext.py:36
-msgid "Enter a number."
-msgstr "Eine Zahl eingeben."
-
-#: datacook/app/errortext.py:37 datacook/app/errortext.py:38
-msgid "Choose yes or no."
-msgstr "Ja oder Nein wählen."
-
-#: datacook/app/errortext.py:39
-msgid "Enter text."
-msgstr "Text eingeben."
-
-#: datacook/app/errortext.py:40 datacook/app/errortext.py:41
-msgid "Choose one of the offered values."
-msgstr "Einen der angebotenen Werte wählen."
-
-#: datacook/app/errortext.py:42
-msgid "Enter valid JSON."
-msgstr "Gültiges JSON eingeben."
-
-#: datacook/app/errortext.py:43
-msgid "Enter a date."
-msgstr "Ein Datum eingeben."
-
-#: datacook/app/errortext.py:44
-msgid "Enter a date and time."
-msgstr "Datum und Uhrzeit eingeben."
-
 #: datacook/app/errortext.py:48
-#, python-brace-format
-msgid "Enter a value greater than {limit}."
-msgstr "Einen Wert größer als {limit} eingeben."
-
-#: datacook/app/errortext.py:49
-#, python-brace-format
-msgid "Enter {limit} or more."
-msgstr "{limit} oder mehr eingeben."
-
-#: datacook/app/errortext.py:50
-#, python-brace-format
-msgid "Enter a value less than {limit}."
-msgstr "Einen Wert kleiner als {limit} eingeben."
-
-#: datacook/app/errortext.py:51
-#, python-brace-format
-msgid "Enter {limit} or less."
-msgstr "{limit} oder weniger eingeben."
-
-#: datacook/app/errortext.py:52
-#, python-brace-format
-msgid "Enter a multiple of {limit}."
-msgstr "Ein Vielfaches von {limit} eingeben."
-
-#: datacook/app/errortext.py:66
-msgid "Enter a value."
-msgstr "Einen Wert eingeben."
-
-#: datacook/app/errortext.py:74
-msgid "Enter at least one value."
-msgstr "Mindestens einen Wert eingeben."
-
-#: datacook/app/errortext.py:77
 #, python-brace-format
 msgid "Choose at least {count} columns."
 msgstr "Mindestens {count} Spalten wählen."
-
-#: datacook/app/errortext.py:79
-#, python-brace-format
-msgid "Add at least {count} rows."
-msgstr "Mindestens {count} Zeilen hinzufügen."
-
-#: datacook/app/errortext.py:80
-#, python-brace-format
-msgid "Enter at least {count} values."
-msgstr "Mindestens {count} Werte eingeben."
-
-#: datacook/app/errortext.py:98
-#, python-brace-format
-msgid "Enter at most {count} values."
-msgstr "Höchstens {count} Werte eingeben."
-
-#: datacook/app/errortext.py:103
-#, python-brace-format
-msgid "Enter at least {count} characters."
-msgstr "Mindestens {count} Zeichen eingeben."
-
-#: datacook/app/errortext.py:105
-#, python-brace-format
-msgid "Enter at most {count} characters."
-msgstr "Höchstens {count} Zeichen eingeben."
-
-#: datacook/app/errortext.py:120
-#, python-brace-format
-msgid "Row {row}: {message}"
-msgstr "Zeile {row}: {message}"
 
 #: datacook/app/mainwindow.py:43
 msgid "&File"
@@ -1408,45 +1311,45 @@ msgstr "Code ausführen"
 msgid "Open without running"
 msgstr "Öffnen ohne Ausführen"
 
-#: datacook/app/widgets/columnchooser.py:50
+#: datacook/app/widgets/columnchooser.py:47
 msgid "number"
 msgstr "Zahl"
 
-#: datacook/app/widgets/columnchooser.py:51
+#: datacook/app/widgets/columnchooser.py:48
 msgid "true / false"
 msgstr "wahr / falsch"
 
-#: datacook/app/widgets/columnchooser.py:52
+#: datacook/app/widgets/columnchooser.py:49
 msgid "text"
 msgstr "Text"
 
-#: datacook/app/widgets/columnchooser.py:53
+#: datacook/app/widgets/columnchooser.py:50
 msgid "date / time"
 msgstr "Datum / Zeit"
 
-#: datacook/app/widgets/columnchooser.py:54
+#: datacook/app/widgets/columnchooser.py:51
 msgid "duration"
 msgstr "Dauer"
 
-#: datacook/app/widgets/columnchooser.py:55
+#: datacook/app/widgets/columnchooser.py:52
 msgid "category"
 msgstr "Kategorie"
 
-#: datacook/app/widgets/columnchooser.py:56
+#: datacook/app/widgets/columnchooser.py:53
 msgid "other"
 msgstr "anderes"
 
-#: datacook/app/widgets/columnchooser.py:73
+#: datacook/app/widgets/columnchooser.py:70
 #, python-brace-format
 msgid "Only {kinds} columns can be used here; this one holds {kind}."
 msgstr "Hier gehen nur Spalten vom Typ {kinds}; diese enthält {kind}."
 
-#: datacook/app/widgets/columnchooser.py:251
+#: datacook/app/widgets/columnchooser.py:239
 msgid "Not a column of the input (yet)"
 msgstr "(Noch) keine Spalte der Eingabe"
 
-#: datacook/app/widgets/columnchooser.py:293
-#: datacook/app/widgets/columnchooser.py:381
+#: datacook/app/widgets/columnchooser.py:281
+#: datacook/app/widgets/columnchooser.py:369
 #: datacook/engine/ops/categorical.py:22 datacook/engine/ops/combine.py:264
 #: datacook/engine/ops/dates.py:114 datacook/engine/ops/rows.py:500
 #: datacook/engine/ops/strings.py:196 datacook/engine/ops/strings.py:369
@@ -1455,9 +1358,9 @@ msgstr "(Noch) keine Spalte der Eingabe"
 msgid "Column"
 msgstr "Spalte"
 
-#: datacook/app/widgets/columnchooser.py:418
+#: datacook/app/widgets/columnchooser.py:406
+#: datacook/app/widgets/columnchooser.py:416
 #: datacook/app/widgets/columnchooser.py:428
-#: datacook/app/widgets/columnchooser.py:440
 msgid "Choose a file"
 msgstr "Datei wählen"
 
@@ -1513,42 +1416,173 @@ msgstr "Nichts freizugeben: nur verwendete Schritte sind im Speicher"
 msgid "Memory"
 msgstr "Speicher"
 
-#: datacook/app/widgets/modellist.py:268 datacook/app/widgets/modellist.py:336
-msgid "Remove this row"
-msgstr "Diese Zeile entfernen"
+#: datacook/app/widgets/paramsform.py:66
+msgid "Set a value"
+msgstr "Einen Wert setzen"
 
-#: datacook/app/widgets/modellist.py:333
+#: datacook/app/widgets/paramsform.py:67
+msgid "Enter a value."
+msgstr "Einen Wert eingeben."
+
+#: datacook/app/widgets/paramsform.py:68
+msgid "Choose a value."
+msgstr "Einen Wert wählen."
+
+#: datacook/app/widgets/paramsform.py:69
+#, python-brace-format
+msgid "Row {row}: {message}"
+msgstr "Zeile {row}: {message}"
+
+#: datacook/app/widgets/paramsform.py:70
+#, python-brace-format
+msgid "{field}: {message}"
+msgstr "{field}: {message}"
+
+#: datacook/app/widgets/paramsform.py:71
 msgid "Add row"
 msgstr "Zeile hinzufügen"
 
-#: datacook/app/widgets/modellist.py:334
+#: datacook/app/widgets/paramsform.py:72
 msgid "Add a row"
 msgstr "Eine Zeile hinzufügen"
 
-#: datacook/app/widgets/paramsform.py:69
-msgid "Enter a value"
-msgstr "Wert eingeben"
+#: datacook/app/widgets/paramsform.py:73
+msgid "Remove this row"
+msgstr "Diese Zeile entfernen"
 
-#: datacook/app/widgets/paramsform.py:176
-#: datacook/app/widgets/paramsform.py:531 datacook/engine/ops/sources.py:82
+#: datacook/app/widgets/paramsform.py:74
+msgid "Enter a whole number."
+msgstr "Eine ganze Zahl eingeben."
+
+#: datacook/app/widgets/paramsform.py:75
+msgid "Enter a number."
+msgstr "Eine Zahl eingeben."
+
+#: datacook/app/widgets/paramsform.py:76
+msgid "Choose yes or no."
+msgstr "Ja oder Nein wählen."
+
+#: datacook/app/widgets/paramsform.py:77
+msgid "Enter text."
+msgstr "Text eingeben."
+
+#: datacook/app/widgets/paramsform.py:78
+msgid "Choose one of the offered values."
+msgstr "Einen der angebotenen Werte wählen."
+
+#: datacook/app/widgets/paramsform.py:79
+msgid "Enter valid JSON."
+msgstr "Gültiges JSON eingeben."
+
+#: datacook/app/widgets/paramsform.py:80
+msgid "Enter a date."
+msgstr "Ein Datum eingeben."
+
+#: datacook/app/widgets/paramsform.py:81
+msgid "Enter a date and time."
+msgstr "Datum und Uhrzeit eingeben."
+
+#: datacook/app/widgets/paramsform.py:82
+msgid "Enter a time."
+msgstr "Eine Uhrzeit eingeben."
+
+#: datacook/app/widgets/paramsform.py:83
+#, python-brace-format
+msgid "Enter a value greater than {limit}."
+msgstr "Einen Wert größer als {limit} eingeben."
+
+#: datacook/app/widgets/paramsform.py:84
+#, python-brace-format
+msgid "Enter {limit} or more."
+msgstr "{limit} oder mehr eingeben."
+
+#: datacook/app/widgets/paramsform.py:85
+#, python-brace-format
+msgid "Enter a value less than {limit}."
+msgstr "Einen Wert kleiner als {limit} eingeben."
+
+#: datacook/app/widgets/paramsform.py:86
+#, python-brace-format
+msgid "Enter {limit} or less."
+msgstr "{limit} oder weniger eingeben."
+
+#: datacook/app/widgets/paramsform.py:87
+#, python-brace-format
+msgid "Enter a multiple of {limit}."
+msgstr "Ein Vielfaches von {limit} eingeben."
+
+#: datacook/app/widgets/paramsform.py:88
+#, python-brace-format
+msgid "Enter at least {count} characters."
+msgstr "Mindestens {count} Zeichen eingeben."
+
+#: datacook/app/widgets/paramsform.py:89
+#, python-brace-format
+msgid "Enter at most {count} characters."
+msgstr "Höchstens {count} Zeichen eingeben."
+
+#: datacook/app/widgets/paramsform.py:90
+#, python-brace-format
+msgid "Enter at least {count} values."
+msgstr "Mindestens {count} Werte eingeben."
+
+#: datacook/app/widgets/paramsform.py:91
+#, python-brace-format
+msgid "Enter at most {count} values."
+msgstr "Höchstens {count} Werte eingeben."
+
+#: datacook/app/widgets/paramsform.py:92
+msgid "Add at least one row."
+msgstr "Mindestens eine Zeile hinzufügen."
+
+#: datacook/app/widgets/paramsform.py:93
+#, python-brace-format
+msgid "Add at least {count} rows."
+msgstr "Mindestens {count} Zeilen hinzufügen."
+
+#: datacook/app/widgets/paramsform.py:94
+#, python-brace-format
+msgid "Add at most {count} rows."
+msgstr "Höchstens {count} Zeilen hinzufügen."
+
+#: datacook/app/widgets/paramsform.py:95
+msgid "Choose at least one value."
+msgstr "Mindestens einen Wert wählen."
+
+#: datacook/app/widgets/paramsform.py:96
+#, python-brace-format
+msgid "Choose at least {count} values."
+msgstr "Mindestens {count} Werte wählen."
+
+#: datacook/app/widgets/paramsform.py:97
+#, python-brace-format
+msgid "Choose at most {count} values."
+msgstr "Höchstens {count} Werte wählen."
+
+#: datacook/app/widgets/paramsform.py:98
+msgid "Enter at least one value."
+msgstr "Mindestens einen Wert eingeben."
+
+#: datacook/app/widgets/paramsform.py:206
+#: datacook/app/widgets/paramsform.py:549 datacook/engine/ops/sources.py:82
 #: datacook/engine/ops/sources.py:103 datacook/engine/ops/sources.py:115
 #: datacook/engine/ops/sources.py:133
 msgid "None"
 msgstr "Keine"
 
-#: datacook/app/widgets/paramsform.py:210
+#: datacook/app/widgets/paramsform.py:240
 msgid "First row"
 msgstr "Erste Zeile"
 
-#: datacook/app/widgets/paramsform.py:210
+#: datacook/app/widgets/paramsform.py:240
 msgid "No header"
 msgstr "Keine Kopfzeile"
 
-#: datacook/app/widgets/paramsform.py:210
+#: datacook/app/widgets/paramsform.py:240
 msgid "Row number"
 msgstr "Zeilennummer"
 
-#: datacook/app/widgets/paramsform.py:761
+#: datacook/app/widgets/paramsform.py:618
 msgid "More options"
 msgstr "Weitere Optionen"
 
