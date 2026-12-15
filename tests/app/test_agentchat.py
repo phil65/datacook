@@ -6,7 +6,6 @@ lifecycle: spawn, `initialize`, `session/new` with DataCook's tools as an MCP-ov
 app, cancel, a crash, and the end of the process with the window.
 """
 
-import gc
 import os
 import pathlib
 import sys
@@ -58,20 +57,6 @@ def fake_settings(**env: str) -> AppSettings:
         agent="custom:fake",
         custom_agents={"fake": agent},
     )
-
-
-@pytest.fixture(autouse=True)
-def collect_on_the_gui_thread() -> Iterator[None]:
-    """Collect cyclic garbage here, not on the agent client's thread.
-
-    The cyclic GC runs on whichever thread allocates when it is due; when that is the
-    "datacook-acp" thread while closed windows of earlier tests are garbage, shiboken frees
-    Qt objects off the GUI thread and the process crashes (segfault seen in
-    `test_editing_the_active_agent_restarts_it` after `test_without_the_extra`).
-    """
-    gc.collect()
-    yield
-    gc.collect()
 
 
 @pytest.fixture

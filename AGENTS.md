@@ -298,4 +298,9 @@ Docs: `documentation.yml` -> GitHub Pages.
 - Tests that close a `MainWindow` with unsaved changes rely on the autouse fixture in
   `tests/app/conftest.py` (no modal Save? dialog); outside it, set
   `window.project.ask_save_changes`.
+- Cyclic gc runs only on the GUI thread (`prettyqt.utils.guithreadgc`, enabled in
+  `application.main` and for the app tests by a package-scoped autouse fixture in
+  `tests/app/conftest.py`): an automatic collection on a worker frees Qt objects of closed
+  windows off the GUI thread and crashes the process. A script or test that builds the app
+  outside both needs `guithreadgc.enable()` too.
 - License: MIT (`LICENSE`, `license = "MIT"` in pyproject.toml).
