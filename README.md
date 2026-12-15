@@ -167,6 +167,13 @@ in the chat; Stop cancels the turn. The session runs in the project's folder; a 
 starts a new chat, and the agent ends with the window. "Agents may run code" applies (setup
 dialog or File > Serve to agents…).
 
+An agent on your computer gets your environment (API keys, `PATH`, ...), except empty API
+keys (an empty `ANTHROPIC_API_KEY` would make Claude's agent try it instead of your
+subscription). Per agent, the setup dialog can leave out more: **Use the agent's own login**
+drops every variable ending in `_API_KEY` or `_AUTH_TOKEN` (login tokens such as
+`CLAUDE_CODE_OAUTH_TOKEN` stay), and **Don't pass these variables** drops the names you list.
+The agent's own configured environment is always set.
+
 DataCook is also an MCP server: an agent (Claude Code, Codex, any MCP client) builds the
 analysis with DataCook's ops, and you see the steps and the pandas code they make. The agent
 gets few tools: `find_ops` / `describe_op` (the op catalogue with each op's params as JSON

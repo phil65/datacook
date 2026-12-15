@@ -8,7 +8,8 @@ The prompt's first word picks the turn:
 - `tree`: calls the `tree` tool and answers with its text;
 - `wait`: streams "Working…" and waits until the turn is cancelled (`session/cancel`);
 - `crash`: writes a line to stderr and exits with code 3 in the middle of the turn;
-- `mcp`: answers with the MCP servers the session got (type, name, url, auth header present).
+- `mcp`: answers with the MCP servers the session got (type, name, url, auth header present);
+- `env NAME ...`: answers `NAME=value` (or `NAME unset`) per name from its environment.
 
 `FAKE_AGENT_MCP` (env): `acp` (default; also `http`), `http` (only http MCP servers: the
 tools are called over the in-app HTTP server), `none` (no MCP servers at all).
@@ -81,6 +82,7 @@ class FakeAgent(Agent):
         self.cancelled = asyncio.Event()
         self.turns: set[asyncio.Task[None]] = set()
         self.messages = 0
+        self.text = ""
 
     async def initialize(self, params: Any) -> InitializeResponse:
         mcp = McpCapabilities()
@@ -120,6 +122,7 @@ class FakeAgent(Agent):
     async def prompt(self, params: Any) -> PromptResponse:
         text = " ".join(b.text for b in params.prompt if getattr(b, "type", "") == "text")
         self.messages += 1
+        self.text = text
         self.cancelled.clear()
         task = asyncio.create_task(self.turn(text.strip().split(" ")[0].lower()))
         self.turns.add(task)
@@ -233,6 +236,12 @@ class FakeAgent(Agent):
                 entry += f" {server.url} auth={'Authorization' in headers}"
             lines.append(entry)
         await self.say("MCP: " + ("; ".join(lines) or "none"))
+        await self.end()
+
+    async def turn_env(self) -> None:
+        names = self.text.split()[1:]
+        lines = [f"{n}={os.environ[n]}" if n in os.environ else f"{n} unset" for n in names]
+        await self.say("ENV: " + "; ".join(lines))
         await self.end()
 
     # --- tools --------------------------------------------------------------------------------

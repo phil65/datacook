@@ -513,3 +513,85 @@ def test_editing_the_active_agent_restarts_it(window: MainWindow, qtbot) -> None
     qtbot.waitUntil(lambda: transcript(dock).count("fake agent") == 2, timeout=TIMEOUT)
     window.app.state.update_settings(agent=None)
     assert "No agent chosen" in transcript(dock)
+
+
+# --- environment ------------------------------------------------------------------------------
+ENV_NAMES = (
+    "DC_EMPTY_API_KEY DC_TEST_API_KEY CLAUDE_CODE_OAUTH_TOKEN DC_DROP_ME DC_KEEP DC_SET_API_KEY"
+)
+
+
+def test_environment_policy_reaches_the_agent(
+    make_window, qtbot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DC_EMPTY_API_KEY", "")
+    monkeypatch.setenv("DC_TEST_API_KEY", "k")
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "login")
+    monkeypatch.setenv("DC_DROP_ME", "x")
+    monkeypatch.setenv("DC_KEEP", "y")
+    settings = fake_settings(DC_SET_API_KEY="explicit")
+    window = make_window(settings)
+    dock = chat_dock(window)
+    assert "own login" not in dock.agent_button.toolTip()
+    send(dock, f"env {ENV_NAMES}")
+    wait_text(qtbot, dock, "ENV:")
+    text = transcript(dock)
+    assert "DC_EMPTY_API_KEY unset" in text  # empty credentials never go through
+    assert "DC_TEST_API_KEY=k" in text
+    assert "DC_DROP_ME=x" in text
+    wait_idle(qtbot, dock)
+
+    policy = agentconfig.AgentEnvPolicy(own_login=True, drop=("DC_DROP_ME",))
+    window.app.state.update_settings(agent_env={"custom:fake": policy})
+    assert dock.controller.phase == "ended"  # restarts with the new environment
+    assert "Fake's settings changed" in transcript(dock)
+    assert "own login" in dock.agent_button.toolTip()
+    send(dock, f"env {ENV_NAMES}")
+    qtbot.waitUntil(lambda: transcript(dock).count("ENV:") == 2, timeout=TIMEOUT)
+    text = transcript(dock).rpartition("ENV:")[2]
+    assert "DC_TEST_API_KEY unset" in text
+    assert "DC_DROP_ME unset" in text
+    assert "CLAUDE_CODE_OAUTH_TOKEN=login" in text  # the login stays
+    assert "DC_KEEP=y" in text
+    assert "DC_SET_API_KEY=explicit" in text  # the agent's own env wins
+
+
+def test_setup_environment_box(make_window, qtbot, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def offline() -> list[RegistryAgent]:
+        raise OSError("offline")
+
+    monkeypatch.setattr(agentconfig, "registry_agents", offline)
+    settings = fake_settings()
+    remote = CustomAgent(name="Remote", url="https://agents.example.com/acp")
+    settings = settings.model_copy(
+        update={"custom_agents": {**settings.custom_agents, "remote": remote}}
+    )
+    window = make_window(settings)
+    dialog = chat_dock(window).show_setup()
+    assert isinstance(dialog, AgentSetupDialog)
+    assert dialog.select("custom:fake")
+    assert dialog.env_box.isVisibleTo(dialog)
+    assert dialog.own_login.isEnabled()
+    assert not dialog.env_note.isVisibleTo(dialog)
+    dialog.own_login.setChecked(True)  # saved at once
+    state = window.app.state
+    assert state.settings.agent_env == {"custom:fake": agentconfig.AgentEnvPolicy(own_login=True)}
+    dialog.drop_env.setText("DC_A, DC_B DC_A")
+    assert dialog.select("custom:remote")  # moving on saves the shown agent's list
+    assert state.settings.agent_env["custom:fake"].drop == ("DC_A", "DC_B")
+    assert not dialog.own_login.isChecked()
+    assert not dialog.own_login.isEnabled()
+    assert dialog.env_note.isVisibleTo(dialog)
+    assert "remote" in dialog.env_note.text()
+    assert dialog.select("custom:fake")
+    assert dialog.own_login.isChecked()
+    assert dialog.drop_env.text() == "DC_A, DC_B"
+    dialog.own_login.setChecked(False)
+    dialog.drop_env.clear()
+    dialog.accept()
+    assert state.settings.agent_env == {}  # back to the default: nothing stored
+    dialog.show()
+    dialog.select("custom:fake")
+    dialog.own_login.setChecked(True)
+    dialog.remove_current()
+    assert "custom:fake" not in state.settings.agent_env
