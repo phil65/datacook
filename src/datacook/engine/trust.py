@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 lazy import hashlib
 lazy import json
+lazy import unicodedata
 
 from datacook.engine.ops.base import OpError
 
@@ -91,5 +92,23 @@ def recipe_code_steps(recipe: Recipe, registry: Registry[type[Op]]) -> list[Code
 
 def fingerprint(steps: Sequence[CodeStep]) -> str:
     """Hash of the code of `steps` (op ids + code in order; names and keys do not count)."""
-    data = json.dumps([[s.op_id, s.code] for s in steps], ensure_ascii=False)
-    return hashlib.sha256(data.encode("utf-8")).hexdigest()
+    data = json.dumps([[s.op_id, s.code] for s in steps])  # ASCII: lone surrogates too
+    return hashlib.sha256(data.encode("ascii")).hexdigest()
+
+
+def printable(text: str, *, keep_newlines: bool = True) -> str:
+    r"""`text` for showing code to a user: invisible characters made visible.
+
+    Control and format characters (bidi overrides, zero-width spaces, a lone carriage
+    return: "Trojan Source" tricks that make code read differently than it runs) become
+    `\u202e`-style escapes; tabs stay, newlines stay unless `keep_newlines` is False.
+    """
+    out = []
+    for char in text:
+        if (char == "\n" and keep_newlines) or char == "\t":
+            out.append(char)
+        elif unicodedata.category(char) in ("Cc", "Cf", "Cs", "Zl", "Zp"):
+            out.append(f"\\u{ord(char):04x}")
+        else:
+            out.append(char)
+    return "".join(out)

@@ -526,8 +526,7 @@ class FakeSession:
             return tuple(nid for nid in self._nodes if self._is_blocked(nid))
 
     def _is_blocked(self, node_id: str) -> bool:
-        node = self._nodes.get(node_id)
-        return node is not None and self._blocked.get(node_id) == node.record
+        return node_id in self._blocked and node_id in self._nodes
 
     # --- code --------------------------------------------------------------------------
     def render_code(self, node_ids: Iterable[str] | None = None, *, plots: bool = False) -> Script:

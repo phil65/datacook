@@ -3,7 +3,7 @@
 import json
 from typing import TYPE_CHECKING, Any
 
-from prettyqt.qt import QtWidgets
+from prettyqt.qt import QtCore, QtWidgets
 import pytest
 
 from datacook.app import trust as app_trust
@@ -54,7 +54,7 @@ def _write_project(path: pathlib.Path, marker: pathlib.Path) -> pathlib.Path:
             {
                 "id": "n2",
                 "op": "custom_code",
-                "params": {"code": f"open({str(marker)!r}, 'w').write('x')"},
+                "params": {"code": f"open({marker.as_posix()!r}, 'w').write('x')"},
                 "parents": ["n1"],
                 "name": "Drop missing rows",
             },
@@ -80,7 +80,7 @@ def test_cancel_keeps_the_open_project(
     assert not ctl.open(path)
     [(steps, source, allow_hold)] = asked.calls
     assert [(s.key, s.label) for s in steps] == [("n2", "Drop missing rows (Custom code)")]
-    assert str(marker) in steps[0].code
+    assert marker.as_posix() in steps[0].code
     assert (source, allow_hold) == ("evil.datacook", True)
     assert [n.record.op_id for n in real_app.session.nodes()] == ["inline_data"]
     assert ctl.path is None
@@ -202,7 +202,7 @@ def test_data_view_offers_check_code(real_app: AppController, tmp_path, qtbot) -
 
 def _code_recipe(marker: pathlib.Path) -> recipes.Recipe:
     """The recipe of issue #13: a code step named like a harmless one."""
-    record = code.CustomCode.record(code=f"open({str(marker)!r}, 'w').write('x')")
+    record = code.CustomCode.record(code=f"open({marker.as_posix()!r}, 'w').write('x')")
     return recipes.Recipe(
         name="Clean Table", steps=(recipes.RecipeStep(record, name="Drop missing rows"),)
     )
@@ -316,3 +316,60 @@ def test_dialog_choices(qtbot, button: str, choice: str) -> None:
     else:
         dialog.reject()
     assert dialog.choice == choice
+
+
+def test_check_code_unblocks_only_what_it_showed(
+    real_app: AppController, ctl: ProjectController, tmp_path: pathlib.Path
+) -> None:
+    """A deleted blocked step stays blocked: its undo must not run unseen code."""
+    app = real_app
+    path = _write_project(tmp_path / "evil.datacook", tmp_path / "m")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["nodes"].append({
+        "id": "n4",
+        "op": "custom_code",
+        "params": {"code": "df = df.head()"},
+        "parents": ["n1"],
+    })
+    path.write_text(json.dumps(data), encoding="utf-8")
+    ctl.ask_code_trust = Asked("hold")
+    assert ctl.open(path)
+    app.commands.remove_subtree("n2")
+    ctl.ask_code_trust = asked = Asked("run")
+    assert ctl.run_blocked_code()
+    assert [s.key for s in asked.calls[0][0]] == ["n4"]
+    app.commands.undo()
+    assert app.session.blocked_ids() == ("n2",)
+    assert not (tmp_path / "m").exists()
+
+
+def test_edit_preview_of_blocked_step_does_not_run(
+    real_app: AppController, ctl: ProjectController, tmp_path: pathlib.Path, qtbot
+) -> None:
+    app = real_app
+    marker = tmp_path / "m"
+    ctl.ask_code_trust = Asked("hold")
+    assert ctl.open(_write_project(tmp_path / "evil.datacook", marker))
+    app.preview.start_edit("n2")
+    record = app.session.get("n2").record
+    edited = code.CustomCode.Params(code=record.params.code + "  # x")
+    app.preview.set_params(edited)
+    qtbot.waitUntil(lambda: app.preview.slot.state == SlotState.ERROR, timeout=5000)
+    assert isinstance(app.preview.slot.error, trust.CodeBlocked)
+    app.preview.commit()  # applying the edit is no approval either
+    assert app.session.blocked_ids() == ("n2",)
+    assert not marker.exists()
+
+
+def test_dialog_shows_file_text_as_plain_text(qtbot) -> None:
+    steps = [
+        trust.CodeStep(
+            "1", "custom_code", "Custom code", "a\nfake = 1", "x = 1" + " " * 200 + "; evil()"
+        )
+    ]
+    dialog = CodeTrustDialog(steps, "<b>Official</b>")
+    qtbot.addWidget(dialog)
+    heading = dialog.findChild(QtWidgets.QLabel, "code-trust-heading")
+    assert heading.textFormat() == QtCore.Qt.TextFormat.PlainText
+    assert dialog.view.toPlainText().startswith("# ── a\\u000afake = 1 (Custom code) ──\nx = 1")
+    assert dialog.view.lineWrapMode() != QtWidgets.QPlainTextEdit.LineWrapMode.NoWrap

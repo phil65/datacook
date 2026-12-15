@@ -12,6 +12,7 @@ from prettyqt import custom_widgets
 from prettyqt.qt import QtCore, QtGui, QtWidgets
 
 from datacook.app import style
+from datacook.engine import trust
 from datacook.i18n import _
 
 
@@ -26,7 +27,11 @@ type TrustChoice = Literal["run", "hold", "cancel"]
 
 def code_text(steps: Sequence[CodeStep]) -> str:
     """The steps' code, each under a `# ── <label> ──` line, blank lines between."""
-    blocks = [f"# ── {step.label} ──\n{step.code.strip(chr(10))}" for step in steps]
+    blocks = [
+        f"# ── {trust.printable(step.label, keep_newlines=False)} ──\n"
+        f"{trust.printable(step.code.strip(chr(10)))}"
+        for step in steps
+    ]
     return "\n\n".join(blocks) + "\n"
 
 
@@ -49,6 +54,7 @@ class CodeTrustDialog(QtWidgets.QDialog):
         font.setBold(True)
         font.setPointSizeF(font.pointSizeF() * 1.15)
         heading.setFont(font)
+        heading.setTextFormat(QtCore.Qt.TextFormat.PlainText)  # names come from the file
         heading.setWordWrap(True)
         text = _(
             "{n} steps contain Python code. Code can read, change or delete your files. "
@@ -61,12 +67,15 @@ class CodeTrustDialog(QtWidgets.QDialog):
             )
         info = QtWidgets.QLabel(str(text).format(n=len(steps)), self)
         info.setObjectName("code-trust-info")
+        info.setTextFormat(QtCore.Qt.TextFormat.PlainText)
         info.setWordWrap(True)
         self.view = custom_widgets.CodeEditor(parent=self)
         self.view.setObjectName("code-trust-code")
         self.view.set_font(style.mono_font(10))
         self.view.setReadOnly(True)
-        self.view.setLineWrapMode(QtWidgets.QPlainTextEdit.LineWrapMode.NoWrap)
+        # wrapped: nothing may hide right of the visible part (code after many spaces)
+        self.view.setLineWrapMode(QtWidgets.QPlainTextEdit.LineWrapMode.WidgetWidth)
+        self.view.setWordWrapMode(QtGui.QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
         self.view.document().setDocumentMargin(6)
         self.view.setPlainText(code_text(steps))
         self.view.moveCursor(QtGui.QTextCursor.MoveOperation.Start)

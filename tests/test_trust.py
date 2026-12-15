@@ -23,7 +23,7 @@ def _project(marker: pathlib.Path) -> dict:
             {
                 "id": "n2",
                 "op": "custom_code",
-                "params": {"code": f"open({str(marker)!r}, 'w').write('x')"},
+                "params": {"code": f"open({marker.as_posix()!r}, 'w').write('x')"},
                 "parents": ["n1"],
                 "name": "Drop missing rows",
             },
@@ -37,7 +37,7 @@ def test_session_code_steps_lists_custom_code_only(tmp_path: pathlib.Path) -> No
         project.from_dict(session, _project(tmp_path / "m"))
         steps = trust.session_code_steps(session.nodes(), session.registry)
     assert [(s.key, s.op_id, s.name) for s in steps] == [("n2", "custom_code", "Drop missing rows")]
-    assert str(tmp_path / "m") in steps[0].code
+    assert (tmp_path / "m").as_posix() in steps[0].code
     assert steps[0].label == "Drop missing rows (Custom code)"
     assert not (tmp_path / "m").exists()  # loading runs nothing
 
@@ -90,17 +90,19 @@ def test_blocked_code_does_not_run_until_unblocked(tmp_path: pathlib.Path) -> No
         assert marker.exists()
 
 
-def test_blocked_step_runs_after_an_edit_and_blocks_again_on_undo(
-    tmp_path: pathlib.Path,
-) -> None:
+def test_blocked_step_stays_blocked_when_edited_or_removed(tmp_path: pathlib.Path) -> None:
     marker = tmp_path / "m"
     with Session() as session:
         project.from_dict(session, _project(marker))
         session.block_code(["n2"])
         original = session["n2"].record
-        session.update("n2", params=code.CustomCode.Params(code="df = df.head(1)"))
-        assert session.blocked_ids() == ()
-        assert len(session.materialize("n2")) == 1  # the user's own code
+        edited = code.CustomCode.Params(code=original.params.code + "  # looked at it")
+        session.update("n2", params=edited)
+        assert session.blocked_ids() == ("n2",)  # editing is no approval
+        with pytest.raises(trust.CodeBlocked):
+            session.materialize("n2")
+        with pytest.raises(trust.CodeBlocked):  # nor is a preview of the edit
+            session.evaluate(session["n2"].record, ["n1"])
         session.update("n2", original)  # undo of the edit
         assert session.blocked_ids() == ("n2",)
         removed = session["n2"]
@@ -111,6 +113,27 @@ def test_blocked_step_runs_after_an_edit_and_blocks_again_on_undo(
         session.clear()
         assert session._blocked == {}
     assert not marker.exists()
+
+
+def test_block_drops_results_computed_before(tmp_path: pathlib.Path) -> None:
+    with Session() as session:
+        project.from_dict(session, _project(tmp_path / "m"))
+        session.materialize("n3")
+        session.block_code(["n2"])
+        assert session.summary("n3") is None
+        with pytest.raises(trust.CodeBlocked):
+            session.materialize("n3")
+
+
+def test_fingerprint_of_any_json_string() -> None:
+    step = trust.CodeStep("1", "custom_code", "Custom code", None, "x = '\ud800'")
+    assert len(trust.fingerprint([step])) == 64  # a lone surrogate from a JSON file
+
+
+def test_printable_shows_invisible_characters() -> None:
+    code = "ok = 1  # \u202e evil\u200b\rx\n\tdone"
+    assert trust.printable(code) == "ok = 1  # \\u202e evil\\u200b\\u000dx\n\tdone"
+    assert trust.printable("a\nb", keep_newlines=False) == "a\\u000ab"
 
 
 def test_waiters_get_the_same_error_type() -> None:

@@ -16,17 +16,21 @@ if TYPE_CHECKING:
 
 
 def _exploits(marker: pathlib.Path) -> list[str]:
-    """The expressions of issue #1, each creating `marker` when pandas evaluates it."""
-    system = f'system("touch {marker}")'
+    """The expressions of issue #1, each creating `marker` when pandas evaluates it.
+
+    `os.mkdir` instead of the issue's `os.system("touch ...")`: the same reach, on every OS.
+    """
+    path = marker.as_posix()  # no backslashes (Windows) in the string literals
+    run = f'mkdir("{path}")'
     return [
-        f"b = @frames.pd.io.common.os.{system}",  # `@` reaches the caller's globals
-        f"@frames.pd.io.common.os.{system} == 0",
+        f"b = @frames.pd.io.common.os.{run}",  # `@` reaches the caller's globals
+        f"@frames.pd.io.common.os.{run} == 0",
         # no `@` needed: attributes of a column reach any module
-        f"b = a.to_csv.__globals__['sys'].modules['os'].{system}",
-        f"a.to_csv.__globals__['sys'].modules['os'].{system} == 0",
-        f"b = `__pd_eval_local_frames`.pd.io.common.os.{system}",  # `@` spelled out
-        f'b = a.to_csv("{marker}")',  # a column method writing a file
-        f'b = a.to_numpy().tofile("{marker}")',
+        f"b = a.to_csv.__globals__['sys'].modules['os'].{run}",
+        f"a.to_csv.__globals__['sys'].modules['os'].{run} == 0",
+        f"b = `__pd_eval_local_frames`.pd.io.common.os.{run}",  # `@` spelled out
+        f'b = a.to_csv("{path}")',  # a column method writing a file
+        f'b = a.to_numpy().tofile("{path}")',
     ]
 
 
@@ -138,10 +142,11 @@ def test_check_names_the_problem(expr: str, match: str) -> None:
         check(expr)
 
 
-def test_syntax_errors_are_left_to_pandas() -> None:
-    check("a >")  # pandas raises before evaluating anything
-    with pytest.raises(Exception):  # noqa: B017, PT011
-        rows.FilterRows.apply(rows.FilterRows.Params(expr="a >"), pd.DataFrame({"a": [1]}))
+def test_unreadable_expressions_are_rejected() -> None:
+    with pytest.raises(UnsafeExpression, match="not a valid expression"):
+        check("a >")
+    with pytest.raises(UnsafeExpression, match="not a valid expression"):
+        check("`a` + 'b")
 
 
 def test_allowed_attributes_have_no_io_or_callables() -> None:

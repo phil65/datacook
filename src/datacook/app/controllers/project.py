@@ -20,7 +20,8 @@
   has not approved (`AppSettings.trusted_code`) asks first (`ask_code_trust`: the code;
   Run code / Open without running / Cancel). Without running, its code steps are blocked in
   the session (`Session.block_code`): they and the steps after them show "Code not run
-  yet" until `run_blocked_code()` (the data view's "Check code…") runs them. Saving a
+  yet" until `run_blocked_code()` (`app.code_review_requested`: the data view's "Check
+  code…") runs them. Saving a
   project without blocked steps approves its code.
 
 Every dialog is a replaceable hook (`ask_open_path`, `ask_save_path`, `confirm_discard`,
@@ -95,6 +96,7 @@ class ProjectController(QtCore.QObject):
         self.ask_code_trust: Callable[[list[trust.CodeStep], str, bool], TrustChoice] = (
             self._ask_code_trust
         )
+        app.code_review_requested.connect(self.run_blocked_code)
 
     def parent_widget(self) -> QtWidgets.QWidget | None:
         """The main window (not stored: no Python reference cycle with it)."""
@@ -229,10 +231,9 @@ class ProjectController(QtCore.QObject):
         name = self.path.name if self.path else str(_("this project"))
         if self.ask_code_trust(code, name, False) != "run":
             return False
-        self._remember(
-            code, trust.session_code_steps(self.app.session.nodes(), self.app.session.registry)
-        )
-        self.app.session.unblock_code()
+        self._remember(code)
+        # only what was shown: a deleted or edited step stays blocked for its undo
+        self.app.session.unblock_code(step.key for step in code)
         return True
 
     def save(self) -> bool:
@@ -648,6 +649,3 @@ def install(app: AppController, window: MainWindow) -> None:
     ProjectMenu(controller, window)
     window.project = controller
     controller.path_changed.connect(window.set_project_path)
-    signal = getattr(window.widgets.get("dataview"), "code_review_requested", None)
-    if signal is not None:
-        signal.connect(controller.run_blocked_code)

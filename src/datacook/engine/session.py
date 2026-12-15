@@ -28,8 +28,8 @@ Event and threading contract (the app's views build on this):
   with cooperative cancellation: checked between steps of a chain, an op that already runs
   finishes first).
 - **Code from files.** `block_code(ids)` keeps steps whose code the user has not approved
-  from running (`engine.trust`): computing them, the steps after them or a preview of the
-  same record raises `trust.CodeBlocked` (an `OpError`, recorded and sent as ERROR like any
+  from running (`engine.trust`): computing them, the steps after them or a preview of their
+  record raises `trust.CodeBlocked` (an `OpError`, recorded and sent as ERROR like any
   failure) until `unblock_code()`, which invalidates them.
 - **Lock scope.** The lock is held only for dict / cache bookkeeping, never while an op
   runs, a reader does IO, a frame is measured or code is generated, so getters (`get`,
@@ -522,14 +522,24 @@ class Session:
         """Do not compute these steps with their current records until `unblock_code`.
 
         Computing a blocked step (or a step after it) raises `trust.CodeBlocked`; so does
-        `evaluate` of the same record (an edit preview). A step edited to another record
-        runs (the user wrote that code); undoing the edit blocks it again, and so does
-        re-adding a removed step (undo). Ids not in the tree are ignored.
+        `evaluate` of its record (a preview). The id stays blocked when the step is edited
+        (an edit of code the user has not approved is not an approval) or removed (undo
+        re-adds the same id). Results already computed for them are dropped. Ids not in the
+        tree are ignored.
         """
         with self._lock:
-            for nid in node_ids:
-                if (node := self._nodes.get(nid)) is not None:
-                    self._blocked[nid] = node.record
+            ids = [nid for nid in node_ids if nid in self._nodes]
+            for nid in ids:
+                self._blocked[nid] = self._nodes[nid].record
+            invalidated = list(
+                dict.fromkeys(i for nid in ids for i in (nid, *self._descendants(nid)))
+            )
+            self._invalidate(invalidated)
+            self._evaluated = None
+            self._cache.discard(_EVALUATED)
+            generation = self._generation
+        if invalidated:
+            self._emit(Event(EventKind.INVALIDATED, tuple(invalidated), generation))
 
     def unblock_code(self, node_ids: Iterable[str] | None = None) -> tuple[str, ...]:
         """Allow blocked steps (default: all); they and the steps after them recompute.
@@ -556,15 +566,15 @@ class Session:
             return tuple(nid for nid in self._nodes if self._is_blocked(nid))
 
     def _is_blocked(self, node_id: str) -> bool:
-        node = self._nodes.get(node_id)
-        return node is not None and self._blocked.get(node_id) == node.record
+        return node_id in self._blocked and node_id in self._nodes
 
     def _check_blocked(self, node: Node | None, record: OpRecord) -> None:
         with self._lock:
             blocked = (
-                self._blocked.get(node.id) == record
+                node.id in self._blocked
                 if node is not None
                 else record in self._blocked.values()
+                or any(self._nodes[nid].record == record for nid in self.blocked_ids())
             )
         if blocked:
             msg = f"{record.op_id}: the code of this step from a file was not run yet"

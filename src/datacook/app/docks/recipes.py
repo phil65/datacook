@@ -487,7 +487,8 @@ def describe(recipe: Recipe, registry: Any) -> str:
             line = (
                 f"<span style='color:{CODE_COLOR}; font-weight:600;'>{line}</span>"
                 f"<pre style='white-space:pre-wrap; margin:2px 0 6px 0; "
-                f"background-color:{CODE_BACKGROUND};'>{html.escape(code[i].strip())}</pre>"
+                f"background-color:{CODE_BACKGROUND};'>"
+                f"{html.escape(trust.printable(code[i].strip()))}</pre>"
             )
         items.append(f"<li style='margin-bottom:2px;'>{line}</li>")
     parts.append(f"<ol style='margin:4px 0 8px 0; padding-left:20px;'>{''.join(items)}</ol>")

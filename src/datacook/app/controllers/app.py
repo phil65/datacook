@@ -46,6 +46,8 @@ class AppController(QtCore.QObject):
     """(Message) from `notify()`; node errors come from `bridge.node_error`."""
     closing = QtCore.Signal()
     """`close()` began: docks stop what they run themselves (the console's process)."""
+    code_review_requested = QtCore.Signal()
+    """"Check code…": show the code from a file that did not run yet (project controller)."""
 
     def __init__(
         self,

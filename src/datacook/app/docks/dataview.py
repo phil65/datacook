@@ -5,7 +5,7 @@ Two cutepandas `DataFrameViewer`s, each bound once to a view slot's long-lived h
 is shown. The view never calls `set_df`: the controllers own the frames. Slot states other
 than "ready" show an overlay (prettyqt `MessageOverlay`: "computing…", "recomputing…",
 "Not in memory — Recompute", errors with "Go to step"; a step whose code from a file did not
-run yet: "Code not run yet" with "Check code…", which emits `code_review_requested`).
+run yet: "Code not run yet" with "Check code…" = `app.code_review_requested`).
 
 Two bars (prettyqt `InfoBar`) above the table: while a preview is open, "Preview — not
 applied yet" with Apply / Discard (`app.preview.commit()` / `cancel()`); Enter / Esc do the
@@ -176,9 +176,6 @@ class SlotPage(QtWidgets.QWidget):
 
 
 class DataView(QtWidgets.QWidget):
-    code_review_requested = QtCore.Signal()
-    """"Check code…" on a step whose code from a file did not run yet (project controller)."""
-
     def __init__(self, app: AppController, parent: QtWidgets.QWidget | None = None):
         super().__init__(parent)
         self.app = app
@@ -375,11 +372,11 @@ class DataView(QtWidgets.QWidget):
             name = node_label(self.app.session, failing)
             text = _("Step {name} runs code from the file. Check the code before it runs.")
             text = str(text).format(name=name)
-        buttons: list[tuple[str, Any]] = []
-        if page.key == "node":
-            buttons.append((str(_("Check code…")), self.code_review_requested.emit))
-            if failing is not None and failing != slot.node_id:
-                buttons.append((str(_("Go to step")), lambda: self._go_to(failing)))
+        buttons: list[tuple[str, Any]] = [
+            (str(_("Check code…")), self.app.code_review_requested.emit)
+        ]
+        if page.key == "node" and failing is not None and failing != slot.node_id:
+            buttons.append((str(_("Go to step")), lambda: self._go_to(failing)))
         page.overlay.show_message(str(_("Code not run yet")), str(text), buttons, kind="warning")
 
     def _go_to(self, nid: str) -> None:

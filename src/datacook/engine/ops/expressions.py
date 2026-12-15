@@ -23,8 +23,8 @@ always does). So the check holds both in `Op.apply` and in a generated script th
 `df.query(...)` next to other variables. `apply` passes an empty scope as well
 (`empty_scope()`), in case a record skipped validation.
 
-An expression that does not tokenize or parse is accepted: pandas fails on it the same way
-before it evaluates anything.
+An expression that does not tokenize or parse is rejected too (pandas would fail on it the
+same way, but the check fails closed).
 """
 
 import ast
@@ -152,8 +152,11 @@ def check(expression: str) -> None:
     for line in _lines(expression):
         try:
             tree = ast.parse(_pandas_source(line))
-        except SyntaxError, tokenize.TokenError, ValueError:
-            continue  # pandas fails on it the same way, before evaluating anything
+        except (SyntaxError, tokenize.TokenError, ValueError) as e:
+            # pandas would fail the same way before evaluating anything, but a check that
+            # cannot read an expression does not let it through (fails closed)
+            msg = f"not a valid expression: {line!r} ({e})"
+            raise UnsafeExpression(msg) from e
         nodes = list(ast.walk(tree))
         # names first: `@x.y` is reported as the variable, not as its attribute
         for node in sorted(nodes, key=lambda n: not isinstance(n, ast.Name)):
