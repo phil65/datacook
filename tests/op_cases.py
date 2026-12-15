@@ -5,6 +5,7 @@ from datacook.engine.ops import (
     code,
     columns,
     combine,
+    groups,
     missing,
     reshape,
     rows,
@@ -128,6 +129,38 @@ CASES = {
             "aggregations": [{"column": "x", "func": "mean", "name": "mean x"}],
             "dropna": False,
         },
+    ),
+    # O4 groups
+    "get_groups": (groups.GetGroups, {"by": ["k"], "keys": [[1], [3]]}),
+    "get_groups_drop": (
+        groups.GetGroups,
+        {"by": ["k", "s"], "keys": [[2, "b"], [1, "d"]], "invert": True},
+    ),
+    "filter_groups": (groups.FilterGroups, {"by": ["k"], "value": 1}),
+    "filter_groups_mean": (
+        groups.FilterGroups,
+        {"by": ["s"], "func": "mean", "column": "x", "comparison": ">=", "value": 3.0},
+    ),
+    "filter_groups_range": (
+        groups.FilterGroups,
+        {"by": ["k"], "func": "range", "column": "i", "comparison": "<", "value": 25},
+    ),
+    "group_transform": (groups.GroupTransform, {"by": ["k"], "columns": ["x", "i"]}),
+    "group_transform_zscore": (
+        groups.GroupTransform,
+        {"by": ["k", "s"], "columns": ["i"], "func": "zscore", "suffix": "_z"},
+    ),
+    "group_transform_diff": (
+        groups.GroupTransform,
+        {"by": ["k"], "columns": ["i"], "func": "diff", "periods": 2},
+    ),
+    "group_transform_share": (
+        groups.GroupTransform,
+        {"by": ["c"], "columns": ["i"], "func": "share"},
+    ),
+    "group_transform_cumsum": (
+        groups.GroupTransform,
+        {"by": ["s"], "columns": ["x"], "func": "cumsum", "suffix": " running"},
     ),
     # WP4.6 reshape + combine
     "concat": (combine.Concat, {}),

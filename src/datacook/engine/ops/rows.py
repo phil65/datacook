@@ -492,7 +492,7 @@ class SliceRows(base.Op):
         return base.Match(cls.Params(start=start, stop=stop, step=step), (frame,), output)
 
 
-class _TypedValues(base.Params):
+class TypedValues(base.Params):
     """Params with typed values (`ops.scalars`): plain literals or dates / times / durations."""
 
     @pydantic.model_validator(mode="before")
@@ -515,14 +515,14 @@ class _TypedValues(base.Params):
 
 
 _VALUE_FIELDS = ("values", "value", "left", "right")
-"""Param names holding typed values (`_TypedValues`)."""
+"""Param names holding typed values (`TypedValues`)."""
 
 
 def _column_field() -> Any:
     return Field(title=N_("Column"), json_schema_extra={"widget": "column"})
 
 
-def _filtered(frame: Frame, mask: pd.Series) -> Frame:
+def filtered(frame: Frame, mask: pd.Series) -> Frame:
     """`frame[mask]` (missing values in the mask count as False)."""
     result = frames.mask_rows(frame, mask)
     return frame[mask] if result is None else result
@@ -559,7 +559,7 @@ class FilterIsIn(base.Op):
     category = categories.FILTER
     icon = "mdi.filter-variant-plus"
 
-    class Params(_TypedValues):
+    class Params(TypedValues):
         column: str = _column_field()
         values: list[scalars.Scalar] = Field(title=N_("Values"), min_length=1)
         invert: bool = Field(False, title=N_("Keep the other rows"))
@@ -577,7 +577,7 @@ class FilterIsIn(base.Op):
 
     @classmethod
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
-        return _filtered(inputs[0], cls._mask(params, inputs[0]))
+        return filtered(inputs[0], cls._mask(params, inputs[0]))
 
     @classmethod
     def apply_head(cls, params: Params, n: int, *inputs: Frame) -> Frame | None:
@@ -634,7 +634,7 @@ COMPARISONS: Mapping[Comparison, Callable[[Any, Any], Any]] = MappingProxyType({
     ">": operator.gt,
     ">=": operator.ge,
 })
-_AST_COMPARISONS: Mapping[type[ast.cmpop], Comparison] = MappingProxyType({
+AST_COMPARISONS: Mapping[type[ast.cmpop], Comparison] = MappingProxyType({
     ast.Eq: "==",
     ast.NotEq: "!=",
     ast.Lt: "<",
@@ -670,7 +670,7 @@ class FilterCompare(base.Op):
     category = categories.FILTER
     icon = "mdi.code-greater-than-or-equal"
 
-    class Params(_TypedValues):
+    class Params(TypedValues):
         column: str = _column_field()
         comparison: Comparison = Field(
             "==",
@@ -691,7 +691,7 @@ class FilterCompare(base.Op):
 
     @classmethod
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
-        return _filtered(inputs[0], cls._mask(params, inputs[0]))
+        return filtered(inputs[0], cls._mask(params, inputs[0]))
 
     @classmethod
     def apply_head(cls, params: Params, n: int, *inputs: Frame) -> Frame | None:
@@ -718,7 +718,7 @@ class FilterCompare(base.Op):
         if not (
             isinstance(mask, ast.Compare)
             and len(mask.ops) == 1
-            and type(mask.ops[0]) in _AST_COMPARISONS
+            and type(mask.ops[0]) in AST_COMPARISONS
             and (column := _column_of(mask.left, frame)) is not None
         ):
             return None
@@ -728,7 +728,7 @@ class FilterCompare(base.Op):
             return None
         params = cls.Params(
             column=column,
-            comparison=_AST_COMPARISONS[type(mask.ops[0])],
+            comparison=AST_COMPARISONS[type(mask.ops[0])],
             value=typed,
             value_type=value_type,
         )
@@ -750,7 +750,7 @@ class FilterBetween(base.Op):
     category = categories.FILTER
     icon = "mdi.arrow-expand-horizontal"
 
-    class Params(_TypedValues):
+    class Params(TypedValues):
         column: str = _column_field()
         left: scalars.Scalar = Field(title=N_("From"))
         right: scalars.Scalar = Field(title=N_("To"))
@@ -781,7 +781,7 @@ class FilterBetween(base.Op):
 
     @classmethod
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
-        return _filtered(inputs[0], cls._mask(params, inputs[0]))
+        return filtered(inputs[0], cls._mask(params, inputs[0]))
 
     @classmethod
     def apply_head(cls, params: Params, n: int, *inputs: Frame) -> Frame | None:

@@ -5,7 +5,7 @@
 
 import pandas as pd
 
-from datacook.engine.ops import dates, rows, strings, timeseries
+from datacook.engine.ops import dates, groups, rows, strings, timeseries
 
 
 def frame(*, arrow: bool = True) -> pd.DataFrame:
@@ -202,6 +202,46 @@ CASES = {
         timeseries.ToleranceBands,
         {"columns": ["x", "epoch"], "window": "2min", "pct": 0.25, "time_column": "t"},
     ),
+    # groups with time windows (O4)
+    "filter_groups_duration": (
+        groups.FilterGroups,
+        {
+            "by": ["g"],
+            "time_column": "t",
+            "freq": "1min",
+            "func": "range",
+            "column": "t",
+            "comparison": ">=",
+            "value": "10s",
+            "value_type": "timedelta",
+        },
+    ),
+    "filter_groups_window_size": (
+        groups.FilterGroups,
+        {"time_column": "naive", "freq": "1min", "comparison": "==", "value": 2},
+    ),
+    "group_transform_window": (
+        groups.GroupTransform,
+        {"time_column": "naive", "freq": "1min", "columns": ["x"], "func": "rank"},
+    ),
+    "group_transform_window_by": (
+        groups.GroupTransform,
+        {
+            "by": ["g"],
+            "time_column": "t",
+            "freq": "2min",
+            "columns": ["x", "epoch"],
+            "func": "first",
+        },
+    ),
+    "get_groups_timestamp": (
+        groups.GetGroups,
+        {
+            "by": ["g", "naive"],
+            "keys": [["a", "2024-03-31 01:00:20"], ["b", "2024-03-31 01:01:30"]],
+            "key_types": ["value", "timestamp"],
+        },
+    ),
 }
 GOLDEN = {
     "str_case": 'df = df.assign(s=df["s"].str.upper(), g=df["g"].str.upper())',
@@ -376,5 +416,33 @@ GOLDEN = {
         '    epoch_upper=df.rolling("2min", center=True, min_periods=1, on="t")'
         '["epoch"].max().clip(lower=df["epoch"] + df["epoch"].abs() * 0.25),\n'
         ")"
+    ),
+    "filter_groups_duration": (
+        "df = df[\n"
+        '    df.groupby(["g", pd.Grouper(key="t", freq="1min")])["t"].transform("max")\n'
+        '    - df.groupby(["g", pd.Grouper(key="t", freq="1min")])["t"].transform("min")\n'
+        '    >= pd.Timedelta("0 days 00:00:10")\n'
+        "]"
+    ),
+    "filter_groups_window_size": (
+        'df = df[df.groupby([pd.Grouper(key="naive", freq="1min")]).transform("size") == 2]'
+    ),
+    "group_transform_window": (
+        'df = df.assign(x_rank=df.groupby([pd.Grouper(key="naive", freq="1min")])["x"].rank())'
+    ),
+    "group_transform_window_by": (
+        "df = df.assign(\n"
+        '    x_first=df.groupby(["g", pd.Grouper(key="t", freq="2min")])["x"].transform("first"),\n'
+        '    epoch_first=df.groupby(["g", pd.Grouper(key="t", freq="2min")])["epoch"]'
+        '.transform("first"),\n'
+        ")"
+    ),
+    "get_groups_timestamp": (
+        "df = df[\n"
+        '    pd.MultiIndex.from_frame(df[["g", "naive"]]).isin([\n'
+        '        ("a", pd.Timestamp("2024-03-31 01:00:20")),\n'
+        '        ("b", pd.Timestamp("2024-03-31 01:01:30")),\n'
+        "    ])\n"
+        "]"
     ),
 }
