@@ -1164,119 +1164,123 @@ msgstr ""
 msgid "Unsaved plot"
 msgstr ""
 
-#: datacook/app/docks/plots.py:536 datacook/app/docks/plots.py:795
+#: datacook/app/docks/plots.py:536 datacook/app/docks/plots.py:816
 msgid "Loading GPU plots…"
 msgstr ""
 
-#: datacook/app/docks/plots.py:565
+#: datacook/app/docks/plots.py:568
 msgid "Preparing plot…"
 msgstr ""
 
-#: datacook/app/docks/plots.py:652
+#: datacook/app/docks/plots.py:660
 #, python-brace-format
 msgid "Install the \"{extra}\" extra (pip install \"datacook-app[{extra}]\")."
 msgstr ""
 
-#: datacook/app/docks/plots.py:656
+#: datacook/app/docks/plots.py:664
 #, python-brace-format
 msgid "No GPU plots: {error}"
 msgstr ""
 
-#: datacook/app/docks/plots.py:658
+#: datacook/app/docks/plots.py:666
 #, python-brace-format
 msgid "GPU: {adapter}"
 msgstr ""
 
-#: datacook/app/docks/plots.py:660
+#: datacook/app/docks/plots.py:668
 msgid "Draws on the GPU (the adapter is checked when chosen)."
 msgstr ""
 
-#: datacook/app/docks/plots.py:662
+#: datacook/app/docks/plots.py:670
 msgid "Draws on the CPU; large data is reduced to the pixels."
 msgstr ""
 
-#: datacook/app/docks/plots.py:745
+#: datacook/app/docks/plots.py:721
+msgid "fastplotlib cannot be imported"
+msgstr ""
+
+#: datacook/app/docks/plots.py:760
 #, python-brace-format
 msgid "Cannot plot: {error}"
 msgstr ""
 
-#: datacook/app/docks/plots.py:754
+#: datacook/app/docks/plots.py:767
 msgid "drawn with pyqtgraph (the GPU renderer cannot draw this plot)"
 msgstr ""
 
-#: datacook/app/docks/plots.py:766
+#: datacook/app/docks/plots.py:779
 #, python-brace-format
 msgid "the GPU renderer failed ({error}): drawn with pyqtgraph"
 msgstr ""
 
-#: datacook/app/docks/plots.py:772
+#: datacook/app/docks/plots.py:783
 msgid "preview: first {rows:,} rows"
 msgstr ""
 
-#: datacook/app/docks/plots.py:772
+#: datacook/app/docks/plots.py:783
 msgid "{rows:,} rows"
 msgstr ""
 
-#: datacook/app/docks/plots.py:776
+#: datacook/app/docks/plots.py:787
 msgid "{points:,} drawn"
 msgstr ""
 
-#: datacook/app/docks/plots.py:783
+#: datacook/app/docks/plots.py:794
 #, python-brace-format
 msgid "GPU plots unavailable ({error}): drawn with pyqtgraph."
 msgstr ""
 
-#: datacook/app/docks/plots.py:792
+#: datacook/app/docks/plots.py:813
 msgid ""
 "Install the \"plots\" extra (pip install \"datacook-app[plots]\") to draw "
 "plots."
 msgstr ""
 
-#: datacook/app/docks/plots.py:797
+#: datacook/app/docks/plots.py:818
 msgid "Select a step to plot its data."
 msgstr ""
 
-#: datacook/app/docks/plots.py:799
+#: datacook/app/docks/plots.py:820
 msgid "Choose the columns to plot."
 msgstr ""
 
-#: datacook/app/docks/plots.py:818
+#: datacook/app/docks/plots.py:839
 msgid "Plot code copied to the clipboard."
 msgstr ""
 
-#: datacook/app/docks/plots.py:824
+#: datacook/app/docks/plots.py:845
 msgid "Follow selected column"
 msgstr ""
 
-#: datacook/app/docks/plots.py:825
+#: datacook/app/docks/plots.py:846
 msgid "Copy code"
 msgstr ""
 
-#: datacook/app/docks/plots.py:826
+#: datacook/app/docks/plots.py:847
 msgid "Save"
 msgstr ""
 
-#: datacook/app/docks/plots.py:828
+#: datacook/app/docks/plots.py:849
 msgid "Save the plot with the step (project file and exported script)."
 msgstr ""
 
-#: datacook/app/docks/plots.py:830 datacook/app/docks/recipes.py:561
+#: datacook/app/docks/plots.py:851 datacook/app/docks/recipes.py:561
 msgid "Delete"
 msgstr ""
 
-#: datacook/app/docks/plots.py:831
+#: datacook/app/docks/plots.py:852
 msgid "Delete this saved plot."
 msgstr ""
 
-#: datacook/app/docks/plots.py:833
+#: datacook/app/docks/plots.py:854
 msgid "Fit"
 msgstr ""
 
-#: datacook/app/docks/plots.py:834
+#: datacook/app/docks/plots.py:855
 msgid "Renderer:"
 msgstr ""
 
-#: datacook/app/docks/plots.py:858
+#: datacook/app/docks/plots.py:879
 msgid "Plot"
 msgstr ""
 
@@ -2063,15 +2067,15 @@ msgstr ""
 msgid "More options"
 msgstr ""
 
-#: datacook/app/widgets/plotbackends.py:107
+#: datacook/app/widgets/plotbackends.py:109
 msgid "pyqtgraph (CPU)"
 msgstr ""
 
-#: datacook/app/widgets/plotbackends.py:108
+#: datacook/app/widgets/plotbackends.py:110
 msgid "fastplotlib (GPU)"
 msgstr ""
 
-#: datacook/app/widgets/plotbackends.py:138
+#: datacook/app/widgets/plotbackends.py:140
 #, python-brace-format
 msgid "{adapter}, software rendering"
 msgstr ""

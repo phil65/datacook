@@ -102,6 +102,52 @@ def test_canvas_draws_every_kind_and_fits(canvas, case) -> None:
     assert canvas.data is None
 
 
+@pytest.mark.parametrize("case", ["line", "scatter", "heatmap"])
+def test_canvas_draws_no_rows(canvas, case) -> None:
+    """A filter that leaves no rows (wgpu takes no zero-size buffer, an image needs cells)."""
+    kind_id, params = CASES[case]
+    kind = default_plots()[kind_id]
+    empty = _frame().iloc[:0]
+    data = kind.prepare(kind.Params(**params), PlotSource(empty), canvas.view(ranges=False))
+    canvas.show_data(data, fit=True)
+    assert not canvas.grab_image().isNull()
+    assert canvas.data is data
+
+
+def test_zoom_into_an_empty_region(canvas) -> None:
+    kind = default_plots()["scatter"]
+    params = kind.Params(x="v", y="w", max_points=100)
+    source = PlotSource(_frame())
+    canvas.show_data(kind.prepare(params, source, canvas.view(ranges=False)), fit=True)
+    far = View(600, 300, (1e9, 2e9), (1e9, 2e9))
+    data = kind.prepare(params, source, far)
+    assert data.points == 0
+    canvas.show_data(data, fit=False)
+    assert not canvas.grab_image().isNull()
+
+
+def test_a_dock_smaller_than_its_labels_keeps_ranges_ordered(canvas) -> None:
+    canvas.show_data(_prepare("line", canvas.view(ranges=False)), fit=True)
+    canvas.grab_image()
+    canvas.resize(90, 30)
+    canvas.grab_image()
+    canvas.fit()
+    view = canvas.view()
+    assert view.x_range[0] < view.x_range[1]
+    assert view.y_range[0] < view.y_range[1]
+
+
+def test_closing_the_gpu_view_closes_its_canvas(gpu, qtbot) -> None:
+    from datacook.app.widgets.gpuplotview import GpuPlotView
+
+    widget = GpuPlotView()
+    qtbot.addWidget(widget)
+    widget.show_data(_prepare("line", widget.view(ranges=False)), fit=True)
+    widget.close()
+    assert widget.canvas.get_closed()
+    assert not widget.items()
+
+
 def test_fastplotlib_draws_relative_to_an_origin(canvas) -> None:
     """Positions are float32: large values (epoch seconds, 1e6 + noise) stay exact."""
     if not hasattr(canvas, "figure"):
@@ -223,6 +269,31 @@ def test_no_gpu_falls_back_to_pyqtgraph_with_a_message(qtbot, app, dock, monkeyp
     assert app.state.settings.plot_backend == "fastplotlib"  # the next start tries again
 
 
+def test_back_to_pyqtgraph_during_the_gpu_check(qtbot, app, dock, monkeypatch) -> None:
+    """The check finishing later neither refits pyqtgraph nor says "Loading" in its status."""
+    import threading
+
+    release = threading.Event()
+
+    def slow_probe() -> plotbackends.GpuAdapter:
+        release.wait(20)
+        return plotbackends.GpuAdapter("Test GPU", "DiscreteGPU", "Vulkan")
+
+    monkeypatch.setattr(plotbackends, "probe_gpu", slow_probe)
+    monkeypatch.setattr(plotbackends.Backend, "installed", lambda _self: True)
+    _drawn(qtbot, app, dock, "pyqtgraph")
+    dock.set_backend("fastplotlib")
+    assert "Loading" in dock.status.text()
+    dock.set_backend("pyqtgraph")
+    _wait(qtbot, app, lambda: dock.view.data is not None and "Loading" not in dock.status.text())
+    key = dock._key
+    release.set()
+    _wait(qtbot, app, lambda: dock.gpu is not None)
+    assert dock._key == key  # no new prepare: a zoom of pyqtgraph would be kept
+    assert "Loading" not in dock.status.text()
+    assert "fastplotlib" not in dock.views
+
+
 def test_a_plot_the_gpu_renderer_fails_on_goes_to_pyqtgraph(
     qtbot, app, dock, gpu, monkeypatch
 ) -> None:
@@ -265,6 +336,32 @@ def test_a_gpu_renderer_that_cannot_be_made_is_dropped(qtbot, app, dock, gpu, mo
     _drawn(qtbot, app, dock, "pyqtgraph")
     assert "device lost" in dock.status.text()
     assert "fastplotlib" not in dock.views
+
+
+def test_a_gpu_renderer_that_cannot_be_imported_falls_back(
+    qtbot, app, dock, gpu, monkeypatch
+) -> None:
+    from datacook.app.widgets.plotview import PlotView
+
+    def view_class(backend: plotbackends.Backend = plotbackends.FALLBACK) -> object:
+        return None if backend.gpu else PlotView  # an ImportError inside fastplotlib
+
+    monkeypatch.setattr(plots, "plot_view_class", view_class)
+    dock.set_backend("fastplotlib")
+    _wait(qtbot, app, lambda: dock.gpu_error is not None)
+    _drawn(qtbot, app, dock, "pyqtgraph")
+    assert not dock.view.data.exact
+    assert "cannot be imported" in dock.status.text()
+
+
+def test_the_gpu_renderer_needs_pyqtgraph_as_its_fallback(monkeypatch) -> None:
+    import importlib.util
+
+    find_spec = importlib.util.find_spec
+    monkeypatch.setattr(
+        importlib.util, "find_spec", lambda name: None if name == "pyqtgraph" else find_spec(name)
+    )
+    assert not plotbackends.FASTPLOTLIB.installed()
 
 
 def test_an_uninstalled_renderer_is_disabled(qtbot, app, dock, monkeypatch) -> None:

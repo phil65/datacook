@@ -168,6 +168,8 @@ class PlotView(QtWidgets.QWidget):
         self.plot_item.setLabel("bottom", data.x_label, color=self._text.name())
         self.plot_item.setLabel("left", data.y_label, color=self._text.name())
         for i, layer in enumerate(data.layers):
+            if isinstance(layer, MatrixLayer) and not layer.values.size:
+                continue  # no rows: an empty heatmap (an image needs cells)
             muted = isinstance(layer, XYLayer) and layer.muted
             color = MUTED if muted else COLORS[i % len(COLORS)]
             match layer:

@@ -535,7 +535,10 @@ class PlotDock(QtWidgets.QWidget):
                 self.placeholder.setVisible(True)
                 self._set_status(str(_("Loading GPU plots…")))
                 return
+            shown = self.view
             self._ensure_view()
+            if self.view is not shown:  # another renderer: its ranges are not the plot's yet
+                fit, view = True, None
         self.placeholder.setVisible(self.view is None or self.record is None)
         if self.view is not None:
             self.view.setVisible(self.record is not None)
@@ -622,12 +625,16 @@ class PlotDock(QtWidgets.QWidget):
         try:
             self.gpu = future.result()
         except Exception as e:  # noqa: BLE001
-            self._gpu_failed(str(e))
+            self._gpu_failed(str(e), refresh=self._gpu_chosen())
             return
         self._fill_backends()
-        self.refresh(fit=True)
+        if self._gpu_chosen():  # else pyqtgraph draws already: keep its zoom
+            self.refresh(fit=True)
 
-    def _gpu_failed(self, error: str) -> None:
+    def _gpu_chosen(self) -> bool:
+        return plotbackends.BACKENDS[self.backend_id].gpu
+
+    def _gpu_failed(self, error: str, *, refresh: bool = True) -> None:
         """No GPU plots this session: pyqtgraph draws, the status line says why."""
         logger.warning("GPU plots unavailable: %s", error)
         self.gpu_error = error
@@ -638,7 +645,8 @@ class PlotDock(QtWidgets.QWidget):
             self._drop_canvas(canvas)
         self._fill_backends()
         self._key = None
-        self.refresh(fit=True)
+        if refresh:
+            self.refresh(fit=True)
 
     def _fill_backends(self) -> None:
         """Combo items: enabled if usable; tooltip: the adapter, or how to get it."""
@@ -690,11 +698,13 @@ class PlotDock(QtWidgets.QWidget):
     def _drop_canvas(self, canvas: PlotCanvas) -> None:
         widget = cast("QtWidgets.QWidget", canvas)
         self._right_box.removeWidget(widget)
-        widget.hide()
+        widget.close()  # GpuPlotView: frees its buffers, closes the rendercanvas canvas
         widget.deleteLater()
 
     def _show_canvas(self, canvas: PlotCanvas) -> None:
         """Make `canvas` the shown renderer; the others are cleared (GPU memory) and hidden."""
+        if canvas is self.view:
+            return
         for other in self.views.values():
             if other is not canvas:
                 other.clear()
@@ -702,21 +712,26 @@ class PlotDock(QtWidgets.QWidget):
         self.view = canvas
 
     def _ensure_view(self) -> None:
+        """Show the active backend's renderer; a GPU one that cannot be made: pyqtgraph."""
         backend = self.active_backend()
-        try:
-            canvas = self._canvas(backend)
-        except Exception as e:
-            if not backend.gpu:
-                raise
-            logger.exception("cannot create the GPU plot view")
-            self._gpu_failed(str(e) or type(e).__name__)
-            return
+        if backend.gpu:
+            try:
+                canvas = self._canvas(backend)
+                if canvas is None:  # an ImportError inside fastplotlib
+                    msg = str(_("fastplotlib cannot be imported"))
+                    raise RuntimeError(msg)  # noqa: TRY301
+            except Exception as e:
+                logger.exception("cannot create the GPU plot view")
+                self._gpu_failed(str(e) or type(e).__name__, refresh=False)
+                backend = self.active_backend()  # pyqtgraph now
+            else:
+                self._show_canvas(canvas)
+                return
+        canvas = self._canvas(backend)
         if canvas is None:
-            if backend is plotbackends.FALLBACK:
-                self.can_draw = False
+            self.can_draw = False
             return
-        if canvas is not self.view:
-            self._show_canvas(canvas)
+        self._show_canvas(canvas)
 
     def _on_view_changed(self, canvas: PlotCanvas, view: View) -> None:
         if canvas is not self.view or self.record is None or not self.kind.zoomable:
@@ -746,27 +761,23 @@ class PlotDock(QtWidgets.QWidget):
             return
         note = self._fallback_note
         self._fallback_note = ""
-        if self.view is not None and not plotbackends.can_draw(self.view, data):
+        on_gpu = self.view is not None and self.views.get(plotbackends.FASTPLOTLIB.id) is self.view
+        if on_gpu and not plotbackends.can_draw(self.view, data):
             # a layer type the GPU renderer does not know (another kind's plugin)
-            fallback = self._canvas(plotbackends.FALLBACK)
-            if fallback is not None:
-                self._show_canvas(fallback)
-                note = str(_("drawn with pyqtgraph (the GPU renderer cannot draw this plot)"))
+            note = str(_("drawn with pyqtgraph (the GPU renderer cannot draw this plot)"))
+            self._draw_with_fallback(note)
+            return
         if self.view is not None:
             self.view.setVisible(True)
             try:
                 self.view.show_data(data, fit=fit)
             except Exception as e:
-                if self.views.get(plotbackends.FASTPLOTLIB.id) is not self.view:
+                if not on_gpu:
                     raise
-                # this plot goes to pyqtgraph (re-prepared: never all rows for the CPU)
                 logger.exception("the GPU renderer failed")
                 self.view.clear()
-                self._failed_record = self.record
                 text = _("the GPU renderer failed ({error}): drawn with pyqtgraph")
-                self._fallback_note = str(text).format(error=str(e) or type(e).__name__)
-                self._key = None
-                self.refresh(fit=True)
+                self._draw_with_fallback(str(text).format(error=str(e) or type(e).__name__))
                 return
         rows = (
             _("preview: first {rows:,} rows") if self._display == "preview" else _("{rows:,} rows")
@@ -784,6 +795,16 @@ class PlotDock(QtWidgets.QWidget):
             parts.append(str(text).format(error=self.gpu_error))
         self._set_status(" · ".join(parts))
 
+    def _draw_with_fallback(self, note: str) -> None:
+        """This plot goes to pyqtgraph, re-prepared (never every row for the CPU).
+
+        The next plot tries the GPU again.
+        """
+        self._failed_record = self.record
+        self._fallback_note = note
+        self._key = None
+        self.refresh(fit=True)
+
     def _set_status(self, text: str = "", *, error: bool = False) -> None:
         self.status.setText(text)
         self.status.setProperty("error", error)
@@ -791,7 +812,7 @@ class PlotDock(QtWidgets.QWidget):
             text = str(
                 _('Install the "plots" extra (pip install "datacook-app[plots]") to draw plots.')
             )
-        elif self._probing:
+        elif self._probing and self._gpu_chosen():
             text = str(_("Loading GPU plots…"))
         elif self.source is None:
             text = str(_("Select a step to plot its data."))

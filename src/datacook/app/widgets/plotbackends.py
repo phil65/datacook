@@ -91,7 +91,9 @@ class Backend:
     """Needs a GPU adapter (`probe_gpu`) before its canvas is created."""
 
     def installed(self) -> bool:
-        return importlib.util.find_spec(self.module) is not None
+        """Its extra is installed (a GPU renderer also needs pyqtgraph, its fallback)."""
+        modules = (self.module, PYQTGRAPH.module) if self.gpu else (self.module,)
+        return all(importlib.util.find_spec(m) is not None for m in modules)
 
     def canvas_class(self) -> type[PlotCanvas]:
         """The widget class (imports the backend: GUI thread, after the QApplication)."""

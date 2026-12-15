@@ -461,7 +461,9 @@ What the numbers say:
 No bar / box / area graphic (meshes here), no legend or colour bar widget (Qt here), no
 date axis (a formatter on uniform ticks: tick positions are not on day / month
 boundaries), rulers that need a drawn frame before they know their label size (settle
-frames) and run across the whole viewport (clipped here), the subplot title row takes 24 px even when empty, `Figure.add_animations` warns
+frames) and run across the whole viewport (clipped here), a subplot laid out with a
+negative size in a canvas under about 40 px (wgpu rejects every frame; minimum canvas size
+here), no zero-size buffers (empty lines / scatters are skipped here), the subplot title row takes 24 px even when empty, `Figure.add_animations` warns
 for bound methods without a parameter, `Figure.export` needs imageio (not a dependency;
 `grab()` here), pygfx pinned to 0.17 (0.18 is current), `Figure.show()` flips the y axis
 when an image is present at that moment (not used here: the figure is shown empty).

@@ -59,6 +59,9 @@ MARGINS = (40, 34, 14, 10)
 """Least room for the rulers and their labels in logical pixels (left, bottom, right,
 top); `fit` keeps the data out of it. More when the labels need it (`_margins`)."""
 
+MIN_CANVAS = (100, 80)
+"""Least canvas size in logical pixels (see `GpuPlotView.__init__`)."""
+
 SETTLE_FRAMES = 2
 """Frames after new data (or new margins) that check the rulers' label margins: the labels
 of a frame are laid out while it is drawn, so their size is known in the frame after."""
@@ -82,6 +85,18 @@ def _positions(x: np.ndarray, y: np.ndarray, origin: tuple[float, float]) -> np.
     np.subtract(x, origin[0], out=pos[:, 0], casting="same_kind")
     np.subtract(y, origin[1], out=pos[:, 1], casting="same_kind")
     return pos
+
+
+def _empty(layer: Layer) -> bool:
+    """Nothing to draw (no rows, or none in view)."""
+    match layer:
+        case XYLayer():
+            return not len(layer.x)
+        case MatrixLayer():
+            return not layer.values.size
+        case DensityLayer() | GroupDensityLayer():
+            return not layer.counts.size
+    return False
 
 
 def _segments(lines: Sequence[tuple[float, float, float, float]]) -> tuple[np.ndarray, np.ndarray]:
@@ -185,6 +200,9 @@ class GpuPlotView(QtWidgets.QWidget):
         super().__init__(parent)
         self.canvas = QRenderWidget(self, update_mode="ondemand")
         self.canvas.setObjectName("plot-canvas")
+        # fastplotlib lays a subplot out with a negative size below about 40 px (its title row
+        # and frame; wgpu then rejects every frame)
+        self.canvas.setMinimumSize(*MIN_CANVAS)
         self.figure = fpl.Figure(canvas=self.canvas, size=(640, 400), names=[[""]])
         self.subplot: Any = self.figure[0, 0]
         self.subplot.camera.maintain_aspect = False
@@ -195,6 +213,7 @@ class GpuPlotView(QtWidgets.QWidget):
         self.legend.setTextFormat(QtCore.Qt.TextFormat.RichText)
         self.legend.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.legend.hide()
+        self.canvas.installEventFilter(self)
         self.colorbar = _ColorBar()
         self.colorbar.hide()
         self._graphics: list[Any] = []
@@ -234,8 +253,10 @@ class GpuPlotView(QtWidgets.QWidget):
 
         def clipped(bbox: np.ndarray, intersection: Sequence[float]) -> None:
             bbox = np.array(bbox, dtype=float)
-            bbox[0, 0] = max(bbox[0, 0], intersection[0])  # the camera is never flipped here
-            bbox[0, 1] = max(bbox[0, 1], intersection[1])
+            # (the camera is never flipped here; a viewport smaller than the label margins
+            # puts the crossing past its edge: no ruler rather than an inverted one)
+            bbox[0, 0] = min(max(bbox[0, 0], intersection[0]), bbox[1, 0])
+            bbox[0, 1] = min(max(bbox[0, 1], intersection[1]), bbox[1, 1])
             update(bbox, intersection)
 
         axes.update = clipped
@@ -286,6 +307,8 @@ class GpuPlotView(QtWidgets.QWidget):
         super().changeEvent(event)
         if event.type() == QtCore.QEvent.Type.PaletteChange and hasattr(self, "legend"):
             self._apply_palette()
+            if (data := getattr(self, "_data", None)) is not None:
+                self.show_data(data, fit=False)  # box lines take the text colour
 
     # --- view ----------------------------------------------------------------------------
     def _viewport(self) -> tuple[float, float, float, float]:
@@ -314,14 +337,15 @@ class GpuPlotView(QtWidgets.QWidget):
         """Data ranges of the area inside the margins (in data units, origin added)."""
         cam = self.subplot.camera
         _x, _y, w, h = self._viewport()
-        left, bottom, right, top = self._margins
+        left, bottom, _right, _top = self._margins
+        inner_w, inner_h = self._inner(w, h)
         cx, cy = float(cam.local.position[0]), float(cam.local.position[1])
         sx = cam.width / cam.zoom / w  # world units per logical pixel
         sy = cam.height / cam.zoom / h
         x0 = cx - cam.width / cam.zoom / 2 + left * sx
-        x1 = cx + cam.width / cam.zoom / 2 - right * sx
+        x1 = x0 + inner_w * sx
         y0 = cy - cam.height / cam.zoom / 2 + bottom * sy
-        y1 = cy + cam.height / cam.zoom / 2 - top * sy
+        y1 = y0 + inner_h * sy
         ox, oy = self._origin
         return (x0 + ox, x1 + ox), (y0 + oy, y1 + oy)
 
@@ -331,9 +355,10 @@ class GpuPlotView(QtWidgets.QWidget):
         (x0, x1), (y0, y1) = (x[0] - ox, x[1] - ox), (y[0] - oy, y[1] - oy)
         cam = self.subplot.camera
         _x, _y, w, h = self._viewport()
-        left, bottom, right, top = self._margins
-        sx = (x1 - x0) / max(w - left - right, 1.0)
-        sy = (y1 - y0) / max(h - bottom - top, 1.0)
+        left, bottom, _right, _top = self._margins
+        inner_w, inner_h = self._inner(w, h)
+        sx = (x1 - x0) / inner_w
+        sy = (y1 - y0) / inner_h
         cam.zoom = 1.0
         cam.width = max(w * sx, 1e-12)
         cam.height = max(h * sy, 1e-12)
@@ -341,6 +366,14 @@ class GpuPlotView(QtWidgets.QWidget):
         cy = y0 - bottom * sy + cam.height / 2
         cam.local.position = (cx, cy, float(cam.local.position[2]))
         self.canvas.request_draw()
+
+    def _inner(self, w: float, h: float) -> tuple[float, float]:
+        """Size of the data area inside the margins in logical pixels.
+
+        At least 1: a dock smaller than its ruler labels must not invert the ranges.
+        """
+        left, bottom, right, top = self._margins
+        return max(w - left - right, 1.0), max(h - bottom - top, 1.0)
 
     def _state(self) -> tuple[float, ...]:
         cam = self.subplot.camera
@@ -366,11 +399,28 @@ class GpuPlotView(QtWidgets.QWidget):
             if not self._fitting and self._data is not None:
                 self._timer.start()
 
+    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:  # noqa: N802
+        if watched is self.canvas and event.type() == QtCore.QEvent.Type.Resize:
+            self._place_legend()  # the canvas' size of now (not yet in our resizeEvent)
+        return super().eventFilter(watched, event)
+
     def resizeEvent(self, event: QtGui.QResizeEvent) -> None:  # noqa: N802
         super().resizeEvent(event)
-        self._place_legend()
         if self._data is not None and not self._fitting:
             self._timer.start()  # more pixels: more detail
+
+    def closeEvent(self, event: QtGui.QCloseEvent) -> None:  # noqa: N802
+        """Free the GPU buffers and close the canvas.
+
+        rendercanvas keeps an open canvas registered with its loop (and drawing) until it is
+        closed.
+        """
+        self._timer.stop()
+        self._settle = 0
+        if self._graphics:
+            self.clear()
+        self.canvas.close()
+        super().closeEvent(event)
 
     def _emit_view(self) -> None:
         self.view_changed.emit(self.view())
@@ -399,6 +449,11 @@ class GpuPlotView(QtWidgets.QWidget):
         categorical = isinstance(first, CategoryLayer | BoxLayer | MatrixLayer)
         ox = 0.0 if categorical or data.x_bounds is None else data.x_bounds[0]
         oy = 0.0 if isinstance(first, MatrixLayer) or data.y_bounds is None else data.y_bounds[0]
+        if not fit and (ox, oy) != self._origin:  # the same data ranges in the new origin
+            cam = self.subplot.camera
+            x, y, z = map(float, cam.local.position)
+            cam.local.position = (x + self._origin[0] - ox, y + self._origin[1] - oy, z)
+            self._camera_state = self._state()  # not a user zoom
         self._origin = (ox, oy)
         axes = self.subplot.axes
         axes.offset = np.array([-ox, -oy, 0.0])
@@ -414,6 +469,10 @@ class GpuPlotView(QtWidgets.QWidget):
         for i, layer in enumerate(data.layers):
             muted = isinstance(layer, XYLayer) and layer.muted
             color = MUTED if muted else COLORS[i % len(COLORS)]
+            if len(data.layers) > 1 and isinstance(layer, XYLayer):
+                legend.append((layer.name, color))
+            if _empty(layer):
+                continue  # no rows (in view): wgpu takes no zero-size buffer
             match layer:
                 case XYLayer(style="line"):
                     pos = _positions(layer.x, layer.y, self._origin)
@@ -455,8 +514,6 @@ class GpuPlotView(QtWidgets.QWidget):
                     self._matrix(layer)
                     axes.x.ticks = dict(enumerate(layer.x_labels))
                     axes.y.ticks = dict(enumerate(layer.y_labels))
-            if len(data.layers) > 1 and isinstance(layer, XYLayer):
-                legend.append((layer.name, color))
         self._set_legend(legend)
         if fit:
             self.fit()

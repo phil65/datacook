@@ -202,6 +202,8 @@ excel = [
 ]
 gpuplots = [
   # GPU plot backend of the Plot dock (wgpu: Vulkan / Metal / DX12), next to pyqtgraph
+  # (its fallback: `plots`)
+  "datacook-app[plots]",
   "fastplotlib>=0.7.0",
 ]
 mcp = [
