@@ -23,6 +23,11 @@
   selection is cleared and the actions are disabled.
 - "Window" lists readable names (`groupsteps.WINDOWS`) and takes a typed pandas frequency,
   used after a pause (`TYPING_DELAY_MS`).
+- Selected groups are marked in the data view (display only: no step): their rows
+  (`groups.group_rows`, the rows "Keep selected" keeps) are computed on the view pool (slot
+  "group-marks", after a short pause in the selection) and set as row marks of the current
+  slot's holder (cutepandas >= 0.8: `DataFrameHolder.set_row_marks`; older: no marks). An
+  empty selection, a new table or another step clear them (a new frame drops them too).
 - Only the current step's computed frame is used (the "current" view slot); the dock keeps
   no frame of its own (the job holds it while it runs). Hidden (a tab behind Code): no work
   until shown (`install()` follows the dock's `visibilityChanged`).
@@ -59,6 +64,10 @@ logger = logging.getLogger(__name__)
 
 GROUPS_SLOT = "groups"
 """`JobRunner` slot of the group table job."""
+MARKS_SLOT = "group-marks"
+"""`JobRunner` slot of the job finding the selected groups' rows (data view marks)."""
+MARK_DELAY_MS = 120
+"""The rows of selected groups are found after this pause in the selection."""
 WINDOWS = groupsteps.WINDOWS
 TYPING_DELAY_MS = 500
 """A typed time window is used after this pause (no grouping per keystroke)."""
@@ -107,6 +116,12 @@ class GroupsDock(QtWidgets.QWidget):
         self._columns: list[tuple[str, str]] = []
         self.confirm: Callable[[str], bool] = self._confirm
         """Dialog hook (tests replace it)."""
+        self._marks_key: tuple[Any, ...] | None = None
+        """What the marks are (being) computed for: frame, keys, groups."""
+        self._marking = QtCore.QTimer(self)
+        self._marking.setSingleShot(True)
+        self._marking.setInterval(MARK_DELAY_MS)
+        self._marking.timeout.connect(self.update_marks)
 
         self.by_label = QtWidgets.QLabel()
         self.by_button = QtWidgets.QToolButton()
@@ -261,6 +276,7 @@ class GroupsDock(QtWidgets.QWidget):
             edit.textEdited.connect(lambda _text: self._typing.start())
             edit.returnPressed.connect(self._on_option_changed)
         self.view.selectionModel().selectionChanged.connect(self._update_buttons)
+        self.view.selectionModel().selectionChanged.connect(self._on_selection_changed)
         app.nodes.slot.holder.changed.connect(self._on_frame_changed)
         app.nodes.slot.state_changed.connect(self._on_frame_changed)
         app.state.language_changed.connect(self.retranslate)
@@ -269,9 +285,11 @@ class GroupsDock(QtWidgets.QWidget):
         def _on_destroyed(_obj: object = None) -> None:
             alive[0] = False
             jobs.cancel(GROUPS_SLOT)
+            jobs.cancel(MARKS_SLOT)
 
         self.destroyed.connect(_on_destroyed)
         app.closing.connect(lambda: jobs.cancel(GROUPS_SLOT))
+        app.closing.connect(lambda: jobs.cancel(MARKS_SLOT))
         self.retranslate()
         self._on_frame_changed()
 
@@ -572,6 +590,72 @@ class GroupsDock(QtWidgets.QWidget):
         )
         for row in rows:
             selection.select(self.model.index(row, 0), flags)
+
+    # --- marks in the data view ----------------------------------------------------------
+    def _holder(self) -> Any:
+        """The current slot's holder if cutepandas can mark rows (>= 0.8), else None."""
+        holder = self.app.nodes.slot.holder
+        return holder if hasattr(holder, "set_row_marks") else None
+
+    def _on_selection_changed(self, *_args: object) -> None:
+        if not self.view.selectionModel().hasSelection():
+            self.update_marks()  # at once: nothing to compute
+        else:
+            self._marking.start()
+
+    def _clear_marks(self) -> None:
+        self._marking.stop()
+        if self._marks_key is not None:
+            self.app.jobs.cancel(MARKS_SLOT)
+            self._marks_key = None
+        holder = self._holder()
+        if holder is not None and holder.row_marks is not None:
+            holder.set_row_marks(None, origin=self)
+
+    def update_marks(self) -> None:
+        """Mark the rows of the selected groups in the data view (computed on the view pool)."""
+        self._marking.stop()
+        holder = self._holder()
+        frame = self._frame()
+        chosen = self.selected()
+        if holder is None or frame is None or not chosen or self.table_keys is None:
+            self._clear_marks()
+            return
+        try:
+            params = groupsteps.keep(self.table_keys, chosen).record.params
+        except groupsteps.SelectionError:
+            self._clear_marks()
+            return
+        key = (id(frame), self.app.nodes.slot.generation, params)
+        if key == self._marks_key:
+            return
+        self._marks_key = key
+        self.app.jobs.submit_view(
+            MARKS_SLOT,
+            groups.group_rows,
+            params,
+            frame,
+            on_done=functools.partial(self._on_marks, key, frame),
+        )
+
+    def _on_marks(
+        self, key: tuple[Any, ...], frame: Any, future: concurrent.futures.Future[Any]
+    ) -> None:
+        if not self._alive[0] or key != self._marks_key:
+            return
+        holder = self._holder()
+        try:
+            marks = future.result()
+        except Exception:
+            logger.debug("cannot mark the selected groups", exc_info=True)
+            return
+        if holder is not None and holder.df is frame:  # still the frame they are rows of
+            holder.set_row_marks(marks, origin=self)
+
+    def marks(self) -> Any:
+        """The data view's marked rows (boolean mask) or None (tests)."""
+        holder = self._holder()
+        return None if holder is None else holder.row_marks
 
     def _update_buttons(self, *_args: object) -> None:
         has_table = self.is_current()

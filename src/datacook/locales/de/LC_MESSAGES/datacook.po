@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: 1.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 17:19+0100\n"
+"POT-Creation-Date: 2026-12-15 17:29+0100\n"
 "PO-Revision-Date: 2026-11-25 12:00+0100\n"
 "Last-Translator: Philipp Temminghoff <philipptemminghoff@gmail.com>\n"
 "Language-Team: Philipp Temminghoff <philipptemminghoff@gmail.com>\n"
@@ -123,7 +123,7 @@ msgstr "Pausiert"
 msgid "Done"
 msgstr "Fertig"
 
-#: datacook/app/agentchat.py:92 datacook/app/docks/dataview.py:516
+#: datacook/app/agentchat.py:92 datacook/app/docks/dataview.py:537
 msgid "Failed"
 msgstr "Fehlgeschlagen"
 
@@ -1247,159 +1247,159 @@ msgstr "Konsole"
 msgid "Send to console"
 msgstr "An Konsole senden"
 
-#: datacook/app/docks/dataview.py:300
+#: datacook/app/docks/dataview.py:321
 #, python-brace-format
 msgid "Could not add the sort step: {error}"
 msgstr "Sortierschritt konnte nicht hinzugefügt werden: {error}"
 
-#: datacook/app/docks/dataview.py:308
+#: datacook/app/docks/dataview.py:329
 msgid "Sort ascending (display only)"
 msgstr "Aufsteigend sortieren (nur Anzeige)"
 
-#: datacook/app/docks/dataview.py:310
+#: datacook/app/docks/dataview.py:331
 msgid "Sort descending (display only)"
 msgstr "Absteigend sortieren (nur Anzeige)"
 
-#: datacook/app/docks/dataview.py:312
+#: datacook/app/docks/dataview.py:333
 msgid "Clear display sort"
 msgstr "Anzeigesortierung aufheben"
 
-#: datacook/app/docks/dataview.py:319 datacook/app/docks/dataview.py:674
+#: datacook/app/docks/dataview.py:340 datacook/app/docks/dataview.py:695
 msgid "Add as sort step"
 msgstr "Als Sortierschritt hinzufügen"
 
-#: datacook/app/docks/dataview.py:324 datacook/app/docks/dataview.py:726
+#: datacook/app/docks/dataview.py:345 datacook/app/docks/dataview.py:747
 msgid "Colour numbers by value"
 msgstr "Zahlen nach Wert einfärben"
 
 #
-#: datacook/app/docks/dataview.py:410
+#: datacook/app/docks/dataview.py:431
 msgid "Copy value"
 msgstr "Wert kopieren"
 
 #
-#: datacook/app/docks/dataview.py:415
+#: datacook/app/docks/dataview.py:436
 msgid "Copy selection"
 msgstr "Auswahl kopieren"
 
-#: datacook/app/docks/dataview.py:447
+#: datacook/app/docks/dataview.py:468
 #, python-brace-format
 msgid "Could not add the step: {error}"
 msgstr "Der Schritt konnte nicht hinzugefügt werden: {error}"
 
-#: datacook/app/docks/dataview.py:491
+#: datacook/app/docks/dataview.py:512
 msgid "No step selected"
 msgstr "Kein Schritt ausgewählt"
 
-#: datacook/app/docks/dataview.py:492
+#: datacook/app/docks/dataview.py:513
 msgid "Open a data file or select a step in the tree."
 msgstr "Eine Datendatei öffnen oder einen Schritt im Baum auswählen."
 
-#: datacook/app/docks/dataview.py:495
+#: datacook/app/docks/dataview.py:516
 msgid "No preview"
 msgstr "Keine Vorschau"
 
-#: datacook/app/docks/dataview.py:497
+#: datacook/app/docks/dataview.py:518
 msgid "Computing…"
 msgstr "Wird berechnet…"
 
-#: datacook/app/docks/dataview.py:499
+#: datacook/app/docks/dataview.py:520
 msgid "Recomputing…"
 msgstr "Wird neu berechnet…"
 
-#: datacook/app/docks/dataview.py:502
+#: datacook/app/docks/dataview.py:523
 msgid "Not in memory"
 msgstr "Nicht im Speicher"
 
-#: datacook/app/docks/dataview.py:504
+#: datacook/app/docks/dataview.py:525
 msgid "Recompute"
 msgstr "Neu berechnen"
 
-#: datacook/app/docks/dataview.py:516
+#: datacook/app/docks/dataview.py:537
 #, python-brace-format
 msgid "Step {name} failed"
 msgstr "Schritt {name} fehlgeschlagen"
 
-#: datacook/app/docks/dataview.py:520 datacook/app/docks/dataview.py:536
+#: datacook/app/docks/dataview.py:541 datacook/app/docks/dataview.py:557
 msgid "Go to step"
 msgstr "Zum Schritt"
 
-#: datacook/app/docks/dataview.py:521 datacook/app/widgets/agentsetup.py:306
+#: datacook/app/docks/dataview.py:542 datacook/app/widgets/agentsetup.py:306
 msgid "Retry"
 msgstr "Erneut versuchen"
 
-#: datacook/app/docks/dataview.py:527
+#: datacook/app/docks/dataview.py:548
 msgid "This step runs code from the file. Check the code before it runs."
 msgstr ""
 "Dieser Schritt führt Code aus der Datei aus. Den Code prüfen, bevor er läuft."
 
-#: datacook/app/docks/dataview.py:530
+#: datacook/app/docks/dataview.py:551
 #, python-brace-format
 msgid "Step {name} runs code from the file. Check the code before it runs."
 msgstr ""
 "Schritt {name} führt Code aus der Datei aus. Den Code prüfen, bevor er läuft."
 
-#: datacook/app/docks/dataview.py:533
+#: datacook/app/docks/dataview.py:554
 msgid "Check code…"
 msgstr "Code prüfen…"
 
-#: datacook/app/docks/dataview.py:537 datacook/app/docks/nodetree.py:56
+#: datacook/app/docks/dataview.py:558 datacook/app/docks/nodetree.py:56
 msgid "Code not run yet"
 msgstr "Code noch nicht ausgeführt"
 
-#: datacook/app/docks/dataview.py:547
+#: datacook/app/docks/dataview.py:568
 msgid "Last known shape: {rows:,} rows × {columns} columns"
 msgstr "Zuletzt bekannte Größe: {rows:,} Zeilen × {columns} Spalten"
 
-#: datacook/app/docks/dataview.py:576
+#: datacook/app/docks/dataview.py:597
 msgid "Preview — not applied yet"
 msgstr "Vorschau — noch nicht angewendet"
 
-#: datacook/app/docks/dataview.py:581
+#: datacook/app/docks/dataview.py:602
 #, python-brace-format
 msgid "first {rows} rows"
 msgstr "erste {rows} Zeilen"
 
-#: datacook/app/docks/dataview.py:592
+#: datacook/app/docks/dataview.py:613
 msgid "Sorting…"
 msgstr "Wird sortiert…"
 
-#: datacook/app/docks/dataview.py:596
+#: datacook/app/docks/dataview.py:617
 #, python-brace-format
 msgid "Sorted by {column} {arrow} (display only)"
 msgstr "Sortiert nach {column} {arrow} (nur Anzeige)"
 
-#: datacook/app/docks/dataview.py:651
+#: datacook/app/docks/dataview.py:672
 #, python-brace-format
 msgid "Sorting failed: {error}"
 msgstr "Sortieren fehlgeschlagen: {error}"
 
-#: datacook/app/docks/dataview.py:670 datacook/app/docks/params.py:341
+#: datacook/app/docks/dataview.py:691 datacook/app/docks/params.py:341
 msgid "Apply"
 msgstr "Anwenden"
 
-#: datacook/app/docks/dataview.py:671 datacook/app/docks/params.py:342
+#: datacook/app/docks/dataview.py:692 datacook/app/docks/params.py:342
 msgid "Apply the step (Enter)"
 msgstr "Schritt anwenden (Eingabe)"
 
-#: datacook/app/docks/dataview.py:672 datacook/app/docks/params.py:263
+#: datacook/app/docks/dataview.py:693 datacook/app/docks/params.py:263
 #: datacook/app/docks/params.py:343
 msgid "Discard"
 msgstr "Verwerfen"
 
-#: datacook/app/docks/dataview.py:673 datacook/app/docks/params.py:344
+#: datacook/app/docks/dataview.py:694 datacook/app/docks/params.py:344
 msgid "Discard the changes (Esc)"
 msgstr "Änderungen verwerfen (Esc)"
 
-#: datacook/app/docks/dataview.py:675 datacook/app/docks/messages.py:327
+#: datacook/app/docks/dataview.py:696 datacook/app/docks/messages.py:327
 msgid "Clear"
 msgstr "Leeren"
 
-#: datacook/app/docks/dataview.py:735
+#: datacook/app/docks/dataview.py:756
 msgid "Data"
 msgstr "Daten"
 
-#: datacook/app/docks/groups.py:69 datacook/app/docks/schema.py:59
+#: datacook/app/docks/groups.py:78 datacook/app/docks/schema.py:59
 #: datacook/engine/categories.py:18 datacook/engine/ops/rows.py:203
 #: datacook/engine/ops/rows.py:218 datacook/engine/ops/rows.py:430
 #: datacook/engine/ops/timeseries.py:624 datacook/engine/ops/timeseries.py:638
@@ -1407,129 +1407,129 @@ msgstr "Daten"
 msgid "Rows"
 msgstr "Zeilen"
 
-#: datacook/app/docks/groups.py:70 datacook/engine/ops/rows.py:456
+#: datacook/app/docks/groups.py:79 datacook/engine/ops/rows.py:456
 #: datacook/engine/ops/strings.py:92
 msgid "Start"
 msgstr "Start"
 
-#: datacook/app/docks/groups.py:71
+#: datacook/app/docks/groups.py:80
 msgid "End"
 msgstr "Ende"
 
 #
-#: datacook/app/docks/groups.py:72 datacook/engine/ops/scalars.py:62
+#: datacook/app/docks/groups.py:81 datacook/engine/ops/scalars.py:62
 msgid "Duration"
 msgstr "Dauer"
 
-#: datacook/app/docks/groups.py:73
+#: datacook/app/docks/groups.py:82
 msgid "count"
 msgstr "Anzahl"
 
-#: datacook/app/docks/groups.py:74 datacook/engine/ops/groups.py:61
+#: datacook/app/docks/groups.py:83 datacook/engine/ops/groups.py:61
 msgid "mean"
 msgstr "Mittelwert"
 
-#: datacook/app/docks/groups.py:75
+#: datacook/app/docks/groups.py:84
 msgid "std"
 msgstr "Std.-Abw."
 
-#: datacook/app/docks/groups.py:76
+#: datacook/app/docks/groups.py:85
 msgid "min"
 msgstr "Min."
 
-#: datacook/app/docks/groups.py:77
+#: datacook/app/docks/groups.py:86
 msgid "max"
 msgstr "Max."
 
-#: datacook/app/docks/groups.py:78 datacook/engine/ops/groups.py:60
+#: datacook/app/docks/groups.py:87 datacook/engine/ops/groups.py:60
 msgid "sum"
 msgstr "Summe"
 
-#: datacook/app/docks/groups.py:79
+#: datacook/app/docks/groups.py:88
 msgid "distinct"
 msgstr "verschiedene"
 
-#: datacook/app/docks/groups.py:341
+#: datacook/app/docks/groups.py:359
 msgid "Choose columns"
 msgstr "Spalten wählen"
 
-#: datacook/app/docks/groups.py:444
+#: datacook/app/docks/groups.py:462
 msgid "Select a step that has been computed."
 msgstr "Einen bereits berechneten Schritt auswählen."
 
-#: datacook/app/docks/groups.py:450
+#: datacook/app/docks/groups.py:468
 msgid "Choose key columns (Group by) or a time column with a window."
 msgstr ""
 "Schlüsselspalten (Gruppieren nach) oder eine Zeitspalte mit einem "
 "Zeitfenster wählen."
 
-#: datacook/app/docks/groups.py:476
+#: datacook/app/docks/groups.py:494
 msgid "Grouping…"
 msgstr "Wird gruppiert…"
 
-#: datacook/app/docks/groups.py:496
+#: datacook/app/docks/groups.py:514
 #, python-brace-format
 msgid "Cannot group: {error}"
 msgstr "Gruppieren nicht möglich: {error}"
 
-#: datacook/app/docks/groups.py:500
+#: datacook/app/docks/groups.py:518
 msgid "{groups:,} groups · {rows:,} rows"
 msgstr "{groups:,} Gruppen · {rows:,} Zeilen"
 
-#: datacook/app/docks/groups.py:504
+#: datacook/app/docks/groups.py:522
 msgid "showing the first {shown:,} (in key order)"
 msgstr "die ersten {shown:,} angezeigt (nach Schlüssel sortiert)"
 
-#: datacook/app/docks/groups.py:528
+#: datacook/app/docks/groups.py:546
 #, python-brace-format
 msgid "correlation with {column}"
 msgstr "Korrelation mit {column}"
 
-#: datacook/app/docks/groups.py:630
+#: datacook/app/docks/groups.py:714
 #, python-brace-format
 msgid "Add {n} steps, one per group?"
 msgstr "{n} Schritte hinzufügen, einen pro Gruppe?"
 
-#: datacook/app/docks/groups.py:633
+#: datacook/app/docks/groups.py:717
 msgid "Extract groups"
 msgstr "Gruppen herauslösen"
 
-#: datacook/app/docks/groups.py:635
+#: datacook/app/docks/groups.py:719
 #, python-brace-format
 msgid "Added {n} steps, one per group."
 msgstr "{n} Schritte hinzugefügt, einer pro Gruppe."
 
-#: datacook/app/docks/groups.py:669
+#: datacook/app/docks/groups.py:753
 msgid "No recipes in the library"
 msgstr "Keine Rezepte in der Bibliothek"
 
-#: datacook/app/docks/groups.py:724
+#: datacook/app/docks/groups.py:808
 #, python-brace-format
 msgid "No such column for {names} (names are <column>_<aggregate>)."
 msgstr "Keine solche Spalte für {names} (Namen sind <Spalte>_<Aggregat>)."
 
-#: datacook/app/docks/groups.py:746 datacook/app/docks/groups.py:836
+#: datacook/app/docks/groups.py:830 datacook/app/docks/groups.py:920
 #: datacook/engine/categories.py:24 datacook/engine/ops/groups.py:400
 msgid "Groups"
 msgstr "Gruppen"
 
-#: datacook/app/docks/groups.py:751
+#: datacook/app/docks/groups.py:835
 msgid "Group by:"
 msgstr "Gruppieren nach:"
 
-#: datacook/app/docks/groups.py:752
+#: datacook/app/docks/groups.py:836
 msgid "Time column:"
 msgstr "Zeitspalte:"
 
-#: datacook/app/docks/groups.py:753
+#: datacook/app/docks/groups.py:837
 msgid "Window:"
 msgstr "Zeitfenster:"
 
-#: datacook/app/docks/groups.py:755
+#: datacook/app/docks/groups.py:839
 msgid "none"
 msgstr "keins"
 
-#: datacook/app/docks/groups.py:761
+#: datacook/app/docks/groups.py:845
 msgid ""
 "Groups per time window of the time column: pick one or type a pandas "
 "frequency, e.g. 15min, 2h, 1D, 1W-MON, 1ME."
@@ -1537,21 +1537,21 @@ msgstr ""
 "Gruppen pro Zeitfenster der Zeitspalte: eines wählen oder eine pandas-"
 "Frequenz eingeben, z. B. 15min, 2h, 1D, 1W-MON, 1ME."
 
-#: datacook/app/docks/groups.py:767
+#: datacook/app/docks/groups.py:851
 msgid "Start, end and duration of each group; with a window also a group key."
 msgstr ""
 "Start, Ende und Dauer jeder Gruppe; mit einem Zeitfenster auch ein "
 "Gruppenschlüssel."
 
-#: datacook/app/docks/groups.py:769
+#: datacook/app/docks/groups.py:853
 msgid "Statistics of:"
 msgstr "Statistik von:"
 
-#: datacook/app/docks/groups.py:770
+#: datacook/app/docks/groups.py:854
 msgid "Correlation with:"
 msgstr "Korrelation mit:"
 
-#: datacook/app/docks/groups.py:774
+#: datacook/app/docks/groups.py:858
 msgid ""
 "Pearson correlation of the statistics column with this column in each group "
 "(pairs with a missing value are skipped)."
@@ -1559,35 +1559,35 @@ msgstr ""
 "Pearson-Korrelation der Statistik-Spalte mit dieser Spalte in jeder Gruppe "
 "(Paare mit einem fehlenden Wert werden übersprungen)."
 
-#: datacook/app/docks/groups.py:779
+#: datacook/app/docks/groups.py:863
 msgid "Keep selected"
 msgstr "Gewählte behalten"
 
-#: datacook/app/docks/groups.py:780
+#: datacook/app/docks/groups.py:864
 msgid "A new step with only the rows of the selected groups."
 msgstr "Ein neuer Schritt nur mit den Zeilen der gewählten Gruppen."
 
-#: datacook/app/docks/groups.py:781
+#: datacook/app/docks/groups.py:865
 msgid "Drop selected"
 msgstr "Gewählte entfernen"
 
-#: datacook/app/docks/groups.py:782
+#: datacook/app/docks/groups.py:866
 msgid "A new step without the rows of the selected groups."
 msgstr "Ein neuer Schritt ohne die Zeilen der gewählten Gruppen."
 
-#: datacook/app/docks/groups.py:783
+#: datacook/app/docks/groups.py:867
 msgid "Extract each"
 msgstr "Einzeln herauslösen"
 
-#: datacook/app/docks/groups.py:784
+#: datacook/app/docks/groups.py:868
 msgid "One new step per selected group (separate tables)."
 msgstr "Ein neuer Schritt pro gewählter Gruppe (getrennte Tabellen)."
 
-#: datacook/app/docks/groups.py:785
+#: datacook/app/docks/groups.py:869
 msgid "Extract each without keys"
 msgstr "Einzeln ohne Schlüssel herauslösen"
 
-#: datacook/app/docks/groups.py:789
+#: datacook/app/docks/groups.py:873
 msgid ""
 "One new step per selected group, without the key columns (a time column "
 "stays). Shift+E"
@@ -1595,60 +1595,59 @@ msgstr ""
 "Ein neuer Schritt pro gewählter Gruppe, ohne die Schlüsselspalten (eine "
 "Zeitspalte bleibt). Umschalt+E"
 
-#: datacook/app/docks/groups.py:794
+#: datacook/app/docks/groups.py:878
 msgid "Apply recipe per group"
 msgstr "Rezept pro Gruppe anwenden"
 
-#: datacook/app/docks/groups.py:796
+#: datacook/app/docks/groups.py:880
 msgid "Extract each selected group, then apply a recipe to every new step."
 msgstr ""
 "Jede gewählte Gruppe als Schritt herauslösen und dann ein Rezept auf jeden "
 "neuen Schritt anwenden."
 
-#: datacook/app/docks/groups.py:798
+#: datacook/app/docks/groups.py:882
 msgid "Filter groups…"
 msgstr "Gruppen filtern…"
 
-#: datacook/app/docks/groups.py:800
+#: datacook/app/docks/groups.py:884
 msgid "Keep whole groups by a condition (size, mean of a column, duration, …)."
 msgstr ""
 "Ganze Gruppen nach einer Bedingung behalten (Größe, Mittelwert einer Spalte, "
 "Dauer, …)."
 
-#: datacook/app/docks/groups.py:802
+#: datacook/app/docks/groups.py:886
 msgid "Keep groups where:"
 msgstr "Gruppen behalten, wo:"
 
-#: datacook/app/docks/groups.py:803
+#: datacook/app/docks/groups.py:887
 msgid "e.g. size > 10 and x_mean < 3"
 msgstr "z. B. size > 10 and x_mean < 3"
 
-#: datacook/app/docks/groups.py:807
+#: datacook/app/docks/groups.py:891
 msgid ""
-"A condition on each group's aggregates: size (rows) and "
-"<column>_<aggregate> with count, nunique, sum, mean, median, min, max, std, "
-"first, last or range. Enter opens it as a step (preview first)."
+"A condition on each group's aggregates: size (rows) and <column>_<aggregate> "
+"with count, nunique, sum, mean, median, min, max, std, first, last or range. "
+"Enter opens it as a step (preview first)."
 msgstr ""
 "Eine Bedingung auf den Aggregaten jeder Gruppe: size (Zeilen) und "
 "<Spalte>_<Aggregat> mit count, nunique, sum, mean, median, min, max, std, "
 "first, last oder range. Enter öffnet sie als Schritt (zuerst die Vorschau)."
 
-#: datacook/app/docks/groups.py:813
+#: datacook/app/docks/groups.py:897
 msgid "Filter…"
 msgstr "Filtern…"
 
-#: datacook/app/docks/groups.py:815
-msgid ""
-"Keep the groups that meet the condition (a new step, previewed first)."
+#: datacook/app/docks/groups.py:899
+msgid "Keep the groups that meet the condition (a new step, previewed first)."
 msgstr ""
 "Die Gruppen behalten, die die Bedingung erfüllen (ein neuer Schritt, zuerst "
 "als Vorschau)."
 
-#: datacook/app/docks/groups.py:817
+#: datacook/app/docks/groups.py:901
 msgid "Calculate per group…"
 msgstr "Pro Gruppe berechnen…"
 
-#: datacook/app/docks/groups.py:819
+#: datacook/app/docks/groups.py:903
 msgid ""
 "New columns with a value per group or within each group (mean, rank, …)."
 msgstr ""
@@ -2178,7 +2177,7 @@ msgid "Std"
 msgstr "Std.-Abw."
 
 #: datacook/app/docks/schema.py:65 datacook/app/widgets/columnchooser.py:281
-#: datacook/app/widgets/columnchooser.py:369 datacook/engine/ops/groups.py:781
+#: datacook/app/widgets/columnchooser.py:369 datacook/engine/ops/groups.py:790
 #: datacook/engine/ops/missing.py:53 datacook/engine/ops/rows.py:680
 msgid "Value"
 msgstr "Wert"
@@ -2207,7 +2206,7 @@ msgstr "Eine Spalte auswählen, um ihre Statistik zu sehen."
 #: datacook/app/docks/schema.py:382 datacook/engine/categories.py:17
 #: datacook/engine/ops/columns.py:33 datacook/engine/ops/columns.py:74
 #: datacook/engine/ops/columns.py:109 datacook/engine/ops/combine.py:192
-#: datacook/engine/ops/estimators.py:78 datacook/engine/ops/groups.py:1121
+#: datacook/engine/ops/estimators.py:78 datacook/engine/ops/groups.py:1130
 #: datacook/engine/ops/missing.py:39 datacook/engine/ops/missing.py:255
 #: datacook/engine/ops/rows.py:98 datacook/engine/ops/rows.py:263
 #: datacook/engine/ops/rows.py:432 datacook/engine/ops/series.py:251
@@ -3736,7 +3735,7 @@ msgstr ""
 msgid "Sort the other axis"
 msgstr "Andere Achse sortieren"
 
-#: datacook/engine/ops/combine.py:265 datacook/engine/ops/groups.py:1125
+#: datacook/engine/ops/combine.py:265 datacook/engine/ops/groups.py:1134
 #: datacook/engine/ops/reshape.py:81 datacook/engine/ops/timeseries.py:488
 #: datacook/engine/ops/timeseries.py:581
 msgid "Function"
@@ -3936,7 +3935,7 @@ msgstr "Algorithmus"
 msgid "Estimator"
 msgstr "Modell"
 
-#: datacook/engine/ops/estimators.py:114 datacook/engine/ops/groups.py:1136
+#: datacook/engine/ops/estimators.py:114 datacook/engine/ops/groups.py:1145
 #: datacook/engine/ops/series.py:255 datacook/engine/ops/stats.py:363
 #: datacook/engine/ops/stats.py:392 datacook/engine/ops/strings.py:121
 #: datacook/engine/ops/strings.py:182
@@ -3961,7 +3960,7 @@ msgstr "Maximum"
 msgid "Norm"
 msgstr "Norm"
 
-#: datacook/engine/ops/estimators.py:126 datacook/engine/ops/groups.py:1266
+#: datacook/engine/ops/estimators.py:126 datacook/engine/ops/groups.py:1275
 #: datacook/engine/ops/stats.py:51
 msgid "Method"
 msgstr "Methode"
@@ -4234,11 +4233,11 @@ msgstr "Jede Gruppe braucht einen Wert pro Schlüssel ({n})."
 msgid "Give one type per key ({n})."
 msgstr "Einen Typ pro Schlüssel angeben ({n})."
 
-#: datacook/engine/ops/groups.py:757
+#: datacook/engine/ops/groups.py:766
 msgid "Filter groups"
 msgstr "Gruppen filtern"
 
-#: datacook/engine/ops/groups.py:759
+#: datacook/engine/ops/groups.py:768
 msgid ""
 "Keep whole groups whose size, or an aggregate of a column (mean, sum, "
 "range / duration, ...), compares with a value; e.g. groups with more than 10 "
@@ -4248,24 +4247,24 @@ msgstr ""
 "(Mittelwert, Summe, Spannweite / Dauer, ...) mit einem Wert verglichen "
 "zutrifft; z. B. Gruppen mit mehr als 10 Zeilen."
 
-#: datacook/engine/ops/groups.py:768
+#: datacook/engine/ops/groups.py:777
 msgid "Aggregate"
 msgstr "Aggregat"
 
-#: datacook/engine/ops/groups.py:772
+#: datacook/engine/ops/groups.py:781
 msgid "Of column"
 msgstr "Der Spalte"
 
 #
-#: datacook/engine/ops/groups.py:779 datacook/engine/ops/rows.py:677
+#: datacook/engine/ops/groups.py:788 datacook/engine/ops/rows.py:677
 msgid "Comparison"
 msgstr "Vergleich"
 
-#: datacook/engine/ops/groups.py:794
+#: datacook/engine/ops/groups.py:803
 msgid "Choose the column to aggregate."
 msgstr "Die zu aggregierende Spalte wählen."
 
-#: datacook/engine/ops/groups.py:933
+#: datacook/engine/ops/groups.py:942
 msgid ""
 "Unknown name {name!r} in the condition: use size or <column>_<aggregate> "
 "({aggregates}), e.g. x_mean."
@@ -4273,11 +4272,11 @@ msgstr ""
 "Unbekannter Name {name!r} in der Bedingung: size oder <Spalte>_<Aggregat> "
 "verwenden ({aggregates}), z. B. x_mean."
 
-#: datacook/engine/ops/groups.py:973
+#: datacook/engine/ops/groups.py:982
 msgid "Filter groups by expression"
 msgstr "Gruppen per Ausdruck filtern"
 
-#: datacook/engine/ops/groups.py:975
+#: datacook/engine/ops/groups.py:984
 msgid ""
 "Keep whole groups for which a condition on their aggregates holds: size and "
 "<column>_<aggregate>, e.g. size > 10 and x_mean < 3."
@@ -4285,29 +4284,29 @@ msgstr ""
 "Ganze Gruppen behalten, für die eine Bedingung auf ihren Aggregaten gilt: "
 "size und <Spalte>_<Aggregat>, z. B. size > 10 and x_mean < 3."
 
-#: datacook/engine/ops/groups.py:985
+#: datacook/engine/ops/groups.py:994
 msgid "Condition"
 msgstr "Bedingung"
 
-#: datacook/engine/ops/groups.py:989
+#: datacook/engine/ops/groups.py:998
 msgid ""
 "Names: size (rows of the group) and <column>_<aggregate> with count, "
-"nunique, sum, mean, median, min, max, std, first, last or range, e.g. size "
-"> 10 and x_mean < 3 (pandas query syntax)."
+"nunique, sum, mean, median, min, max, std, first, last or range, e.g. size > "
+"10 and x_mean < 3 (pandas query syntax)."
 msgstr ""
 "Namen: size (Zeilen der Gruppe) und <Spalte>_<Aggregat> mit count, nunique, "
 "sum, mean, median, min, max, std, first, last oder range, z. B. size > 10 "
 "and x_mean < 3 (pandas-query-Syntax)."
 
-#: datacook/engine/ops/groups.py:1000
+#: datacook/engine/ops/groups.py:1009
 msgid "The condition is one line (no assignments)."
 msgstr "Die Bedingung ist eine Zeile (keine Zuweisungen)."
 
-#: datacook/engine/ops/groups.py:1110
+#: datacook/engine/ops/groups.py:1119
 msgid "Calculate per group"
 msgstr "Pro Gruppe berechnen"
 
-#: datacook/engine/ops/groups.py:1112
+#: datacook/engine/ops/groups.py:1121
 msgid ""
 "For each row a value of its group (mean, sum, range, ...) or within its "
 "group (share, z-score, rank, cumulative sum, difference to the previous "
@@ -4317,31 +4316,31 @@ msgstr ""
 "oder innerhalb ihrer Gruppe (Anteil, z-Wert, Rang, kumulierte Summe, "
 "Differenz zur vorigen Zeile, ...), in neuen Spalten."
 
-#: datacook/engine/ops/groups.py:1130
+#: datacook/engine/ops/groups.py:1139
 msgid "Rows back"
 msgstr "Zeilen zurück"
 
-#: datacook/engine/ops/groups.py:1131
+#: datacook/engine/ops/groups.py:1140
 msgid "How many rows back (negative: ahead)."
 msgstr "Wie viele Zeilen zurück (negativ: voraus)."
 
-#: datacook/engine/ops/groups.py:1137
+#: datacook/engine/ops/groups.py:1146
 msgid "Empty: _<function>, e.g. price_mean."
 msgstr "Leer: _<Funktion>, z. B. price_mean."
 
-#: datacook/engine/ops/groups.py:1230
+#: datacook/engine/ops/groups.py:1239
 msgid "correlation"
 msgstr "Korrelation"
 
-#: datacook/engine/ops/groups.py:1231
+#: datacook/engine/ops/groups.py:1240
 msgid "covariance"
 msgstr "Kovarianz"
 
-#: datacook/engine/ops/groups.py:1246
+#: datacook/engine/ops/groups.py:1255
 msgid "Correlation per group"
 msgstr "Korrelation pro Gruppe"
 
-#: datacook/engine/ops/groups.py:1248
+#: datacook/engine/ops/groups.py:1257
 msgid ""
 "A correlation (Pearson, Spearman, Kendall) or covariance matrix of the "
 "numeric columns for each group: one block of rows per group, with the keys."
@@ -4350,33 +4349,33 @@ msgstr ""
 "numerischen Spalten für jede Gruppe: ein Zeilenblock pro Gruppe, mit den "
 "Schlüsseln."
 
-#: datacook/engine/ops/groups.py:1258
+#: datacook/engine/ops/groups.py:1267
 msgid "Columns (empty: all numeric)"
 msgstr "Spalten (leer: alle numerischen)"
 
-#: datacook/engine/ops/groups.py:1262
+#: datacook/engine/ops/groups.py:1271
 msgid "Matrix"
 msgstr "Matrix"
 
-#: datacook/engine/ops/groups.py:1267 datacook/engine/ops/stats.py:52
+#: datacook/engine/ops/groups.py:1276 datacook/engine/ops/stats.py:52
 msgid "pearson: linear; spearman / kendall: rank correlation."
 msgstr "pearson: linear; spearman / kendall: Rangkorrelation."
 
-#: datacook/engine/ops/groups.py:1272 datacook/engine/ops/stats.py:190
+#: datacook/engine/ops/groups.py:1281 datacook/engine/ops/stats.py:190
 #: datacook/engine/ops/stats.py:213 datacook/engine/ops/timeseries.py:491
 #: datacook/engine/ops/timeseries.py:582
 msgid "Minimum values"
 msgstr "Mindestanzahl Werte"
 
-#: datacook/engine/ops/groups.py:1274
+#: datacook/engine/ops/groups.py:1283
 msgid "Pairs of values a result needs (empty: pandas' default)."
 msgstr "Wertepaare, die ein Ergebnis braucht (leer: Standard von pandas)."
 
-#: datacook/engine/ops/groups.py:1275 datacook/engine/ops/sources.py:163
+#: datacook/engine/ops/groups.py:1284 datacook/engine/ops/sources.py:163
 msgid "Default"
 msgstr "Standard"
 
-#: datacook/engine/ops/groups.py:1279 datacook/engine/ops/stats.py:169
+#: datacook/engine/ops/groups.py:1288 datacook/engine/ops/stats.py:169
 #: datacook/engine/ops/stats.py:191
 msgid "Delta degrees of freedom"
 msgstr "Delta der Freiheitsgrade"

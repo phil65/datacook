@@ -3,11 +3,14 @@
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+from cutepandas.pandasmodels import DataFrameHolder
+import numpy as np
 import pandas as pd
 from prettyqt.qt import QtCore
 import pytest
 
-from datacook.app.docks.groups import GROUPS_SLOT, GroupsDock
+from datacook.app import groupsteps
+from datacook.app.docks.groups import GROUPS_SLOT, MARKS_SLOT, GroupsDock
 from datacook.app.docks.recipes import RecipeController
 from datacook.engine.ops import groups, rows, sources
 from datacook.engine.ops.code import CustomCode
@@ -318,3 +321,79 @@ def test_invalid_keys_and_errors(qtbot, app, fake, dock) -> None:
     dock.set_options(by=[], window="1D")  # a window needs a time column
     dock.time_combo.setCurrentIndex(0)
     assert "time column needs a time window" in dock.status.text()
+
+
+# --- marks in the data view (cutepandas >= 0.8) ---------------------------------------------
+
+marks_needed = pytest.mark.skipif(
+    not hasattr(DataFrameHolder, "set_row_marks"), reason="cutepandas without row marks"
+)
+
+
+def _marked(qtbot, app: AppController, dock: GroupsDock) -> list[int]:
+    def done() -> bool:
+        drain(app)
+        return not app.jobs.is_running(MARKS_SLOT) and dock.marks() is not None
+
+    qtbot.waitUntil(done, timeout=3000)
+    return np.flatnonzero(dock.marks()).tolist()
+
+
+@marks_needed
+def test_selected_groups_are_marked_in_the_data_view(qtbot, app, fake, dock) -> None:
+    root = _root(app, fake)
+    dock.set_options(by=["region"], time_column="t", window="1D")
+    _wait(qtbot, app, dock)
+    n_undo = app.commands.undo_stack.count()
+    dock.select_rows([0, 5])  # East on Jan 1, West on Jan 3
+    assert _marked(qtbot, app, dock) == [0, 4]
+    keep = groups.GetGroups.apply(
+        groupsteps.keep(dock.table_keys, dock.selected()).record.params, FRAME
+    )
+    assert FRAME.index.get_indexer(keep.index).tolist() == [0, 4]  # the rows Keep keeps
+    assert app.commands.undo_stack.count() == n_undo  # display only: no step
+    assert len(fake) == 1
+    dock.view.clearSelection()
+    assert dock.marks() is None  # at once
+    dock.select_rows([0])
+    assert _marked(qtbot, app, dock) == [0]
+    dock.set_options(by=["region"])  # another table: selection and marks cleared
+    assert dock.marks() is None
+    _wait(qtbot, app, dock)
+    dock.select_rows([0])
+    assert _marked(qtbot, app, dock) == [0, 2, 5]
+    other = app.commands.add_node(rows.Head.record(n=3), (root,))
+    app.state.current = other  # another step: its frame has no marks
+    drain(app)
+    assert dock.marks() is None
+
+
+@marks_needed
+def test_data_view_scrolls_to_a_marked_row(qtbot, app, fake, dock) -> None:
+    from datacook.app.docks.dataview import DataView
+
+    view = DataView(app)
+    view.resize(500, 300)
+    qtbot.addWidget(view)
+    view.show()
+    root = app.commands.add_node(sources.InlineData.record(data={"region": ["East"]}))
+    big = pd.DataFrame({"region": ["East"] * 500 + ["West"] * 3, "x": range(503)})
+    fake.put(root, big)
+    drain(app)
+    app.state.current = root
+    drain(app)
+    dock.set_options(by=["region"])
+    _wait(qtbot, app, dock)
+    table = view.page.viewer.table_data
+    assert table.rowAt(0) == 0
+    dock.select_rows([1])  # West: the last rows
+    assert _marked(qtbot, app, dock) == [500, 501, 502]
+
+    def shown() -> bool:  # row 500 in the viewport (the end of the table: not at the top)
+        return table.rowAt(0) <= 500 <= table.rowAt(table.viewport().height() - 1)
+
+    qtbot.waitUntil(shown, timeout=2000)
+    model = view.page.model
+    color = model.data(model.index(500, 0), QtCore.Qt.ItemDataRole.BackgroundRole)
+    assert color == model.mark_color
+    assert model.data(model.index(499, 0), QtCore.Qt.ItemDataRole.BackgroundRole) is None

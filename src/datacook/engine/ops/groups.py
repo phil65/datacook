@@ -730,6 +730,15 @@ class GetGroups(base.Op):
         return base.Match(params, (var,), output)
 
 
+def group_rows(params: GetGroups.Params, frame: Frame) -> Any:
+    """The rows `params` keeps, as a NumPy boolean mask by row position.
+
+    Exactly `GetGroups`' rows, time windows included (the Groups dock marks them in the
+    data view).
+    """
+    return GetGroups.row_mask(params, frame).to_numpy(dtype=bool, na_value=False)
+
+
 def fresh_name(prefix: str, used: set[str]) -> str:
     """`prefix`, or `prefix2`, `prefix3`, ... if taken."""
     if prefix not in used:
