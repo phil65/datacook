@@ -20,7 +20,8 @@ def test_custom_agent_needs_one_target() -> None:
         CustomAgent(name="x")
     with pytest.raises(ValueError, match="command or a URL"):
         CustomAgent(name="x", command=("a",), url="https://x")
-    assert CustomAgent(name="x", command=("a", "b c")).target == "a 'b c'"
+    target = CustomAgent(name="x", command=("a", "b c")).target
+    assert agentconfig.split_command(target) == ["a", "b c"]
 
 
 def test_choice_and_settings_roundtrip() -> None:

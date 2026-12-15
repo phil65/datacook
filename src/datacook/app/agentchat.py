@@ -106,6 +106,12 @@ class ChatAdapter:
         self.context: tuple[int | None, int | None] = (None, None)
         self.cost: str = ""
         self.turn_tokens: int | None = None
+        self.sessions = 0
+        """Sessions started: the ACP ids (messages, tool calls) are unique per session only."""
+
+    def entry(self, kind: str, ident: str) -> str:
+        """The chat entry id of an ACP message / thought / tool call of the current session."""
+        return f"{self.sessions}/{kind}:{ident}"
 
     def reset(self) -> None:
         self.context = (None, None)
@@ -120,21 +126,21 @@ class ChatAdapter:
         kind = getattr(update, "session_update", None)
         match kind:
             case "agent_message_chunk":
-                self._chunk(f"agent:{update.message_id}", update.content, "assistant")
+                self._chunk(self.entry("agent", update.message_id), update.content, "assistant")
             case "agent_thought_chunk":
-                self._chunk(f"thought:{update.message_id}", update.content, "thinking")
+                self._chunk(self.entry("thought", update.message_id), update.content, "thinking")
             case "agent_message" | "agent_thought":
                 if is_set(update.content):
                     role = "assistant" if kind == "agent_message" else "thinking"
                     prefix = "agent" if role == "assistant" else "thought"
                     text = "".join(_text_of(c) for c in update.content or ())
-                    self.view.upsert_message(f"{prefix}:{update.message_id}", role, text)
+                    self.view.upsert_message(self.entry(prefix, update.message_id), role, text)
             case "state_update":
                 self.state(update)
             case "tool_call_update":
                 self.tool_call(update)
             case "tool_call_content_chunk":
-                entry = f"tool:{update.tool_call_id}"
+                entry = self.entry("tool", update.tool_call_id)
                 if entry in self.view:
                     self.view.update_tool_call(entry, append_output=self._tool_text(update.content))
             case "plan_update":
@@ -190,6 +196,7 @@ class ChatAdapter:
         state = update.state
         if state == "idle":
             self.chat.set_state("idle")
+            self.chat.set_placeholder_text(placeholder())
             if is_set(update.usage) and update.usage is not None:
                 self.turn_tokens = update.usage.total_tokens
                 self.footer()
@@ -212,9 +219,11 @@ class ChatAdapter:
             self.chat.set_state(state)
             if state == "requires_action":
                 self.chat.set_placeholder_text(str(_("Waiting for your answer above…")))
+            else:
+                self.chat.set_placeholder_text(placeholder())
 
     def tool_call(self, update: Any) -> None:
-        entry = f"tool:{update.tool_call_id}"
+        entry = self.entry("tool", update.tool_call_id)
         title = update.title if is_set(update.title) and update.title else None
         if title is None and entry not in self.view:
             name = update.name if is_set(update.name) and update.name else None
@@ -341,7 +350,10 @@ class AgentController(QtCore.QObject):
         self._http: Any = None
         """The "Serve to agents" server, when the agent gets the tools over HTTP."""
         self._watching = False
-        self._agent = app.state.settings.agent
+        self._agent = self._agent_key(app.state.settings)
+        self.session_id: str | None = None
+        """The chat's session: updates of another (an old one) are dropped."""
+        self._closing = False
         self._cancel_timer = QtCore.QTimer(self)
         self._cancel_timer.setSingleShot(True)
         self._cancel_timer.timeout.connect(self._cancel_timeout)
@@ -351,12 +363,7 @@ class AgentController(QtCore.QObject):
         app.commands.undo_stack.indexChanged.connect(self._refresh_cards)
         app.state.settings_changed.connect(self._on_settings)
         app.closing.connect(self.shutdown)
-
-    def attach_project(self, project: QtCore.QObject | None) -> None:
-        """Follow the project controller (it is installed after the docks are created)."""
-        signal = getattr(project, "path_changed", None)
-        if signal is not None:
-            signal.connect(self._on_project)
+        app.project_reset.connect(self._on_project)
 
     # --- tools ------------------------------------------------------------------------------
     def _mcp_server(self) -> Any:
@@ -401,15 +408,45 @@ class AgentController(QtCore.QObject):
         self.client.connect(resolve, self._cwd, name=name)
 
     def cancel(self) -> None:
+        self.pending.clear()
+        if self.phase != "session":  # still starting: nothing to cancel, stop it
+            self.stop_agent()
+            return
         self.client.cancel()
         self._cancel_timer.start(CANCEL_GRACE_MS)
 
-    def new_chat(self) -> None:
+    def _leave_session(self) -> None:
+        """The chat leaves its session (new chat, other project): idle, nothing pending."""
         if self.phase == "session":
+            if self.chat.get_state() != "idle":
+                self.client.cancel()
             self.client.close_session()
             self.phase = "connected"
-            self._watch_http(False)
+        self.session_id = None
+        self.tools = None
+        self._watch_http(False)
         self.pending.clear()
+        self._cancel_timer.stop()
+        self.chat.set_state("idle")
+        self.chat.set_placeholder_text(placeholder())
+        self.status_changed.emit()
+
+    def _stopped(self, text: str) -> None:
+        """The agent is being ended (its `Ended` event is ignored): say so, go idle."""
+        self.client.disconnect()
+        self.phase = "ended"
+        self.session_id = None
+        self.tools = None
+        self._watch_http(False)
+        self.pending.clear()
+        self._cancel_timer.stop()
+        self.chat.set_state("idle")
+        self.chat.set_placeholder_text(placeholder())
+        self.view.add_message("system", text)
+        self.status_changed.emit()
+
+    def new_chat(self) -> None:
+        self._leave_session()
         self._close_cards(str(_("Chat closed")))
         self.cards.clear()
         self.view.clear()
@@ -422,10 +459,12 @@ class AgentController(QtCore.QObject):
         """End the agent process (the next message starts it again)."""
         if self.phase in ("off", "ended"):
             return
-        self.client.disconnect()
+        self._stopped(str(_("The agent was stopped.")))
 
     def shutdown(self) -> None:
         """The window closes: end the agent and the client's thread."""
+        self._closing = True  # events still queued must not start anything (HTTP server)
+        self.relay.event.disconnect(self._on_event)
         self.client.close(pump=QtCore.QCoreApplication.processEvents)
         self.backend.close()
         self.phase = "off"
@@ -447,6 +486,8 @@ class AgentController(QtCore.QObject):
 
     # --- events -------------------------------------------------------------------------------
     def _on_event(self, event: object) -> None:
+        if self._closing:
+            return
         match event:
             case acpclient.Starting():
                 self.phase = "starting"
@@ -458,6 +499,8 @@ class AgentController(QtCore.QObject):
                 self._open_session()
             case acpclient.SessionStarted():
                 self.phase = "session"
+                self.session_id = event.session_id
+                self.adapter.sessions += 1
                 self.tools = event.tools
                 self._watch_http(event.tools == "http")
                 self.chat.set_commands(dict(event.commands))
@@ -482,12 +525,18 @@ class AgentController(QtCore.QObject):
                 self.auth_card(event)
             case acpclient.LoggedIn():
                 self.view.add_message("system", str(_("Logged in.")))
-                self._open_session()
+                if self.phase != "session":
+                    self._open_session()
             case acpclient.Update():
+                if event.session_id != self.session_id:
+                    return  # an old session's (new chat, other project)
                 if event.update.session_update == "state_update" and event.update.state == "idle":
                     self._cancel_timer.stop()
                 self.adapter.apply(event.update)
             case acpclient.PermissionAsked():
+                if event.request.session_id != self.session_id:
+                    self.client.answer(event.request_id, None)
+                    return
                 self.permission(event)
             case acpclient.PermissionClosed():
                 entry = f"permission:{event.request_id}"
@@ -558,17 +607,19 @@ class AgentController(QtCore.QObject):
         self.chat.set_state("idle")
 
     def ended(self, event: acpclient.Ended) -> None:
+        if event.expected:
+            return  # we stopped it (`_stopped` said so) or restarted it
         was = self.phase
         self.phase = "ended"
+        self.session_id = None
         self.tools = None
         self._watch_http(False)
+        self.pending.clear()
         self.chat.set_state("idle")
+        self.chat.set_placeholder_text(placeholder())
         self._cancel_timer.stop()
-        if event.expected or was == "starting":
-            # stopped by us; or it never started (`Failed` said why)
-            if event.expected and was == "session":
-                self.view.add_message("system", str(_("The agent was stopped.")))
-            return
+        if was == "starting":
+            return  # it never started: `Failed` said why
         title = str(_("{agent} stopped")).format(agent=self.agent_name or "?")
         text = ""
         if event.exit_code is not None:
@@ -628,7 +679,7 @@ class AgentController(QtCore.QObject):
         for method in terminal:
             text += "\n\n" + str(_("{method}: run `{command}` in a terminal.")).format(
                 method=method.name,
-                command=" ".join(part for part in (self._agent_command(), method.command) if part),
+                command=method.command or method.name,
             )
         card = ChatCard(
             str(_("{agent} needs a login")).format(agent=name), text, icon="mdi.account-key"
@@ -654,15 +705,6 @@ class AgentController(QtCore.QObject):
             card.add_action(str(_("Try again")), retry, primary=True)
         self.view.add_card(card)
         return card
-
-    def _agent_command(self) -> str:
-        settings = self.app.state.settings
-        parsed = agentconfig.parse_choice(settings.agent)
-        if parsed is not None and parsed[0] == agentconfig.CUSTOM:
-            agent = settings.custom_agents.get(parsed[1])
-            if agent is not None and agent.command:
-                return agentconfig.join_command(agent.command)
-        return ""
 
     def permission(self, event: acpclient.PermissionAsked) -> None:
         request = event.request
@@ -784,34 +826,40 @@ class AgentController(QtCore.QObject):
             entry.state = "closed"
 
     # --- app changes --------------------------------------------------------------------------
-    def _on_project(self, _path: object) -> None:
-        if self.app.commands.undo_stack.count():
-            return  # "Save as": the same work
+    def _on_project(self) -> None:
+        """File > New / Open: the session ends, the next message starts one in the new folder."""
         self._close_cards(str(_("Project closed")))
-        if self.phase == "session":
-            self.client.close_session()
-            self.phase = "connected"
-            self._watch_http(False)
+        had_session = self.phase == "session"
+        self._leave_session()
+        if had_session:
             self.view.add_message(
                 "system", str(_("Another project: your next message starts a new chat."))
             )
 
+    @staticmethod
+    def _agent_key(settings: Any) -> tuple[str | None, object]:
+        """The choice and, for a custom agent, its definition (an edit restarts it too)."""
+        parsed = agentconfig.parse_choice(settings.agent)
+        custom = None
+        if parsed is not None and parsed[0] == agentconfig.CUSTOM:
+            custom = settings.custom_agents.get(parsed[1])
+        return settings.agent, custom
+
     def _on_settings(self, settings: Any) -> None:
-        if settings.agent == self._agent:
+        key = self._agent_key(settings)
+        if key == self._agent:
             return
-        self._agent = settings.agent
+        self._agent = key
         self.agent_name = agentconfig.choice_name(settings)
         if "welcome" in self.view and settings.agent:
             self.view.remove("welcome")
             self.welcome()
         if self.phase not in ("off", "ended"):
-            self.client.disconnect()
-            self.view.add_message(
-                "system",
-                str(_("Switched to {agent}: it starts with your next message.")).format(
-                    agent=self.agent_name or "?"
-                ),
-            )
+            if self.agent_name:
+                text = _("Switched to {agent}: it starts with your next message.")
+            else:
+                text = _("No agent chosen: the agent was stopped.")
+            self._stopped(str(text).format(agent=self.agent_name))
         self.status_changed.emit()
 
     def _cancel_timeout(self) -> None:
@@ -974,7 +1022,6 @@ class AgentChat(QtWidgets.QWidget):
         return dialog
 
     def _open_link(self, url: str) -> None:
-        if url.startswith(("http://", "https://", "file:")):
+        # web links only: a link from the agent must not open (run) a local or UNC file
+        if url.startswith(("http://", "https://")):
             QtGui.QDesktopServices.openUrl(QtCore.QUrl(url))
-        elif pathlib.Path(url).is_absolute():
-            QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(url))

@@ -75,9 +75,6 @@ def install(app: AppController, window: MainWindow) -> None:
     dock = window.docks.get(DOCK_ID)
     if dock is None:
         return
-    controller = getattr(window.widgets.get(DOCK_ID), "controller", None)
-    if controller is not None:
-        controller.attach_project(getattr(window, "project", None))
     action = QtGui.QAction(window)
     action.setObjectName("action-agent-chat")
     action.setShortcut(QtGui.QKeySequence("Ctrl+Shift+A"))

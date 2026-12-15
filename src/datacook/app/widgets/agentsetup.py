@@ -486,7 +486,7 @@ class AgentSetupDialog(QtWidgets.QDialog):
             escape(agent.description),
             escape(how),
         ]
-        if agent.repository:
+        if agent.repository and agent.repository.startswith(("https://", "http://")):
             url = escape(agent.repository, quote=True)
             parts.append(f'<a href="{url}">{escape(agent.repository)}</a>')
         return "<br>".join(parts)

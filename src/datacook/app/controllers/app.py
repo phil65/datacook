@@ -44,6 +44,8 @@ class AppController(QtCore.QObject):
     """The set of running jobs changed (`jobs.running_ids()`, job indicator)."""
     message_posted = QtCore.Signal(object)
     """(Message) from `notify()`; node errors come from `bridge.node_error`."""
+    project_reset = QtCore.Signal()
+    """`new_project()` emptied the tree and the undo history (File > New / Open)."""
     closing = QtCore.Signal()
     """`close()` began: docks stop what they run themselves (the console's process)."""
     code_review_requested = QtCore.Signal()
@@ -122,6 +124,7 @@ class AppController(QtCore.QObject):
         # Deliver the removals now: a project load right after re-adds the same ids, and a
         # removal drained later would hit the re-added nodes (selection, pins, tree).
         self.bridge.flush()
+        self.project_reset.emit()
 
     # --- lifecycle ---------------------------------------------------------------------
     def close(self) -> None:

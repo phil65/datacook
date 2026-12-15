@@ -32,6 +32,7 @@ import concurrent.futures
 from contextlib import AsyncExitStack, suppress
 from dataclasses import dataclass
 import logging
+import os
 import threading
 import time
 from typing import TYPE_CHECKING, Any, cast
@@ -80,8 +81,9 @@ logger = logging.getLogger(__name__)
 
 INITIALIZE_TIMEOUT = 120.0
 """Seconds to wait for `initialize` (npx / uvx may download the agent first)."""
-CLOSE_TIMEOUT = 6.0
-"""Seconds `close()` waits for the agent to end (stdio transport: 2 s, then terminate)."""
+CLOSE_TIMEOUT = 12.0
+"""Seconds `close()` waits for the agent to end (`session/close` 2 s; the stdio transport's
+shielded teardown: flush, graceful exit and terminate, 2 s each)."""
 STDERR_LINES = 20
 MCP_SERVER_NAME = "datacook"
 AUTH_REQUIRED = -32000
@@ -138,6 +140,7 @@ class Update:
     """A `session/update` of the current session (the v2 model: `aclientp.schema.v2`)."""
 
     update: Any
+    session_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -190,6 +193,7 @@ class AcpClient:
         self._lock = threading.Lock()
         # loop-thread state
         self._serve_task: asyncio.Task[None] | None = None
+        self._start_lock = asyncio.Lock()
         self._stop: asyncio.Event | None = None
         self._stopping = False
         self._conn: ClientSideConnection | None = None
@@ -225,7 +229,9 @@ class AcpClient:
             return self._loop
 
     def _submit(self, coro: Coroutine[Any, Any, Any]) -> concurrent.futures.Future[Any]:
-        return asyncio.run_coroutine_threadsafe(coro, self._ensure_loop())
+        future = asyncio.run_coroutine_threadsafe(coro, self._ensure_loop())
+        future.add_done_callback(_log_failure)
+        return future
 
     def _send(self, event: object) -> None:
         try:
@@ -315,7 +321,7 @@ class AcpClient:
         if loop is None or thread is None:
             return
         future = asyncio.run_coroutine_threadsafe(self._shutdown(), loop)
-        deadline = time.monotonic() + timeout
+        deadline = time.monotonic() + timeout + 4  # `_shutdown` may outlast `timeout` a bit
         while not future.done() and time.monotonic() < deadline:
             if pump is not None:
                 pump()
@@ -335,13 +341,14 @@ class AcpClient:
         cwd: pathlib.Path,
         name: str | None,
     ) -> None:
-        if self.running:
-            await self._shutdown()
-        self._stop = asyncio.Event()
-        self._stopping = False
-        self._serve_task = asyncio.create_task(
-            self._serve(source, cwd, name), name="datacook-agent"
-        )
+        async with self._start_lock:  # one agent at a time, also for overlapping calls
+            if self.running:
+                await self._shutdown()
+            self._stop = asyncio.Event()
+            self._stopping = False
+            self._serve_task = asyncio.create_task(
+                self._serve(source, cwd, name), name="datacook-agent"
+            )
 
     async def _serve(
         self,
@@ -359,6 +366,8 @@ class AcpClient:
             if launch is None:
                 launch = await cast("Callable[[], Awaitable[Launch]]", source)()
             self._launch = launch
+            if self._stopping:
+                return
             async with AsyncExitStack() as stack:
                 if launch.url:
                     from aclientp.ws_transport import connect_remote_transport
@@ -370,9 +379,11 @@ class AcpClient:
                     from aclientp.transports import spawn_stdio_transport
 
                     program, *args = launch.command
+                    # the user's environment (API keys, ...), not aclientp's trimmed default
+                    env = {**os.environ, **launch.env}
                     reader, writer, process = await stack.enter_async_context(
                         spawn_stdio_transport(
-                            program, *args, env=launch.env, cwd=cwd, on_stderr=stderr.append
+                            program, *args, env=env, cwd=cwd, on_stderr=stderr.append
                         )
                     )
                 writer, reader = wrap_v1_compat(writer, reader)
@@ -396,8 +407,12 @@ class AcpClient:
                     )
                     self._registration = registration
                     stack.push_async_callback(registration.dispose)
+                if self._stopping:
+                    return
                 self._conn = conn
-                self._send(Connected(agent_name(init), init.info.version, transports, auth(init)))
+                self._send(
+                    Connected(agent_name(init), init.info.version, transports, auth(init, launch))
+                )
                 closed = asyncio.create_task(conn.wait_closed())
                 stopped = asyncio.create_task(stop.wait())
                 try:
@@ -458,7 +473,7 @@ class AcpClient:
             response = await conn.new_session(request)
         except RequestError as e:
             if e.code == AUTH_REQUIRED:
-                self._send(AuthRequired(error_text(e), auth(self._init)))
+                self._send(AuthRequired(error_text(e), auth(self._init, self._launch)))
             else:
                 self._send(Failed("session", error_text(e)))
             return
@@ -484,7 +499,7 @@ class AcpClient:
             await conn.prompt(request)
         except RequestError as e:
             if e.code == AUTH_REQUIRED:
-                self._send(AuthRequired(error_text(e), auth(self._init)))
+                self._send(AuthRequired(error_text(e), auth(self._init, self._launch)))
             else:
                 self._send(Failed("prompt", error_text(e)))
         except Exception as e:  # noqa: BLE001
@@ -528,12 +543,15 @@ class AcpClient:
         self._stopping = True
         if self._stop is not None:
             self._stop.set()
-        try:
-            await asyncio.wait_for(asyncio.shield(task), CLOSE_TIMEOUT - 1)
-        except TimeoutError:
+        if self._init is None:
+            # still starting (registry, download, `initialize`): nothing to close gracefully;
+            # the transport's teardown is shielded, so cancelling still ends the process
             task.cancel()
-            with suppress(BaseException):
-                await task
+        # `asyncio.wait` neither raises the task's cancellation nor cancels the task
+        await asyncio.wait({task}, timeout=CLOSE_TIMEOUT - 3)
+        if not task.done():
+            task.cancel()
+            await asyncio.wait({task}, timeout=CLOSE_TIMEOUT)
 
     def _close_permissions(self) -> None:
         for request_id, future in list(self._permissions.items()):
@@ -544,7 +562,7 @@ class AcpClient:
     # --- called by the handler (loop thread) ----------------------------------------------
     def _on_update(self, params: UpdateSessionNotification) -> None:
         if params.session_id == self.session_id:
-            self._send(Update(params.update))
+            self._send(Update(params.update, params.session_id))
 
     async def _on_permission(self, params: RequestPermissionRequest) -> RequestPermissionResponse:
         request_id = uuid.uuid4().hex
@@ -555,7 +573,8 @@ class AcpClient:
             option = await future
         finally:
             self._permissions.pop(request_id, None)
-            if not future.done() or future.result() is None:
+            # withdrawn by the agent (this task cancelled) or answered "cancelled"
+            if not future.done() or future.cancelled() or future.result() is None:
                 self._send(PermissionClosed(request_id))
         if option is None:
             return RequestPermissionResponse(outcome=CancelledPermissionOutcome())
@@ -582,14 +601,19 @@ class _Handler(Client):
         return (await self.provider.handle_request(self.conn, params)).to_v2()
 
 
+def _log_failure(future: concurrent.futures.Future[Any]) -> None:
+    if not future.cancelled() and (error := future.exception()) is not None:
+        logger.error("agent dock: a call failed", exc_info=error)
+
+
 # --- texts ----------------------------------------------------------------------------------
 def agent_name(init: InitializeResponse) -> str:
     info = init.info
     return info.title if is_set(info.title) and info.title else info.name
 
 
-def auth(init: InitializeResponse | None) -> tuple[AuthMethod, ...]:
-    """The agent's auth methods (from `initialize`)."""
+def auth(init: InitializeResponse | None, launch: Launch | None) -> tuple[AuthMethod, ...]:
+    """The agent's auth methods (from `initialize`); terminal ones with the full command."""
     if init is None or not is_set(init.auth_methods):
         return ()
     methods = []
@@ -602,10 +626,18 @@ def auth(init: InitializeResponse | None) -> tuple[AuthMethod, ...]:
                 name=method.name,
                 description=description if is_set(description) and description else "",
                 kind=getattr(method, "type", "agent"),
-                command=" ".join(args) if is_set(args) and args else "",
+                command=terminal_command(launch, args if is_set(args) and args else ()),
             )
         )
     return tuple(methods)
+
+
+def terminal_command(launch: Launch | None, args: Any) -> str:
+    """The agent's command line with a terminal auth method's arguments."""
+    from datacook.app.agentconfig import join_command
+
+    base = list(launch.command) if launch is not None and launch.command else []
+    return join_command([*base, *args]) if base or args else ""
 
 
 def command_pairs(commands: Any) -> tuple[tuple[str, str], ...]:

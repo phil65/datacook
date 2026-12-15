@@ -139,7 +139,7 @@ def test_streaming_and_session_updates(window: MainWindow, qtbot) -> None:
     wait_idle(qtbot, dock)
     view = dock.view
     assert view.get_role(view.get_ids()[0]) == "user"
-    assert "thought:thought-1" in view
+    assert dock.controller.adapter.entry("thought", "thought-1") in view
     assert "plan" in view
     assert dock.chat.get_title() == "Greetings"
     assert dock.chat.input.get_commands() == ["summary", "clean"]
@@ -160,7 +160,7 @@ def test_tool_batch_keep_and_undo(window: MainWindow, qtbot, tmp_path: pathlib.P
     permission = cards(dock, PermissionCard)[0]
     assert permission.get_title() == "Add 2 steps to the project?"
     assert dock.chat.get_state() == "requires_action"
-    tool = dock.view.get_widget("tool:call-batch")
+    tool = dock.view.get_widget(dock.controller.adapter.entry("tool", "call-batch"))
     assert isinstance(tool, ToolCallCard)
     button(permission, "chat_permission_allow").click()
     qtbot.waitUntil(lambda: len(cards(dock, ChatCard)) > 1, timeout=TIMEOUT)
@@ -231,7 +231,7 @@ def test_permission_rejected(window: MainWindow, qtbot, tmp_path: pathlib.Path) 
     wait_text(qtbot, dock, "I did not add the steps")
     wait_idle(qtbot, dock)
     assert len(window.app.session.nodes()) == 1
-    tool = dock.view.get_widget("tool:call-batch")
+    tool = dock.view.get_widget(dock.controller.adapter.entry("tool", "call-batch"))
     assert isinstance(tool, ToolCallCard)
     assert tool.get_status() == "failed"
 
@@ -347,7 +347,7 @@ def test_agent_ends_with_the_window(make_window, qtbot, tmp_path: pathlib.Path) 
     wait_text(qtbot, dock, "fake agent")
     me = psutil.Process(os.getpid())
     agents = [p for p in me.children(recursive=True) if "fake_acp_agent" in " ".join(p.cmdline())]
-    assert len(agents) == 1
+    assert agents  # Windows: the venv's python.exe launcher and the real interpreter
     window.close()
     assert not dock.controller.client.running
     _gone, alive = psutil.wait_procs(agents, timeout=5)
@@ -497,3 +497,19 @@ def test_without_the_extra(qapp, monkeypatch: pytest.MonkeyPatch) -> None:
         assert "datacook-app[agents]" in widget.label.text()
     finally:
         win.close()
+
+
+def test_editing_the_active_agent_restarts_it(window: MainWindow, qtbot) -> None:
+    dock = chat_dock(window)
+    send(dock, "hello")
+    wait_text(qtbot, dock, "fake agent")
+    wait_idle(qtbot, dock)
+    agents = dict(window.app.state.settings.custom_agents)
+    agents["fake"] = agents["fake"].model_copy(update={"name": "Fake 2"})
+    window.app.state.update_settings(custom_agents=agents)
+    assert dock.controller.phase == "ended"  # at once: the next message starts the new one
+    assert "Switched to Fake 2" in transcript(dock)
+    send(dock, "hello")
+    qtbot.waitUntil(lambda: transcript(dock).count("fake agent") == 2, timeout=TIMEOUT)
+    window.app.state.update_settings(agent=None)
+    assert "No agent chosen" in transcript(dock)
