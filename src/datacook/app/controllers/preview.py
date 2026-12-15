@@ -5,9 +5,10 @@ pin the inputs. The params form calls `set_params` (it debounces itself); one pr
 runs at a time in the "preview" job slot, edits during a running job replace the pending
 params ("latest wins"), and the pending params start when the job ends. A result goes to
 the preview slot (a head of `settings.preview_rows` rows) and `AppState.display` becomes
-"preview". `commit()` pushes `EditParamsCommand` / `AddNodeCommand`; the preview head stays
-on screen ("computing full result…") until the current slot shows the committed result of
-the current generation, then the display goes back to "node" and the preview closes.
+"preview". `commit()` edits or adds the step (`CommandController.edit_params` /
+`add_node`); the preview head stays on screen ("computing full result…") until the
+current slot shows the committed result of the current generation, then the display goes
+back to "node" and the preview closes.
 
 Edits of the inputs (undo, an ancestor's params, code) re-run the preview; a changed target
 (edit mode, e.g. undo) reloads the spec's params from the session (the form follows

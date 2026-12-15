@@ -135,6 +135,61 @@ def test_macro_is_one_undo_step(app: AppController, fake: FakeSession) -> None:
     assert len(fake) == 0
 
 
+def test_comment_edits_merge_but_not_into_a_rename(app: AppController, fake: FakeSession) -> None:
+    root = app.commands.add_node(sources.InlineData.record(data={"a": [1]}))
+    app.commands.set_comment(root, "n")
+    app.commands.set_comment(root, "note")
+    app.commands.rename(root, "x")
+    app.commands.set_comment(root, "other")
+    assert app.commands.undo_stack.count() == 4  # add, comment (merged), rename, comment
+    app.commands.undo()
+    app.commands.undo()
+    node = fake.get(root)
+    assert node is not None
+    assert (node.name, node.comment) == (None, "note")
+
+
+def test_undo_and_redo_mixed_steps_in_order(app: AppController, fake: FakeSession) -> None:
+    """Each undo restores the tree before its step (records, names, ids); redo repeats it."""
+    root = app.commands.add_node(sources.InlineData.record(data={"a": [1, 2]}), name="data")
+    head = app.commands.add_node(rows.Head.record(n=2), [root])
+    tail = app.commands.add_node(rows.Tail.record(n=1), [head])
+    app.commands.edit_params(head, rows.Head.record(n=1))
+    app.commands.rename(head, "first")
+    app.commands.remove_step(head)
+    app.commands.remove_subtree(tail)
+    states = []
+    for _ in range(7):
+        states.append([(n.id, n.parents, n.record, n.name) for n in fake.nodes()])
+        app.commands.undo()
+    assert len(fake) == 0
+    for state in reversed(states):
+        app.commands.redo()
+        assert [(n.id, n.parents, n.record, n.name) for n in fake.nodes()] == state
+
+
+def test_a_user_rename_does_not_merge_into_an_agent_batch(
+    app: AppController, fake: FakeSession
+) -> None:
+    from datacook.engine import edits
+
+    root = app.commands.add_node(sources.InlineData.record(data={"a": [1]}))
+    batch = [edits.EditStep(root, name="agent")]
+    edits.apply_all(fake, batch)
+    command = app.commands.push_applied(batch, "Agent changes")
+    app.commands.rename(root, "mine")
+    assert app.commands.undo_stack.count() == 3
+    app.commands.undo()
+    assert app.commands.undo_stack.command(1) is command
+    node = fake.get(root)
+    assert node is not None
+    assert node.name == "agent"
+    app.commands.undo()
+    node = fake.get(root)
+    assert node is not None
+    assert node.name is None
+
+
 # --- real engine -------------------------------------------------------------------------
 
 

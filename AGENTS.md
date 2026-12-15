@@ -81,7 +81,8 @@ feature without a row saying where it went or which owner decision dropped it. O
     listed as code.
   - `edits.py`: tree edits that can be reverted (`AddStep`, `EditStep`, `RemoveSubtree`,
     `RemoveStep`; `apply_all` reverts the applied ones when one fails): the agent server's
-    all-or-nothing batches, one undo step in the app (`commands.EditsCommand`).
+    all-or-nothing batches, and every undo step of the app (`commands.EditsCommand`: one user
+    action or one agent batch).
   - `recipes.py`: recipes (op records with relative inputs, `.datacookrecipe` JSON, versioned),
     create from a path / subtree, `plan` / `apply` / `apply_many` / `import_files`, merge,
     `RecipeLibrary` (folder of recipe files). Required columns come from

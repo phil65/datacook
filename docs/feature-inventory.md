@@ -235,7 +235,7 @@ ported, its open part is in the list below. The old op catalogue (95 method clas
 | Show code of one step (Ctrl+Return) / code to build the dataset (Shift+Return) | `actions/historyactions.py` | ported: Code dock (current step highlighted, `docks/code.py`), Export script |
 | Edit the code of a step | `actions/recipeactions.py` | planned (WP3.2 editable code pane); params: "Edit step…" (Ctrl+E) ported |
 | Replay history up to here | `actions/historyactions.py` | ported: steps compute on demand, "Recompute" overlay |
-| Remove one step, re-attach its children | `actions/historyactions.py`, `core/history.py` | ported: "Delete step (keep following steps)" (Shift+Del, tree context menu; `Session.remove_step` / `reparent`, rules in `engine/restructure.py`, undoable `RemoveStepCommand`); refused for sources and merges |
+| Remove one step, re-attach its children | `actions/historyactions.py`, `core/history.py` | ported: "Delete step (keep following steps)" (Shift+Del, tree context menu; `Session.remove_step` / `reparent`, rules in `engine/restructure.py`, undoable: `engine/edits.RemoveStep`); refused for sources and merges |
 | Merge selected steps / collapse all | `actions/historyactions.py` | open (O6, rest) |
 | Show YAML of a history | `actions/historyactions.py` | open (O17) |
 | Add as recipe / collapse and add as recipe | `actions/historyactions.py` | ported differently: Steps > Recipes / tree context menu "Save steps up to here as recipe…", "Save step and following steps as recipe…" (op records, no code collapse; `app/docks/recipes.py`) |

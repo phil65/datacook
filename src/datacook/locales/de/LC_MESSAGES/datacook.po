@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: 1.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 10:12+0100\n"
+"POT-Creation-Date: 2026-12-15 10:28+0100\n"
 "PO-Revision-Date: 2026-11-25 12:00+0100\n"
 "Last-Translator: Philipp Temminghoff <philipptemminghoff@gmail.com>\n"
 "Language-Team: Philipp Temminghoff <philipptemminghoff@gmail.com>\n"
@@ -493,49 +493,49 @@ msgstr "{path} ist ein Ordner: bitte die Dateien darin öffnen"
 msgid "Only one project can be open: opening {path}"
 msgstr "Es kann nur ein Projekt offen sein: {path} wird geöffnet"
 
-#: datacook/app/commands.py:69
+#: datacook/app/controllers/command.py:63
 msgid "Add step"
 msgstr "Schritt hinzufügen"
 
-#: datacook/app/commands.py:95 datacook/app/docks/nodetree.py:684
+#: datacook/app/controllers/command.py:67 datacook/app/docks/nodetree.py:684
 #: datacook/app/docks/nodetree.py:692
 msgid "Delete step"
 msgstr "Schritt löschen"
 
-#: datacook/app/commands.py:127 datacook/app/docks/nodetree.py:686
+#: datacook/app/controllers/command.py:75 datacook/app/docks/nodetree.py:686
 #: datacook/app/docks/nodetree.py:693
 msgid "Delete step (keep following steps)"
 msgstr "Schritt löschen (folgende Schritte behalten)"
 
-#: datacook/app/commands.py:158
+#: datacook/app/controllers/command.py:81
 msgid "Edit step"
 msgstr "Schritt bearbeiten"
 
-#: datacook/app/commands.py:218
+#: datacook/app/controllers/command.py:92
 msgid "Rename step"
 msgstr "Schritt umbenennen"
 
-#: datacook/app/commands.py:229
+#: datacook/app/controllers/command.py:97
 msgid "Edit comment"
 msgstr "Kommentar bearbeiten"
 
-#: datacook/app/controllers/command.py:97 datacook/mcp/plottools.py:182
+#: datacook/app/controllers/command.py:106 datacook/mcp/plottools.py:182
 msgid "Save plot"
 msgstr "Diagramm speichern"
 
-#: datacook/app/controllers/command.py:110 datacook/mcp/plottools.py:182
+#: datacook/app/controllers/command.py:119 datacook/mcp/plottools.py:182
 msgid "Edit plot"
 msgstr "Diagramm bearbeiten"
 
-#: datacook/app/controllers/command.py:120 datacook/mcp/plottools.py:217
+#: datacook/app/controllers/command.py:127 datacook/mcp/plottools.py:217
 msgid "Delete plot"
 msgstr "Diagramm löschen"
 
-#: datacook/app/controllers/preview.py:175
+#: datacook/app/controllers/preview.py:176
 msgid "computing full result…"
 msgstr "vollständiges Ergebnis wird berechnet…"
 
-#: datacook/app/controllers/preview.py:212
+#: datacook/app/controllers/preview.py:213
 msgid "updating…"
 msgstr "wird aktualisiert…"
 
