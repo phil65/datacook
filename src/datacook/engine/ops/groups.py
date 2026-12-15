@@ -372,6 +372,10 @@ class GetGroups(base.Op):
 
     Key values are typed per key (`key_types`, see `ops.scalars`; a window's label is a
     timestamp). Rows with a missing key are in no group: kept when dropping groups.
+
+    `drop_keys`: the key columns are dropped from the result (`.drop(columns=["k", "s"])`
+    after the mask; a time column stays, it is not a key column). Without key columns (only
+    a time window) there is nothing to drop: normalised to False.
     """
 
     id = "get_groups"
@@ -402,6 +406,19 @@ class GetGroups(base.Op):
             json_schema_extra={"section": base.MORE_OPTIONS},
         )
         invert: bool = Field(False, title=N_("Drop these groups (keep the others)"))
+        drop_keys: bool = Field(
+            False,
+            title=N_("Without the key columns"),
+            description=N_("Drop the key columns from the result (a time column stays)."),
+        )
+
+        @model_validator(mode="before")
+        @classmethod
+        def _nothing_to_drop(cls, data: Any) -> Any:
+            """`drop_keys` without key columns (only a time window) is False."""
+            if isinstance(data, dict) and data.get("drop_keys") and not data.get("by"):
+                return {**data, "drop_keys": False}
+            return data
 
         @model_validator(mode="before")
         @classmethod
@@ -486,14 +503,21 @@ class GetGroups(base.Op):
         return ~mask if params.invert else mask
 
     @classmethod
+    def row_mask(cls, params: Params, frame: Frame) -> Any:
+        """The rows of the chosen groups (inverted for `invert`): a boolean Series."""
+        return cls._mask(params, frame)
+
+    @classmethod
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
         frame = inputs[0]
-        return rows.filtered(frame, cls._mask(params, frame))
+        out = rows.filtered(frame, cls._mask(params, frame))
+        return out.drop(columns=params.by) if params.drop_keys else out
 
     @classmethod
     def apply_head(cls, params: Params, n: int, *inputs: Frame) -> Frame | None:
         frame = inputs[0]
-        return frames.mask_head(frame, cls._mask(params, frame), n)
+        out = frames.mask_head(frame, cls._mask(params, frame), n)
+        return out.drop(columns=params.by) if out is not None and params.drop_keys else out
 
     @classmethod
     def _key_codes(cls, params: Params, *, tuples: bool) -> list[str]:
@@ -513,24 +537,25 @@ class GetGroups(base.Op):
     ) -> str:
         var = inputs[0]
         invert = "~" if params.invert else ""
+        tail = f".drop(columns={base.literal(params.by)})" if params.drop_keys else ""
         if params.time_column is None:
             head = f"{invert}pd.MultiIndex.from_frame({var}[{base.literal(params.by)}]).isin"
             keys = cls._key_codes(params, tuples=True)
-            line = f"{output} = {var}[{head}([{', '.join(keys)}])]"
+            line = f"{output} = {var}[{head}([{', '.join(keys)}])]{tail}"
             if len(line) <= base.LINE_LENGTH:
                 return line
             inner = "".join(f"        {key},\n" for key in keys)
-            return f"{output} = {var}[\n    {head}([\n{inner}    ])\n]"
+            return f"{output} = {var}[\n    {head}([\n{inner}    ])\n]{tail}"
         first = f"{local} = {var}.groupby({keys_code(params)})"
         keys = cls._key_codes(params, tuples=False)
         found = f"{local}.size().index.isin"
         numbers = f"{found}([{', '.join(keys)}]).nonzero()[0]"
-        line = f"{output} = {var}[{invert}{local}.ngroup().isin({numbers})]"
+        line = f"{output} = {var}[{invert}{local}.ngroup().isin({numbers})]{tail}"
         if len(line) > base.LINE_LENGTH:
             inner = "".join(f"            {key},\n" for key in keys)
             line = (
                 f"{output} = {var}[\n    {invert}{local}.ngroup().isin(\n"
-                f"        {found}([\n{inner}        ]).nonzero()[0]\n    )\n]"
+                f"        {found}([\n{inner}        ]).nonzero()[0]\n    )\n]{tail}"
             )
         return f"{first}\n{line}"
 
@@ -572,7 +597,12 @@ class GetGroups(base.Op):
 
     @classmethod
     def _params(
-        cls, fields: Mapping[str, Any], keys: Any, types: list[scalars.ValueType], invert: bool
+        cls,
+        fields: Mapping[str, Any],
+        keys: Any,
+        types: list[scalars.ValueType],
+        invert: bool,
+        drop_keys: bool,
     ) -> Params | None:
         try:
             return cls.Params.model_validate({
@@ -580,9 +610,28 @@ class GetGroups(base.Op):
                 "keys": keys,
                 "key_types": None if all(t == "value" for t in types) else types,
                 "invert": invert,
+                "drop_keys": drop_keys,
             })
         except ValueError:
             return None
+
+    @staticmethod
+    def _dropped(value: ast.expr) -> tuple[ast.expr, bool]:
+        """`(frame[mask], True)` of `frame[mask].drop(columns=[...])`, else `(value, False)`.
+
+        The dropped columns are not checked here: `confirm` / `same_block` compare the
+        regenerated code (the key columns) with the statement.
+        """
+        if (
+            isinstance(value, ast.Call)
+            and isinstance(value.func, ast.Attribute)
+            and value.func.attr == "drop"
+            and isinstance(value.func.value, ast.Subscript)
+            and not value.args
+            and [kw.arg for kw in value.keywords] == ["columns"]
+        ):
+            return value.func.value, True
+        return value, False
 
     @staticmethod
     def _inverted(mask: ast.expr) -> tuple[ast.expr, bool] | None:
@@ -598,6 +647,7 @@ class GetGroups(base.Op):
         if assign is None:
             return None
         output, value = assign
+        value, drop_keys = cls._dropped(value)
         found = _frame_mask(value, bound)
         if found is None or (inverted := cls._inverted(found[1])) is None:
             return None
@@ -626,7 +676,7 @@ class GetGroups(base.Op):
         typed = cls._typed_keys(items, None)
         if not isinstance(by, list) or typed is None:
             return None
-        params = cls._params({"by": by}, typed[0], typed[1], invert)
+        params = cls._params({"by": by}, typed[0], typed[1], invert, drop_keys)
         if params is None:
             return None
         return series.confirm(cls, params, [var], output, stmt)
@@ -653,6 +703,7 @@ class GetGroups(base.Op):
         var = grouped_expr.func.value.id
         fields = _keys_from(grouped_expr.args[0])
         output, value = second
+        value, drop_keys = cls._dropped(value)
         found = _frame_mask(value, bound)
         if fields is None or found is None or found[0] != var:
             return None
@@ -664,7 +715,7 @@ class GetGroups(base.Op):
         typed = cls._typed_keys(lists[0], None if n > 1 else 1)
         if typed is None:
             return None
-        params = cls._params(fields, typed[0], typed[1], inverted[1])
+        params = cls._params(fields, typed[0], typed[1], inverted[1], drop_keys)
         if params is None or not base.same_block(
             stmts, cls.to_code(params, [var], output, local=local)
         ):

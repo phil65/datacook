@@ -254,6 +254,17 @@ CASES = {
             "invert": True,
         },
     ),
+    "get_groups_window_without_keys": (
+        groups.GetGroups,
+        {
+            "by": ["g"],
+            "time_column": "t",
+            "freq": "1min",
+            "keys": [["a", "2024-03-31 03:00:00+02:00"]],
+            "key_types": ["value", "timestamp"],
+            "drop_keys": True,
+        },
+    ),
     "get_groups_timestamp": (
         groups.GetGroups,
         {
@@ -480,6 +491,16 @@ GOLDEN = {
         "        ]).nonzero()[0]\n"
         "    )\n"
         "]"
+    ),
+    "get_groups_window_without_keys": (
+        'groups = df.groupby(["g", pd.Grouper(key="t", freq="1min")])\n'
+        "df = df[\n"
+        "    groups.ngroup().isin(\n"
+        "        groups.size().index.isin([\n"
+        '            ("a", pd.Timestamp("2024-03-31 03:00:00+02:00")),\n'
+        "        ]).nonzero()[0]\n"
+        "    )\n"
+        '].drop(columns=["g"])'
     ),
     "get_groups_timestamp": (
         "df = df[\n"

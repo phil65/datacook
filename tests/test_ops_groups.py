@@ -44,6 +44,45 @@ def test_get_groups_keeps_row_order(df: pd.DataFrame) -> None:
     assert dropped["x"].tolist() == [1.0, 3.0, 5.0]  # a missing key is in no group: kept
 
 
+def test_get_groups_without_keys(df: pd.DataFrame) -> None:
+    params = groups.GetGroups.Params(by=["g", "h"], keys=[["b", 1]], drop_keys=True)
+    out = groups.GetGroups.apply(params, df)
+    assert out.columns.tolist() == ["x"]
+    assert out["x"].tolist() == [10.0, 20.0]
+    assert groups.GetGroups.apply_head(params, 1, df).columns.tolist() == ["x"]
+    data = time_frame()
+    window = groups.GetGroups.Params(
+        by=["g"],
+        time_column="t",
+        freq="1min",
+        keys=[["a", "2024-03-31 03:00:00+02:00"]],
+        key_types=["value", "timestamp"],
+        drop_keys=True,
+    )
+    kept = groups.GetGroups.apply(window, data)
+    assert "g" not in kept.columns
+    assert "t" in kept.columns  # the time column is not a key column: it stays
+    only_time = groups.GetGroups.Params(
+        time_column="t", freq="1min", keys=[["2024-03-31 03:00:00+02:00"]],
+        key_types=["timestamp"], drop_keys=True,
+    )  # fmt: skip
+    assert not only_time.drop_keys  # nothing to drop: canonical False
+    steps = groupsteps.extract(groups.GroupKeys(by=["g"]), [("a",)], drop_keys=True)
+    assert steps[0].record.params.drop_keys
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'df = df[pd.MultiIndex.from_frame(df[["g"]]).isin([("a",)])].drop(columns=["x"])',
+        'df = df[pd.MultiIndex.from_frame(df[["g"]]).isin([("a",)])].drop(columns="g")',
+        'df = df[pd.MultiIndex.from_frame(df[["g"]]).isin([("a",)])].drop(["g"], axis=1)',
+    ],
+)
+def test_dropping_other_columns_stays_custom_code(text: str) -> None:
+    assert _parse(text) == "custom_code"
+
+
 def test_get_groups_typed_keys() -> None:
     frame = pd.DataFrame({
         "d": pd.array([dt.date(2024, 1, 1), dt.date(2024, 1, 2)], dtype="date32[pyarrow]"),

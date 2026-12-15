@@ -186,6 +186,12 @@ class GroupsDock(QtWidgets.QWidget):
         self.extract_button = QtWidgets.QPushButton()
         self.extract_button.setObjectName("groups-extract")
         self.extract_button.clicked.connect(lambda: self.extract())
+        self.extract_bare_button = QtWidgets.QPushButton()
+        self.extract_bare_button.setObjectName("groups-extract-without-keys")
+        self.extract_bare_button.clicked.connect(lambda: self.extract(drop_keys=True))
+        self.extract_bare_shortcut = QtGui.QShortcut(QtGui.QKeySequence("Shift+E"), self)
+        self.extract_bare_shortcut.setContext(QtCore.Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.extract_bare_shortcut.activated.connect(self._extract_bare_by_key)
         self.recipe_button = QtWidgets.QToolButton()
         self.recipe_button.setObjectName("groups-recipe")
         self.recipe_button.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
@@ -202,7 +208,12 @@ class GroupsDock(QtWidgets.QWidget):
         self.transform_button.clicked.connect(lambda: self.start_op(groups.GroupTransform.id))
         actions_row = QtWidgets.QHBoxLayout()
         actions_row.setSpacing(6)
-        for button in (self.keep_button, self.drop_button, self.extract_button):
+        for button in (
+            self.keep_button,
+            self.drop_button,
+            self.extract_button,
+            self.extract_bare_button,
+        ):
             actions_row.addWidget(button)
         actions_row.addWidget(self.recipe_button)
         actions_row.addStretch(1)
@@ -516,6 +527,7 @@ class GroupsDock(QtWidgets.QWidget):
         self.keep_button.setEnabled(chosen)
         self.drop_button.setEnabled(chosen)
         self.extract_button.setEnabled(chosen)
+        self.extract_bare_button.setEnabled(chosen and self._has_key_columns())
         self.recipe_button.setEnabled(chosen)
         self.filter_button.setEnabled(has_table)
         self.transform_button.setEnabled(has_table)
@@ -537,14 +549,26 @@ class GroupsDock(QtWidgets.QWidget):
         self.app.state.current = new
         return new
 
-    def extract(self) -> list[str]:
-        """One step (chain) per selected group; the current step stays selected."""
+    def _has_key_columns(self) -> bool:
+        return self.table_keys is not None and bool(self.table_keys.by)
+
+    def _extract_bare_by_key(self) -> None:
+        if self.extract_bare_button.isEnabled():
+            self.extract(drop_keys=True)
+
+    def extract(self, *, drop_keys: bool = False) -> list[str]:
+        """One step (chain) per selected group; the current step stays selected.
+
+        `drop_keys`: the new tables are without the key columns (a time column stays).
+        """
         current = self.app.state.current
         if current is None or self.table_keys is None or not self.is_current():
             return []
+        if drop_keys and not self._has_key_columns():
+            return []
         chosen = self.selected()
         try:
-            steps = groupsteps.extract(self.table_keys, chosen)
+            steps = groupsteps.extract(self.table_keys, chosen, drop_keys=drop_keys)
         except groupsteps.SelectionError as e:
             self.app.notify(str(e), "warning")
             return []
@@ -665,6 +689,15 @@ class GroupsDock(QtWidgets.QWidget):
         self.drop_button.setToolTip(str(_("A new step without the rows of the selected groups.")))
         self.extract_button.setText(str(_("Extract each")))
         self.extract_button.setToolTip(str(_("One new step per selected group (separate tables).")))
+        self.extract_bare_button.setText(str(_("Extract each without keys")))
+        self.extract_bare_button.setToolTip(
+            str(
+                _(
+                    "One new step per selected group, without the key columns (a time "
+                    "column stays). Shift+E"
+                )
+            )
+        )
         self.recipe_button.setText(str(_("Apply recipe per group")))
         self.recipe_button.setToolTip(
             str(_("Extract each selected group, then apply a recipe to every new step."))

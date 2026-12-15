@@ -186,6 +186,26 @@ def test_keep_drop_extract_are_undoable_steps(qtbot, app, fake, dock) -> None:
     assert all(e not in fake for e in ends)
 
 
+def test_extract_without_keys(qtbot, app, fake, dock) -> None:
+    root = _root(app, fake)
+    dock.set_options(by=["region"], time_column="t", window="1D")
+    _wait(qtbot, app, dock)
+    dock.select_rows([0, 5])
+    assert dock.extract_bare_button.isEnabled()
+    ends = dock.extract(drop_keys=True)
+    assert len(ends) == 2
+    params = fake[ends[0]].record.params
+    assert params.drop_keys
+    assert groups.GetGroups.apply(params, FRAME).columns.tolist() == ["t", "x"]
+    assert app.state.current == root
+    dock.set_options(by=[], time_column="t", window="1D")  # no key column to drop
+    _wait(qtbot, app, dock)
+    dock.select_rows([0])
+    assert dock.extract_button.isEnabled()
+    assert not dock.extract_bare_button.isEnabled()
+    assert dock.extract(drop_keys=True) == []
+
+
 def test_sorted_table_selects_the_right_groups(qtbot, app, fake, dock) -> None:
     _root(app, fake)
     dock.set_options(by=["region"])

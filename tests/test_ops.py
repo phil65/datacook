@@ -255,6 +255,14 @@ GOLDEN = {
     "get_groups_drop": (
         'df = df[~pd.MultiIndex.from_frame(df[["k", "s"]]).isin([(2, "b"), (1, "d")])]'
     ),
+    "get_groups_without_keys": (
+        "df = df[\n"
+        '    pd.MultiIndex.from_frame(df[["k", "s"]]).isin([\n'
+        '        (2, "b"),\n'
+        '        (1, "d"),\n'
+        "    ])\n"
+        '].drop(columns=["k", "s"])'
+    ),
     "filter_groups": 'df = df[df.groupby(["k"])["k"].transform("size") > 1]',
     "filter_groups_mean": 'df = df[df.groupby(["s"])["x"].transform("mean") >= 3.0]',
     "filter_groups_range": (

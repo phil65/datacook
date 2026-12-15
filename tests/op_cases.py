@@ -136,6 +136,10 @@ CASES = {
         groups.GetGroups,
         {"by": ["k", "s"], "keys": [[2, "b"], [1, "d"]], "invert": True},
     ),
+    "get_groups_without_keys": (
+        groups.GetGroups,
+        {"by": ["k", "s"], "keys": [[2, "b"], [1, "d"]], "drop_keys": True},
+    ),
     "filter_groups": (groups.FilterGroups, {"by": ["k"], "value": 1}),
     "filter_groups_mean": (
         groups.FilterGroups,
