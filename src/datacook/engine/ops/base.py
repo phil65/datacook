@@ -231,13 +231,29 @@ def column_target(op: type[Op]) -> ColumnTarget | None:
     chosen = required or fields
     if len(chosen) != 1:
         return None
-    name, many, _required, role = chosen[0]
+    name, many, _required, _role = chosen[0]
+    return ColumnTarget(name, many, field_kinds(op, name))
+
+
+def field_kinds(op: type[Op], name: str) -> frozenset[DtypeKind] | None:
+    """Column kinds (`frames.kind_of_dtype`) the column param `name` takes; None: any.
+
+    A time column (`"role": "time"`) takes date / time columns. The op's other `"column"` /
+    `"columns"` params on its first input take `Op.column_kinds` (or the kinds of a
+    `SeriesOp` accessor). `"column_map"` params, other inputs and nested models: any.
+    """
+    info = op.Params.model_fields.get(name)
+    extra = info.json_schema_extra if info is not None else None
+    if not isinstance(extra, dict) or extra.get("widget") not in ("column", "columns"):
+        return None
+    if extra.get("role") == "time":
+        return frozenset(("datetime",))
+    if extra.get("input", 0) != 0:
+        return None
     kinds = op.column_kinds
-    if kinds is None and role == "time":
-        kinds = ("datetime",)
     if kinds is None:
         kinds = ACCESSOR_KINDS.get(getattr(op, "accessor", None) or "")
-    return ColumnTarget(name, many, frozenset(kinds) if kinds else None)
+    return frozenset(kinds) if kinds else None
 
 
 def column_refs(params: pydantic.BaseModel) -> dict[int, list[str]]:

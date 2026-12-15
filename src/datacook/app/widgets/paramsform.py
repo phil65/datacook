@@ -2,8 +2,6 @@
 
 Adds DataCook-specific capabilities on top of `prettyqt.custom_widgets.PydanticForm`:
 
-- Unwraps PEP 695 `TypeAliasType` (`type X = Literal[...]`), including inside `Optional`
-  and `list[...]`, so every aliased `Literal` renders as a combo box or checkable list.
 - `"presets"` hint (`[[value, label], ...]`, optionally `"editable": True`): dropdown with
   translated labels; when `None` is one of the preset values, no separate checkbox wrapper
   is added. Choices can be updated dynamically via `set_presets(...)`.
@@ -20,12 +18,21 @@ Adds DataCook-specific capabilities on top of `prettyqt.custom_widgets.PydanticF
 - `"section": "advanced"`: fields grouped inside a collapsible "More options" drawer with
   a live count badge of non-default settings; auto-expands when editing a step with active
   advanced options.
+- `"when": {field: [values]}`: the field's row is shown only while each of these fields
+  (those the model has) holds one of the values (algorithm-specific options).
+- `list[Model]` fields whose model has only simple fields (`Aggregation`): a row editor
+  (`widgets/modellist.py`, factory `"model_list"` of `form_factories` with the columns).
+
+Errors: pydantic's messages are replaced by plain, translated texts (`app/errortext.py`,
+worded for the field's editor: "Choose at least one column."; errors of a row editor say
+which row). With `defer_errors=True` (a new step) a field shows its error only after the
+user changed it, or after `reveal_errors()` (Apply pressed); `get_errors()` always has
+all of them (Apply stays disabled), `visible_errors()` the shown ones.
 """
 
-from dataclasses import replace
-import types
+from functools import partial
 import typing
-from typing import TYPE_CHECKING, Any, Union, get_args, get_origin
+from typing import TYPE_CHECKING, Any
 lazy import json
 
 from prettyqt.custom_widgets.pydanticform import (
@@ -36,7 +43,15 @@ from prettyqt.custom_widgets.pydanticform import (
 )
 from prettyqt.qt import QtCore, QtWidgets
 
-from datacook.app.widgets.columnchooser import ColumnMapEditor, ColumnsChooser, FileEdit
+from datacook.app import errortext
+from datacook.app.widgets.columnchooser import (
+    MODEL_LIST,
+    ColumnChooser,
+    ColumnMapEditor,
+    ColumnsChooser,
+    FileEdit,
+)
+from datacook.app.widgets.modellist import ModelListEditor, min_rows, simple_item_model
 from datacook.i18n import N_
 lazy from datacook.engine.ops.sources import vega_catalog
 
@@ -45,43 +60,13 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
 
     import pydantic
+    from pydantic_core import ErrorDetails
 
 
 # prettyqt's PydanticForm passes these through `translate`; listed so that the gettext
 # scan (`_`, `N_`) keeps them in our catalog. "Enter a value": an empty required field
 # (prettyqt collapses its union / list-item errors into this one message).
 PRETTYQT_LABELS = (N_("Enter a value"),)
-
-
-def _unwrap_aliases(ann: Any) -> Any:
-    """Recursively unwrap PEP 695 `TypeAliasType` (`type X = ...`)."""
-    while isinstance(ann, typing.TypeAliasType):
-        ann = ann.__value__
-    origin = get_origin(ann)
-    if origin in (Union, types.UnionType):
-        args = tuple(_unwrap_aliases(a) for a in get_args(ann))
-        return Union[args]  # noqa: UP007
-    if origin in (list, tuple, set, frozenset):
-        args = get_args(ann)
-        if args:
-            unwrapped = tuple(_unwrap_aliases(a) for a in args)
-            if unwrapped != args:
-                return origin[unwrapped[0] if len(unwrapped) == 1 else unwrapped]
-    return ann
-
-
-def _resolve_aliases(spec: FieldSpec) -> FieldSpec:
-    """Return `spec` with PEP 695 aliases unwrapped (and `optional` updated if needed)."""
-    ann = _unwrap_aliases(spec.annotation)
-    optional = spec.optional
-    if get_origin(ann) in (Union, types.UnionType):
-        args = [a for a in get_args(ann) if a is not types.NoneType]
-        if len(args) < len(get_args(ann)):
-            optional = True
-        ann = args[0] if len(args) == 1 else Union[tuple(args)]  # noqa: UP007
-    if ann is spec.annotation and optional == spec.optional:
-        return spec
-    return replace(spec, annotation=ann, optional=optional)
 
 
 class PresetChoiceEditor(QtWidgets.QComboBox):
@@ -413,8 +398,14 @@ class ParamsForm(PydanticForm):
         widget_factories: Mapping[str, Any] | None = None,
         translate: Callable[[str], str] | None = None,
         parent: QtWidgets.QWidget | None = None,
+        defer_errors: bool = False,
         **kwargs: Any,
     ):
+        self._defer_errors = defer_errors
+        self._revealed = False
+        self._touched: set[str] = set()
+        self._quiet: set[str] = set()
+        """Error paths kept quiet until Apply (an untouched new row of a row editor)."""
         self._advanced_fields: list[str] = []
         self._advanced_toggle: QtWidgets.QToolButton | None = None
         self._advanced_container: QtWidgets.QWidget | None = None
@@ -433,6 +424,12 @@ class ParamsForm(PydanticForm):
             self._update_advanced_toggle()
             if self._advanced_modified_count() > 0:
                 self.set_advanced_expanded(True, user=False)
+        self._conditions = self._read_conditions()
+        self._shown: dict[str, bool] = {}
+        controls = {f for when in self._conditions.values() for f in when}
+        for name in controls:
+            self._editors[name].value_changed.connect(self._update_conditions)  # ty: ignore[missing-attribute]
+        self._update_conditions()
 
     def configure_layout(
         self,
@@ -511,18 +508,19 @@ class ParamsForm(PydanticForm):
     def _add_field(self, spec: FieldSpec) -> None:
         if spec.hints.get("section") != "advanced":
             super()._add_field(spec)
-            return
-        adv_layout = self._ensure_advanced_section()
-        main_layout = self._layout
-        self._layout = adv_layout
-        try:
-            super()._add_field(spec)
-        finally:
-            self._layout = main_layout
-        self._advanced_fields.append(spec.name)
+        else:
+            adv_layout = self._ensure_advanced_section()
+            main_layout = self._layout
+            self._layout = adv_layout
+            try:
+                super()._add_field(spec)
+            finally:
+                self._layout = main_layout
+            self._advanced_fields.append(spec.name)
+        if (editor := self._editors.get(spec.name)) is not None:
+            editor.value_changed.connect(partial(self._touch, spec.name))  # ty: ignore[missing-attribute]
 
     def create_editor(self, spec: FieldSpec) -> QtWidgets.QWidget:  # noqa: PLR0911
-        spec = _resolve_aliases(spec)
         hints = spec.hints
         widget_name = hints.get("widget")
         if widget_name == "csv_header":
@@ -548,6 +546,11 @@ class ParamsForm(PydanticForm):
             return NullableStringListEditor(
                 bool(hints.get("multiline", False)), str(hints.get("placeholder", ""))
             )
+        item = simple_item_model(spec.annotation) if not spec.optional else None
+        if widget_name is None and item is not None:
+            if (factory := self._factories.get(MODEL_LIST)) is not None:
+                return factory(spec.name, spec.info, hints)
+            return ModelListEditor(item, rows=min_rows(spec.info))
         return super().create_editor(spec)
 
     def _apply_texts(self, spec: FieldSpec) -> None:
@@ -560,7 +563,9 @@ class ParamsForm(PydanticForm):
             inner.set_none_label(self._tr(inner.raw_none_label))
         elif isinstance(inner, HeaderRowEditor):
             inner.retranslate(self._tr)
-        elif isinstance(inner, (ColumnsChooser, ColumnMapEditor, FileEdit)):
+        elif isinstance(
+            inner, (ColumnChooser, ColumnsChooser, ColumnMapEditor, FileEdit, ModelListEditor)
+        ):
             inner.retranslate()
 
     def retranslate(self) -> None:
@@ -569,12 +574,174 @@ class ParamsForm(PydanticForm):
 
     def set_raw_value(self, value: pydantic.BaseModel | Mapping[str, Any]) -> None:
         super().set_raw_value(value)
+        if hasattr(self, "_conditions"):
+            self._update_conditions()
         self._update_advanced_toggle()
         if not self._user_toggled_advanced and self._advanced_modified_count() > 0:
             self.set_advanced_expanded(True, user=False)
 
     def get_value(self) -> Any:
         return super().get_value()
+
+    # --- conditional fields ------------------------------------------------------------
+    def _read_conditions(self) -> dict[str, dict[str, list[Any]]]:
+        """`{field: {control field: [values]}}` of the `"when"` hints (controls shown here)."""
+        conditions: dict[str, dict[str, list[Any]]] = {}
+        for name, spec in self._specs.items():
+            when = spec.hints.get("when")
+            if not isinstance(when, dict):
+                continue
+            known = {f: list(v) for f, v in when.items() if f in self._editors and f != name}
+            if known:
+                conditions[name] = known
+        return conditions
+
+    def is_field_shown(self, name: str) -> bool:
+        """Whether the field's `"when"` conditions hold (fields without any: True)."""
+        when = self._conditions.get(name)
+        if not when:
+            return True
+        raw = self.get_raw_value()
+        return all(raw.get(field) in values for field, values in when.items())
+
+    def _update_conditions(self, *_args: object) -> None:
+        """Show / hide the conditional rows.
+
+        A field the user's choice hides while its value is invalid goes back to its
+        default: an error nobody can see must not keep Apply disabled.
+        """
+        reset = False
+        for name in self._conditions:
+            shown = self.is_field_shown(name)
+            was_shown = self._shown.get(name, True)
+            self._shown[name] = shown
+            info = self._model_cls.model_fields[name]
+            hidden_now = was_shown and not shown and not self._loading
+            if (
+                hidden_now
+                and not info.is_required()
+                and any(path.split(".", 1)[0] == name for path in self._errors)
+            ):
+                self._loading = True
+                try:
+                    default = info.get_default(call_default_factory=True)
+                    self._editors[name].set_value(default)  # ty: ignore[missing-attribute]
+                finally:
+                    self._loading = False
+                reset = True
+            label = self._labels.get(name)
+            host = label.parentWidget() if label is not None else None
+            layout = host.layout() if host is not None else None
+            if isinstance(layout, QtWidgets.QFormLayout) and label is not None:
+                layout.setRowVisible(label, shown)
+        if reset:
+            self.validate()
+
+    # --- errors ------------------------------------------------------------------------
+    def title_of(self, name: str) -> str | None:
+        """The (translated) label of field `name` (None: no such field shown)."""
+        spec = self._specs.get(name)
+        return self._title(spec) if spec is not None else None
+
+    def visible_errors(self) -> dict[str, str]:
+        """The errors the form shows (`get_errors()` without those still held back)."""
+        return {k: v for k, v in self._errors.items() if self._is_shown(k)}
+
+    def defers_errors(self) -> bool:
+        """Whether errors of untouched fields are still held back."""
+        return self._defer_errors
+
+    def reveal_errors(self) -> None:
+        """Show every error from now on (the user pressed Apply)."""
+        self._defer_errors = False
+        self._revealed = True
+        self._update_error_labels()
+
+    def _is_shown(self, path: str) -> bool:
+        if self._revealed:
+            return True
+        if path in self._quiet:
+            return False
+        if not self._defer_errors:
+            return True
+        name = path.split(".", 1)[0]
+        return name in self._touched if name in self._editors else bool(self._touched)
+
+    def _touch(self, name: str, *_args: object) -> None:
+        if self._loading or name in self._touched:
+            return
+        self._touched.add(name)
+        if self._defer_errors and not self._timer.isActive():  # else: validation follows
+            self._update_error_labels()
+
+    def _set_errors(self, errors: Sequence[ErrorDetails]) -> None:
+        self._quiet = set()
+        super()._set_errors(errors)
+        if self._defer_errors or self._quiet:  # what is shown may change with equal errors
+            self._update_error_labels()
+
+    def _update_error_labels(self) -> None:
+        if getattr(self, "_revealed", True) or not (self._defer_errors or self._quiet):
+            super()._update_error_labels()
+            return
+        errors = self._errors
+        self._errors = self.visible_errors()
+        try:
+            super()._update_error_labels()
+        finally:
+            self._errors = errors
+
+    def _widget_of(self, name: str) -> str | None:
+        spec = self._specs.get(name)
+        if spec is None:
+            return None
+        if isinstance(self._editors.get(name), ModelListEditor):
+            return MODEL_LIST
+        widget = spec.hints.get("widget")
+        return str(widget) if widget else None
+
+    def _collapse_errors_of(self, name: str, errors: list[ErrorDetails]) -> list[ErrorDetails]:
+        editor = self._editors[name]
+        if isinstance(editor, ModelListEditor):
+            return self._row_errors(name, editor, errors)
+        widget = self._widget_of(name)
+        collapsed = super()._collapse_errors_of(name, errors)
+        return [
+            e | {"msg": errortext.error_text(e, widget if len(e["loc"]) == 1 else None)}
+            for e in collapsed
+        ]
+
+    def _row_errors(
+        self, name: str, editor: ModelListEditor, errors: list[ErrorDetails]
+    ) -> list[ErrorDetails]:
+        """Errors of the field itself, else the first row's: "Row 2: Choose a column.".
+
+        Rows the user has not edited since adding them come last; when only they have
+        errors, the field's error is quiet until Apply.
+        """
+        if own := [e for e in errors if len(e["loc"]) == 1]:
+            return [e | {"msg": errortext.error_text(e, MODEL_LIST)} for e in own]
+        fresh = editor.fresh_rows()
+        first = min(
+            errors, key=lambda e: (e["loc"][1] in fresh, e["loc"][1:2], e["loc"][2:3] != ())
+        )
+        if first["loc"][1] in fresh:
+            self._quiet.add(name)
+        row = first["loc"][1]
+        sub = first["loc"][2] if len(first["loc"]) > 2 else None  # noqa: PLR2004
+        info = editor.model.model_fields.get(str(sub)) if sub is not None else None
+        extra = info.json_schema_extra if info is not None else None
+        widget = extra.get("widget") if isinstance(extra, dict) else None
+        text = errortext.error_text(first, str(widget) if widget else None)
+        if isinstance(row, int):
+            text = errortext.row_text(row, text)
+        return [first | {"loc": (name,), "msg": text}]
+
+    def _collapse_field_errors(self, errors: Sequence[ErrorDetails]) -> list[ErrorDetails]:
+        return [
+            e if e["loc"] and e["loc"][0] in self._editors else e | {"msg": errortext.error_text(e)}
+            for e in super()._collapse_field_errors(errors)
+        ]
 
     def _advanced_modified_count(self) -> int:
         if not self._advanced_fields:

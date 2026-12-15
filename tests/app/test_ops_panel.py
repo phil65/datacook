@@ -489,7 +489,7 @@ def test_empty_fill_value_is_invalid_and_gets_the_focus(
     app.preview.start_add(missing.FillMissing.id, [root])
     assert panel.form is not None
     editor = panel.form.get_editor("value")
-    assert panel.form.get_errors() == {"value": "Enter a value"}
+    assert panel.form.get_errors() == {"value": "Enter a value."}
     assert not panel.apply_button.isEnabled()
     qtbot.waitUntil(lambda: window.focusWidget() is editor)
     editor.setText("0")  # ty: ignore[unresolved-attribute]
@@ -513,7 +513,7 @@ def test_required_column_is_invalid_when_empty(
     panel = _panel(window)
     app.preview.start_add("cat_as_ordered", [root])
     assert panel.form is not None
-    assert panel.form.get_errors() == {"column": "Enter a value"}
+    assert panel.form.get_errors() == {"column": "Choose a column."}
     editor = panel.form.get_editor("column")
     qtbot.waitUntil(
         lambda: editor.isAncestorOf(window.focusWidget()) or window.focusWidget() is editor

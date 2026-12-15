@@ -22,6 +22,11 @@ The form follows `AppState.preview` (design §3 "Edit params with live preview, 
 - params changed from outside (undo of the edited step, code edits) are loaded into the form;
 - column fields (`"widget": "column" | "columns" | "column_map"`, `"input": n`) offer the
   columns of input `n` from `session.summary()` and refresh when that input is computed;
+  columns of a kind the field cannot take (`engine.ops.base.field_kinds`: the op's
+  `column_kinds`, a time column) are listed disabled, with the reason as tooltip;
+- a new step holds back the errors of fields the user did not touch yet (Apply stays
+  disabled, the status line says what is still needed); Apply / Enter on an invalid form
+  shows them all. Editing a step shows them at once.
 - required time-column fields (`"role": "time"`) of a new step start with the input's time
   column (`engine.timecol.time_column()`); `PreviewSpec.prefill` (e.g. the column a
   column menu started the op from) is set after that.
@@ -54,7 +59,8 @@ from datacook.app.uimodules import DockSpec
 from datacook.app.widgets.columnchooser import form_factories
 from datacook.app.widgets.opbrowser import op_groups
 from datacook.app.widgets.paramsform import ParamsForm
-from datacook.engine import timecol
+from datacook.engine import frames, timecol
+from datacook.engine.ops.base import field_kinds
 from datacook.i18n import _
 
 
@@ -204,6 +210,8 @@ class ParamsPanel(QtWidgets.QWidget):
             return None
         params = self.form.get_value()
         if params is None:
+            self.form.reveal_errors()
+            self._update_status()
             return None
         self._emitted = params
         return self.app.preview.commit(params)
@@ -319,6 +327,16 @@ class ParamsPanel(QtWidgets.QWidget):
         summary = self.app.session.summary(spec.inputs[index])
         return [c.name for c in summary.columns] if summary is not None else []
 
+    def column_kinds(self, index: int) -> dict[str, str]:
+        """`{name: kind}` (`frames.kind_of_dtype`) of input `index` (empty if not computed)."""
+        spec = self.app.state.preview
+        if spec is None or index >= len(spec.inputs):
+            return {}
+        summary = self.app.session.summary(spec.inputs[index])
+        if summary is None:
+            return {}
+        return {c.name: frames.kind_of_dtype(c.dtype) for c in summary.columns}
+
     def retranslate(self, _language: object = None) -> None:
         self.apply_button.setText(str(_("Apply")))
         self.apply_button.setToolTip(str(_("Apply the step (Enter)")))
@@ -398,12 +416,19 @@ class ParamsPanel(QtWidgets.QWidget):
             node = self.app.session.get(spec.target)
             params = node.record.params if node is not None else None
         editors: list[QtWidgets.QWidget] = []
-        factories = form_factories(self.columns, getattr(op, "extensions", ()), editors)
+        factories = form_factories(
+            self.columns,
+            getattr(op, "extensions", ()),
+            editors,
+            kinds=self.column_kinds,
+            accepts=lambda name: field_kinds(op, name),
+        )
         form = ParamsForm(
             op.Params,
             debounce_ms=self.app.state.settings.preview_debounce_ms,
             widget_factories=factories,
             translate=i18n.translate,
+            defer_errors=spec.mode == "add",
         )
         form.setObjectName("params-form")
         form.configure_layout(
@@ -484,6 +509,7 @@ class ParamsPanel(QtWidgets.QWidget):
         if errors:
             self._send(None)
         self._update_buttons()
+        self._update_status()
 
     # --- columns -----------------------------------------------------------------------
     def _on_materialized(self, ids: tuple[str, ...]) -> None:
@@ -493,8 +519,8 @@ class ParamsPanel(QtWidgets.QWidget):
 
     def _refresh_columns(self) -> None:
         for editor in self._column_editors:
-            index = editor.property("column_input") or 0
-            editor.set_columns(self.columns(int(index)))  # ty: ignore[missing-attribute]
+            index = int(editor.property("column_input") or 0)
+            editor.set_columns(self.columns(index), self.column_kinds(index))  # ty: ignore[missing-attribute]
 
     # --- texts / state -----------------------------------------------------------------
     def header_text(self) -> str:
@@ -538,11 +564,24 @@ class ParamsPanel(QtWidgets.QWidget):
         self.apply_button.setEnabled(spec is not None and valid)
         self.cancel_button.setEnabled(spec is not None)
 
+    def needed_text(self) -> str | None:
+        """What the form still needs before Apply (None: it is valid)."""
+        form = self.form
+        if form is None or not (errors := form.get_errors()):
+            return None
+        names = dict.fromkeys(key.split(".", 1)[0] for key in errors)
+        titles = [title for n in names if (title := form.title_of(n)) is not None]
+        if not titles:
+            return str(_("Check the options to apply."))
+        return str(_("Still needed to apply: {fields}")).format(fields=", ".join(titles))
+
     def _update_status(self, _state: object = None) -> None:
         slot = self.app.preview.slot
         is_error = False
         if self.app.state.preview is None:
             self.status_label.clear()
+        elif (needed := self.needed_text()) is not None:
+            self.status_label.setText(needed)
         elif slot.error is not None:
             is_error = True
             self.status_label.setText(str(_("Preview failed: {error}")).format(error=slot.error))

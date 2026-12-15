@@ -1,0 +1,334 @@
+"""Params forms easy to fill in.
+
+Row editor for aggregations, columns by kind, deferred plain-worded errors, conditional
+fields, list heights.
+"""
+
+from typing import TYPE_CHECKING
+
+import pandas as pd
+import pytest
+
+from datacook.app.docks.params import ParamsPanel
+from datacook.app.widgets.columnchooser import (
+    MAX_VISIBLE_ROWS,
+    ColumnChooser,
+    ColumnsChooser,
+    form_factories,
+)
+from datacook.app.widgets.modellist import ModelListEditor
+from datacook.app.widgets.paramsform import ParamsForm
+from datacook.engine.ops import combine, sources
+from tests.app.conftest import drain
+
+
+if TYPE_CHECKING:
+    from datacook.app.controllers import AppController
+    from datacook.app.testing import FakeSession
+
+
+FRAME = pd.DataFrame({
+    "g": ["a", "b", "a"],
+    "x": [1.0, 2.0, 3.0],
+    "n": [1, 2, 3],
+    "t": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03"]),
+})
+
+
+@pytest.fixture
+def panel(app: AppController, qtbot) -> ParamsPanel:
+    app.state.update_settings(preview_debounce_ms=0)
+    widget = ParamsPanel(app)
+    qtbot.addWidget(widget)
+    return widget
+
+
+def _root(app: AppController, fake: FakeSession) -> str:
+    root = app.commands.add_node(sources.InlineData.record(data={"g": ["a"]}))
+    fake.put(root, FRAME)
+    drain(app)
+    return root
+
+
+# --- row editor --------------------------------------------------------------------------
+
+
+def test_group_by_aggregations_are_rows(
+    app: AppController, fake: FakeSession, panel: ParamsPanel
+) -> None:
+    root = _root(app, fake)
+    app.preview.start_add(combine.GroupByAggregate.id, [root])
+    form = panel.form
+    assert form is not None
+    rows = form.get_editor("aggregations")
+    assert isinstance(rows, ModelListEditor)
+    assert rows.row_count() == 1  # a first row, ready to fill in
+    column = rows.cell(0, "column")
+    assert isinstance(column, ColumnChooser)
+    assert column.columns() == ["g", "x", "n", "t"]
+    assert rows.cell(0, "func").get_value() == "sum"  # ty: ignore[missing-attribute]
+    assert rows.cell(0, "func").count() == len(combine.AGG_FUNCTIONS)  # ty: ignore[missing-attribute]
+    form.get_editor("by").set_value(["g"])  # ty: ignore[missing-attribute]
+    column.set_value("x")
+    name = rows.cell(0, "name")
+    assert name.placeholderText() == "x_sum"  # ty: ignore[missing-attribute]
+    rows.add_row()
+    rows.cell(1, "column").set_value("n")  # ty: ignore[missing-attribute]
+    rows.cell(1, "func").set_value("mean")  # ty: ignore[missing-attribute]
+    rows.cell(1, "name").set_value("avg")  # ty: ignore[missing-attribute]
+    expected = combine.GroupByAggregate.Params(
+        by=["g"],
+        aggregations=[
+            combine.Aggregation(column="x"),
+            combine.Aggregation(column="n", func="mean", name="avg"),
+        ],
+    )
+    assert form.get_value() == expected
+    assert panel.apply_button.isEnabled()
+    rows.remove_row(0)
+    assert rows.row_count() == 1
+    rest = expected.aggregations[1:]
+    assert form.get_value() == expected.model_copy(update={"aggregations": rest})
+    node = panel.apply()
+    assert node is not None
+    # editing the step loads its rows
+    app.preview.start_edit(node)
+    assert panel.form is not None
+    rows = panel.form.get_editor("aggregations")
+    assert isinstance(rows, ModelListEditor)
+    assert rows.get_value() == [{"column": "n", "func": "mean", "name": "avg"}]
+    app.preview.cancel()
+
+
+def test_row_errors_name_the_row(app: AppController, fake: FakeSession, panel: ParamsPanel) -> None:
+    root = _root(app, fake)
+    app.preview.start_add(combine.GroupByAggregate.id, [root])
+    form = panel.form
+    assert form is not None
+    form.get_editor("by").set_value(["g"])  # ty: ignore[missing-attribute]
+    rows = form.get_editor("aggregations")
+    assert isinstance(rows, ModelListEditor)
+    rows.cell(0, "column").set_value("x")  # ty: ignore[missing-attribute]
+    rows.add_row()
+    form.get_value()
+    assert form.get_errors() == {"aggregations": "Row 2: Choose a column."}
+    assert form.visible_errors() == {}  # a row just added is not an error to show yet
+    assert not panel.apply_button.isEnabled()
+    rows.cell(1, "func").set_value("mean")  # ty: ignore[missing-attribute]
+    form.get_value()
+    assert form.visible_errors() == {"aggregations": "Row 2: Choose a column."}
+    rows.cell(1, "column").set_value("x")  # ty: ignore[missing-attribute]
+    rows.cell(1, "func").set_value("sum")  # ty: ignore[missing-attribute]
+    form.get_value()
+    assert form.get_errors() == {
+        "aggregations": "Two aggregations have the same result name: x_sum"
+    }
+    app.preview.cancel()
+    # editing a step: a new empty row stays quiet too, until Apply
+    node = app.commands.add_node(
+        combine.GroupByAggregate.record(by=["g"], aggregations=[{"column": "x"}]), [root]
+    )
+    app.preview.start_edit(node)
+    form = panel.form
+    assert form is not None
+    rows = form.get_editor("aggregations")
+    assert isinstance(rows, ModelListEditor)
+    rows.add_row()
+    form.get_value()
+    assert form.visible_errors() == {}
+    assert panel.apply() is None
+    assert form.visible_errors() == {"aggregations": "Row 2: Choose a column."}
+    app.preview.cancel()
+
+
+def test_row_editor_without_factories(qapp) -> None:
+    form = ParamsForm(combine.GroupByAggregate.Params, debounce_ms=0)
+    rows = form.get_editor("aggregations")
+    assert isinstance(rows, ModelListEditor)
+    rows.cell(0, "column").set_value("a")  # ty: ignore[missing-attribute]
+    form.get_editor("by").set_value(["g"])  # ty: ignore[missing-attribute]
+    assert form.get_value() == combine.GroupByAggregate.Params(
+        by=["g"], aggregations=[combine.Aggregation(column="a")]
+    )
+
+
+# --- columns by kind ---------------------------------------------------------------------
+
+
+def test_columns_the_op_cannot_use_are_disabled(
+    app: AppController, fake: FakeSession, panel: ParamsPanel
+) -> None:
+    root = _root(app, fake)
+    app.preview.start_add("cluster", [root])
+    assert panel.form is not None
+    chooser = panel.form.get_editor("columns")
+    assert isinstance(chooser, ColumnsChooser)
+    assert chooser.usable_columns() == ["x", "n"]
+    texts = [chooser.item(i).text() for i in range(chooser.count())]  # ty: ignore[possibly-missing-attribute]
+    assert texts == ["x", "n", "g", "t"]  # usable first, the others last
+    item = chooser.item(2)
+    assert item is not None
+    assert not item.flags() & item.flags().ItemIsEnabled
+    assert item.toolTip() == "Only number columns can be used here; this one holds text."
+    app.preview.cancel()
+    # a time column takes date / time columns
+    app.preview.start_add("resample", [root])
+    assert panel.form is not None
+    time = panel.form.get_editor("time_column")
+    assert isinstance(time, ColumnChooser)
+    assert time.usable_columns() == ["t"]
+    assert time.get_value() == "t"  # pre-filled with the input's time column
+    app.preview.cancel()
+
+
+def test_existing_value_of_another_kind_stays_removable(qapp) -> None:
+    kinds = {"a": "number", "b": "text"}
+    chooser = ColumnsChooser(["a", "b"], kinds=kinds, accepts=frozenset({"number"}))
+    chooser.set_value(["b"])
+    item = chooser.item(0)
+    assert item is not None
+    assert item.text() == "b"
+    assert item.flags() & item.flags().ItemIsEnabled  # checked: can still be unchecked
+    assert "holds text" in item.toolTip()
+
+
+# --- errors ------------------------------------------------------------------------------
+
+
+def test_new_step_holds_back_errors_until_touched_or_applied(
+    app: AppController, fake: FakeSession, panel: ParamsPanel
+) -> None:
+    root = _root(app, fake)
+    app.preview.start_add("cluster", [root])
+    form = panel.form
+    assert form is not None
+    assert form.get_errors() == {"columns": "Choose at least one column."}
+    assert form.visible_errors() == {}
+    assert not panel.apply_button.isEnabled()
+    assert panel.status_label.text() == "Still needed to apply: Columns"
+    chooser = form.get_editor("columns")
+    assert isinstance(chooser, ColumnsChooser)
+    chooser.set_value(["x"])  # the user checks a column ...
+    assert form.get_errors() == {}
+    assert panel.apply_button.isEnabled()
+    chooser.set_value([])  # ... and unchecks it: now the error shows
+    assert form.visible_errors() == {"columns": "Choose at least one column."}
+    app.preview.cancel()
+    # Apply (Enter) on an untouched invalid form shows every error
+    app.preview.start_add("rename_columns", [root])
+    form = panel.form
+    assert form is not None
+    assert form.visible_errors() == {}
+    assert panel.apply() is None
+    assert form.visible_errors() == {"columns": "Fill in at least one row."}
+    app.preview.cancel()
+
+
+def test_editing_a_step_shows_errors_at_once(
+    app: AppController, fake: FakeSession, panel: ParamsPanel
+) -> None:
+    root = _root(app, fake)
+    node = app.commands.add_node(
+        combine.GroupByAggregate.record(by=["g"], aggregations=[{"column": "x"}]), [root]
+    )
+    app.preview.start_edit(node)
+    form = panel.form
+    assert form is not None
+    assert not form.defers_errors()
+    form.get_editor("by").set_value([])  # ty: ignore[missing-attribute]
+    assert form.visible_errors() == {"by": "Choose at least one column."}
+    app.preview.cancel()
+
+
+# --- conditional fields ------------------------------------------------------------------
+
+
+def test_algorithm_specific_fields_follow_the_algorithm(
+    app: AppController, fake: FakeSession, panel: ParamsPanel
+) -> None:
+    root = _root(app, fake)
+    app.preview.start_add("cluster", [root])
+    form = panel.form
+    assert form is not None
+    assert form.is_field_shown("n_clusters")
+    assert not form.is_field_shown("eps")
+    assert not form.get_editor("eps").isVisibleTo(form)
+    form.get_editor("algorithm").set_value("DBSCAN")  # ty: ignore[missing-attribute]
+    assert form.is_field_shown("eps")
+    assert form.get_editor("eps").isVisibleTo(form)
+    assert not form.get_editor("n_clusters").isVisibleTo(form)
+    assert form.is_field_shown("name")  # the label column is used by both
+    app.preview.cancel()
+
+
+# --- layout ------------------------------------------------------------------------------
+
+
+def test_lists_grow_with_their_rows_up_to_a_limit(qapp) -> None:
+    short = ColumnsChooser(["a", "b", "c"])
+    longer = ColumnsChooser([f"c{i}" for i in range(MAX_VISIBLE_ROWS)])
+    many = ColumnsChooser([f"c{i}" for i in range(40)])
+    assert short.height() < longer.height() == many.height()
+    row = short.sizeHintForRow(0)
+    assert short.height() >= 3 * row  # three rows without a scroll bar
+
+
+def test_factories_pass_kinds(qapp) -> None:
+    created: list = []
+    factories = form_factories(
+        lambda _i: ["a", "b"],
+        created=created,
+        kinds=lambda _i: {"a": "number", "b": "text"},
+        accepts=lambda name: frozenset({"text"}) if name == "col" else None,
+    )
+    chooser = factories["column"]("col", None, {})  # ty: ignore[invalid-argument-type]
+    assert isinstance(chooser, ColumnChooser)
+    assert chooser.usable_columns() == ["b"]
+    assert created == [chooser]
+
+
+def test_column_map_refreshes_with_kinds(
+    app: AppController, fake: FakeSession, panel: ParamsPanel
+) -> None:
+    root = app.commands.add_node(sources.InlineData.record(data={"g": ["a"]}))
+    drain(app)
+    app.preview.start_add("rename_columns", [root])
+    assert panel.form is not None
+    editor = panel.form.get_editor("columns")
+    fake.put(root, FRAME)  # the input is computed: every column editor refreshes
+    drain(app)
+    assert editor.columns() == ["g", "x", "n", "t"]  # ty: ignore[missing-attribute]
+    app.preview.cancel()
+
+
+def test_hiding_an_invalid_field_resets_it(qapp) -> None:
+    from datacook.engine.ops import default_ops
+
+    op = default_ops().get("apply_model")
+    form = ParamsForm(op.Params, debounce_ms=0, widget_factories=form_factories(lambda _i: []))
+    form.get_editor("columns").set_value(["a"])  # ty: ignore[missing-attribute]
+    form.get_editor("estimator").set_value("KMeans")  # ty: ignore[missing-attribute]
+    form.get_editor("name").set_value("")  # ty: ignore[missing-attribute]
+    assert "name" in form.get_errors()
+    form.get_editor("estimator").set_value("StandardScaler")  # ty: ignore[missing-attribute]
+    assert not form.is_field_shown("name")
+    assert form.get_errors() == {}
+    assert form.get_raw_value()["name"] == "cluster"
+
+
+def test_row_editor_only_for_rows_it_can_edit() -> None:
+    import pydantic
+
+    from datacook.app.widgets.modellist import simple_item_model
+
+    class Row(pydantic.BaseModel):
+        column: str
+        name: str | None = None
+
+    class Nullable(pydantic.BaseModel):
+        limit: int | None = None
+
+    assert simple_item_model(list[Row]) is Row
+    assert simple_item_model(list[Row] | None) is None  # no "unset" state
+    assert simple_item_model(tuple[Row, int]) is None
+    assert simple_item_model(list[Nullable]) is None  # a spin box cannot be empty
