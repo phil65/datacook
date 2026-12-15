@@ -295,34 +295,43 @@ class MainWindow(QtWidgets.QMainWindow):
         )
 
     def restore_layout(self) -> bool:
-        """Geometry and dock state from the settings; False if there was none (or invalid)."""
+        """Geometry and dock state from the settings.
+
+        True if something was stored and everything stored was restored (an invalid
+        value is skipped, the other one still applies).
+        """
         settings = self.app.state.settings
-        restored = False
-        if settings.window_geometry and (data := _decode(settings.window_geometry)):
-            restored = self.restoreGeometry(data)
-        if settings.window_state and (data := _decode(settings.window_state)):
-            restored = self.restoreState(data, LAYOUT_VERSION) and restored
-        return restored
+        results: list[bool] = []
+        if settings.window_geometry:
+            data = _decode(settings.window_geometry)
+            results.append(data is not None and self.restoreGeometry(data))
+        if settings.window_state:
+            data = _decode(settings.window_state)
+            results.append(data is not None and self.restoreState(data, LAYOUT_VERSION))
+        return bool(results) and all(results)
 
     # --- drag & drop -------------------------------------------------------------------
-    def dragEnterEvent(self, event: QtGui.QDragEnterEvent) -> None:  # noqa: N802
-        if dropped_paths(event.mimeData()):
-            event.acceptProposedAction()
-        else:
+    @staticmethod
+    def _accept_copy(event: QtGui.QDropEvent) -> bool:
+        """Accept a file drag as a copy: never a move (the source would delete the file)."""
+        copy = QtCore.Qt.DropAction.CopyAction
+        if not dropped_paths(event.mimeData()) or not event.possibleActions() & copy:
             event.ignore()
+            return False
+        event.setDropAction(copy)
+        event.accept()
+        return True
+
+    def dragEnterEvent(self, event: QtGui.QDragEnterEvent) -> None:  # noqa: N802
+        self._accept_copy(event)
 
     def dragMoveEvent(self, event: QtGui.QDragMoveEvent) -> None:  # noqa: N802
-        if dropped_paths(event.mimeData()):
-            event.acceptProposedAction()
-        else:
-            event.ignore()
+        self._accept_copy(event)
 
     def dropEvent(self, event: QtGui.QDropEvent) -> None:  # noqa: N802
-        paths = dropped_paths(event.mimeData())
-        if not paths:
-            event.ignore()
+        if not self._accept_copy(event):
             return
-        event.acceptProposedAction()
+        paths = dropped_paths(event.mimeData())
         # after the drop returns: dialogs (reader, unsaved changes) must not block the
         # drag source (the file manager) while they are open
         QtCore.QTimer.singleShot(0, self, lambda: self.open_files(paths))

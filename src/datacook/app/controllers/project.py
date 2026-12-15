@@ -574,13 +574,13 @@ class ProjectMenu(QtCore.QObject):
         self.recent_menu.clear()
         recent = self.controller.recent_files()
         for entry in recent:
-            act = self.recent_menu.addAction(entry)
+            act = self.recent_menu.addAction(entry.replace("&", "&&"))
             act.triggered.connect(lambda _checked=False, p=entry: self.controller.open(p))
         data = self.controller.recent_data_files()
         if recent and data:
             self.recent_menu.addSeparator()
         for entry in data:
-            act = self.recent_menu.addAction(entry)
+            act = self.recent_menu.addAction(entry.replace("&", "&&"))
             act.setObjectName("recent-data-file")
             act.triggered.connect(lambda _checked=False, p=entry: self.controller.open_data(p))
         self.recent_menu.setEnabled(bool(recent or data))

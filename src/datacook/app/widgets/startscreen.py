@@ -5,13 +5,18 @@ and data files (`AppSettings.recent_files` / `recent_data_files`; a file that is
 shown greyed out) and the hint that files can be dropped on the window. The actions go to
 the window's `ProjectController` (`window.project`), looked up when clicked: the start
 screen is built with the data view, before the File menu module is installed.
+
+The content sits in a scroll area and long paths are elided: the start screen is a page
+of the data view's stack, whose minimum size is that of its largest page, so it must not
+keep the data view wide or tall once a table is shown. The recent lists are rebuilt when
+they change or when the screen is shown again (a file may have gone or come back).
 """
 
 import pathlib
 from typing import TYPE_CHECKING, Any, Literal
 
 from prettyqt import iconprovider
-from prettyqt.qt import QtCore, QtWidgets
+from prettyqt.qt import QtCore, QtGui, QtWidgets
 
 from datacook.i18n import _
 lazy from datacook.engine.ops.sources import ReadVegaDataset
@@ -23,6 +28,8 @@ if TYPE_CHECKING:
 
 MAX_SHOWN = 5
 """Recent entries per list."""
+RECENT_TEXT_WIDTH = 240
+"""Pixels for the text of a recent entry (name + folder, elided in the middle)."""
 
 type RecentKind = Literal["project", "data"]
 
@@ -34,6 +41,11 @@ def short_dir(path: pathlib.Path) -> str:
         return str(pathlib.Path("~") / folder.relative_to(pathlib.Path.home()))
     except ValueError:
         return str(folder)
+
+
+def escape_mnemonic(text: str) -> str:
+    """`&` shows as itself in a button / menu text (not as a shortcut marker)."""
+    return text.replace("&", "&&")
 
 
 class StartScreen(QtWidgets.QWidget):
@@ -97,11 +109,20 @@ class StartScreen(QtWidgets.QWidget):
         content.setObjectName("start-content")
         content.setLayout(column)
         content.setMaximumWidth(620)
+        page = QtWidgets.QWidget()
+        inner = QtWidgets.QVBoxLayout(page)
+        inner.setContentsMargins(24, 24, 24, 24)
+        inner.addStretch(2)
+        inner.addWidget(content, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
+        inner.addStretch(3)
+        self.scroll_area = QtWidgets.QScrollArea(self)
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+        self.scroll_area.setWidget(page)
         outer = QtWidgets.QVBoxLayout(self)
-        outer.setContentsMargins(24, 24, 24, 24)
-        outer.addStretch(2)
-        outer.addWidget(content, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
-        outer.addStretch(3)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(self.scroll_area)
+        self._shown_recent: tuple[tuple[str, ...], tuple[str, ...]] | None = None
 
         app.state.settings_changed.connect(self.refresh)
         app.state.language_changed.connect(self.retranslate)
@@ -147,8 +168,17 @@ class StartScreen(QtWidgets.QWidget):
         paths = settings.recent_files if kind == "project" else settings.recent_data_files
         return [(p, pathlib.Path(p).exists()) for p in paths[:MAX_SHOWN]]
 
-    def refresh(self, _settings: object = None) -> None:
-        """Rebuild the recent lists (settings changed: a file was opened or saved)."""
+    def showEvent(self, event: QtGui.QShowEvent) -> None:  # noqa: N802
+        self.refresh(force=True)  # files may have gone (or come back) meanwhile
+        super().showEvent(event)
+
+    def refresh(self, _settings: object = None, *, force: bool = False) -> None:
+        """Rebuild the recent lists if they changed (or `force`); skipped while hidden."""
+        settings = self.app.state.settings
+        recent = (settings.recent_files, settings.recent_data_files)
+        if not force and (recent == self._shown_recent or not self.isVisible()):
+            return
+        self._shown_recent = recent
         for kind in ("project", "data"):
             box = self.recent_boxes[kind]
             for button in self.recent_buttons[kind]:
@@ -170,7 +200,12 @@ class StartScreen(QtWidgets.QWidget):
         button.setToolButtonStyle(QtCore.Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         icon = "mdi.folder-outline" if kind == "project" else "mdi.file-outline"
         button.setIcon(iconprovider.get_icon(icon))
-        button.setText(f"{file.name}   {short_dir(file)}")
+        text = button.fontMetrics().elidedText(
+            f"{file.name}   {short_dir(file)}",
+            QtCore.Qt.TextElideMode.ElideMiddle,
+            RECENT_TEXT_WIDTH,
+        )
+        button.setText(escape_mnemonic(text))
         button.setSizePolicy(
             QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed
         )
@@ -205,4 +240,4 @@ class StartScreen(QtWidgets.QWidget):
         )
         self.recent_titles["project"].setText(str(_("Recent projects")))
         self.recent_titles["data"].setText(str(_("Recent data files")))
-        self.refresh()
+        self.refresh(force=True)

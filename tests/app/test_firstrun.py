@@ -96,6 +96,7 @@ def test_start_screen_recent_files(
     data = tmp_path / "d.csv"
     data.write_text("a\n1\n")
     gone = tmp_path / "gone.csv"
+    window.show()
     app.state.update_settings(
         recent_files=(str(project),), recent_data_files=(str(gone), str(data))
     )
@@ -117,6 +118,33 @@ def test_start_screen_recent_files(
     )
     texts = [a.text() for a in recent_menu.actions() if not a.isSeparator()]
     assert texts == [str(project), str(gone), str(data)]
+
+
+def test_recent_entries_long_paths_and_ampersands(
+    window: MainWindow, app: AppController, tmp_path: pathlib.Path
+) -> None:
+    """Recent entries: long paths elided, `&` shown as itself, refreshed when shown.
+
+    The hidden start screen must not keep the data view wide.
+    """
+    folder = tmp_path / ("very_long_folder_name_" * 6) / "R&D"
+    folder.mkdir(parents=True)
+    data = folder / "Q1&Q2.csv"
+    window.show()
+    app.state.update_settings(recent_data_files=(str(data),))
+    view = _view(window)
+    [button] = view.start.recent_buttons["data"]
+    assert not button.isEnabled()  # not there yet
+    assert button.text().startswith("Q1&&Q2.csv")
+    assert "…" in button.text()
+    assert view.minimumSizeHint().width() < 400
+    _add_root(app)
+    data.write_text("a\n1\n")
+    _project(window).new()
+    drain(app)
+    assert view.is_start_shown()
+    [button] = view.start.recent_buttons["data"]
+    assert button.isEnabled()  # refreshed when shown again
 
 
 def test_open_data_records_a_recent_data_file(qapp, tmp_path: pathlib.Path) -> None:
@@ -160,6 +188,27 @@ def test_drop_files_opens_them_after_the_event(
     assert drop.isAccepted()
     assert opened == []  # not inside the drop event (dialogs would block the drag source)
     qtbot.waitUntil(lambda: opened == [[str(data)]], timeout=2000)
+    # always a copy: a move would let the file manager delete the file
+    actions = QtCore.Qt.DropAction
+    move_or_copy = QtGui.QDropEvent(
+        point,
+        actions.MoveAction | actions.CopyAction,
+        mime,
+        QtCore.Qt.MouseButton.LeftButton,
+        QtCore.Qt.KeyboardModifier.ShiftModifier,
+    )
+    assert window._accept_copy(move_or_copy)  # what drag enter / move / drop do
+    assert move_or_copy.isAccepted()
+    assert move_or_copy.dropAction() == actions.CopyAction
+    move_only = QtGui.QDropEvent(
+        point,
+        actions.MoveAction,
+        mime,
+        QtCore.Qt.MouseButton.LeftButton,
+        QtCore.Qt.KeyboardModifier.NoModifier,
+    )
+    window.dropEvent(move_only)
+    assert not move_only.isAccepted()
     text = QtCore.QMimeData()
     text.setText("hello")
     assert dropped_paths(text) == []
@@ -221,6 +270,15 @@ def test_invalid_saved_layout_is_ignored(qtbot, qapp) -> None:
         win = MainWindow(app)
         qtbot.addWidget(win)
         assert not win.restore_layout()
+        win.show()
+        win.save_layout()
+        good = app.state.settings
+        assert win.restore_layout()
+        # one valid, one broken value: the valid one applies, the result says "not all"
+        app.state.update_settings(window_state="not base64!")
+        assert not win.restore_layout()
+        app.state.update_settings(window_geometry=None, window_state=good.window_state)
+        assert win.restore_layout()
         win.close()
     finally:
         app.close()

@@ -1150,7 +1150,7 @@ msgstr "Rückgängig"
 msgid "Redo"
 msgstr "Wiederholen"
 
-#: datacook/app/mainwindow.py:354
+#: datacook/app/mainwindow.py:363
 msgid "Untitled"
 msgstr "Unbenannt"
 
@@ -1438,45 +1438,49 @@ msgstr "Lokal mitgelieferter Beispieldatensatz."
 msgid "Online sample dataset (fetched on demand)."
 msgstr "Online-Beispieldatensatz (wird bei Bedarf geladen)."
 
-#: datacook/app/widgets/startscreen.py:182
+#: datacook/app/widgets/startscreen.py:217
 #, python-brace-format
 msgid "Not found: {path}"
 msgstr "Nicht gefunden: {path}"
 
-#: datacook/app/widgets/startscreen.py:186
+#: datacook/app/widgets/startscreen.py:221
 msgid "Welcome to DataCook"
 msgstr "Willkommen bei DataCook"
 
-#: datacook/app/widgets/startscreen.py:188
+#: datacook/app/widgets/startscreen.py:223
 msgid "Open a table to start. Every step you take is recorded as Python code."
-msgstr "Eine Tabelle öffnen, um zu beginnen. Jeder Schritt wird als Python-Code aufgezeichnet."
+msgstr ""
+"Eine Tabelle öffnen, um zu beginnen. Jeder Schritt wird als Python-Code "
+"aufgezeichnet."
 
-#: datacook/app/widgets/startscreen.py:190
+#: datacook/app/widgets/startscreen.py:225
 msgid "Open data file…"
 msgstr "Datendatei öffnen…"
 
-#: datacook/app/widgets/startscreen.py:192
+#: datacook/app/widgets/startscreen.py:227
 msgid "Open project…"
 msgstr "Projekt öffnen…"
 
-#: datacook/app/widgets/startscreen.py:194
+#: datacook/app/widgets/startscreen.py:229
 msgid "Try a sample dataset…"
 msgstr "Beispieldatensatz ausprobieren…"
 
-#: datacook/app/widgets/startscreen.py:199
+#: datacook/app/widgets/startscreen.py:234
 #, python-brace-format
 msgid "Sample datasets need the extra 'samples': {command}"
 msgstr "Beispieldatensätze brauchen das Extra 'samples': {command}"
 
-#: datacook/app/widgets/startscreen.py:204
+#: datacook/app/widgets/startscreen.py:239
 msgid "You can also drop data files or a .datacook project onto this window."
-msgstr "Datendateien oder ein .datacook-Projekt lassen sich auch auf dieses Fenster ziehen."
+msgstr ""
+"Datendateien oder ein .datacook-Projekt lassen sich auch auf dieses Fenster "
+"ziehen."
 
-#: datacook/app/widgets/startscreen.py:206
+#: datacook/app/widgets/startscreen.py:241
 msgid "Recent projects"
 msgstr "Zuletzt geöffnete Projekte"
 
-#: datacook/app/widgets/startscreen.py:207
+#: datacook/app/widgets/startscreen.py:242
 msgid "Recent data files"
 msgstr "Zuletzt geöffnete Datendateien"
 

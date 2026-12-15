@@ -1134,7 +1134,7 @@ msgstr ""
 msgid "Redo"
 msgstr ""
 
-#: datacook/app/mainwindow.py:354
+#: datacook/app/mainwindow.py:363
 msgid "Untitled"
 msgstr ""
 
@@ -1413,45 +1413,45 @@ msgstr ""
 msgid "Online sample dataset (fetched on demand)."
 msgstr ""
 
-#: datacook/app/widgets/startscreen.py:182
+#: datacook/app/widgets/startscreen.py:217
 #, python-brace-format
 msgid "Not found: {path}"
 msgstr ""
 
-#: datacook/app/widgets/startscreen.py:186
+#: datacook/app/widgets/startscreen.py:221
 msgid "Welcome to DataCook"
 msgstr ""
 
-#: datacook/app/widgets/startscreen.py:188
+#: datacook/app/widgets/startscreen.py:223
 msgid "Open a table to start. Every step you take is recorded as Python code."
 msgstr ""
 
-#: datacook/app/widgets/startscreen.py:190
+#: datacook/app/widgets/startscreen.py:225
 msgid "Open data file…"
 msgstr ""
 
-#: datacook/app/widgets/startscreen.py:192
+#: datacook/app/widgets/startscreen.py:227
 msgid "Open project…"
 msgstr ""
 
-#: datacook/app/widgets/startscreen.py:194
+#: datacook/app/widgets/startscreen.py:229
 msgid "Try a sample dataset…"
 msgstr ""
 
-#: datacook/app/widgets/startscreen.py:199
+#: datacook/app/widgets/startscreen.py:234
 #, python-brace-format
 msgid "Sample datasets need the extra 'samples': {command}"
 msgstr ""
 
-#: datacook/app/widgets/startscreen.py:204
+#: datacook/app/widgets/startscreen.py:239
 msgid "You can also drop data files or a .datacook project onto this window."
 msgstr ""
 
-#: datacook/app/widgets/startscreen.py:206
+#: datacook/app/widgets/startscreen.py:241
 msgid "Recent projects"
 msgstr ""
 
-#: datacook/app/widgets/startscreen.py:207
+#: datacook/app/widgets/startscreen.py:242
 msgid "Recent data files"
 msgstr ""
 
