@@ -140,8 +140,19 @@ class JobRunner:
             return
         self._live[job.slot] = job
         handle: Any = job.request if job.request is not None else job.future
-        # worker thread (or this thread if already done): only post, never touch state
-        handle.add_done_callback(lambda _h: self._post(self._finish, job, on_done))
+        # worker thread (or this thread if already done): only post, never touch state.
+        # One-shot box, emptied when it runs: a closure holding the job would keep a cycle
+        # future -> callback -> job -> future alive, and with it the result (a frame) until
+        # the cyclic gc frees it on the GUI thread.
+        box: list[Any] = [job, on_done]
+
+        def done(_handle: object) -> None:
+            if box:
+                finished, callback = box
+                box.clear()
+                self._post(self._finish, finished, callback)
+
+        handle.add_done_callback(done)
         self._notify()
 
     def _finish(self, job: Job, on_done: Callable[[Any], Any]) -> None:

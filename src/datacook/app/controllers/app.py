@@ -4,7 +4,6 @@ This is the object every dock / widget gets (`create(app, window)`); see
 `datacook/app/README.md` for what docks use.
 """
 
-import contextlib
 from dataclasses import dataclass
 import logging
 from typing import TYPE_CHECKING, Any, Literal
@@ -24,6 +23,8 @@ lazy from datacook.engine import Session
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from datacook.app.protocols import SessionLike
     from datacook.app.settings import AppSettings
 
@@ -97,8 +98,8 @@ class AppController(QtCore.QObject):
     def release_frames(self, frames: list[Any]) -> None:
         """Free `frames` (the caller's last references) on the release thread (any thread).
 
-        Freeing a large frame unmaps its buffers (~0.15 s per GiB) and releases the GIL
-        meanwhile: on the GUI thread that would be a stall, on the release thread it is not.
+        Freeing a large frame unmaps its buffers (~0.15 s per GiB): on the GUI thread that
+        is a stall. (Freeing one frame at a time with pauses was measured too: no gain.)
         """
         try:
             self._releaser.submit(frames.clear)
@@ -107,18 +108,21 @@ class AppController(QtCore.QObject):
 
     def flush_released(self) -> None:
         """Wait until every frame handed to `release_frames` so far is freed (tests)."""
-        with contextlib.suppress(RuntimeError):
+        try:
             self._releaser.submit(lambda: None).result()
+        except RuntimeError:  # closed: wait for what was queued before
+            self._releaser.shutdown(wait=True)
 
     def held_ids(self) -> frozenset[str]:
         """Nodes whose full frame a view references (invariant: ⊆ `pins.pinned_ids()`)."""
         return self.nodes.held_ids()
 
-    def free_memory(self) -> tuple[str, ...]:
+    def free_memory(self, on_released: Callable[[], object] | None = None) -> tuple[str, ...]:
         """Drop every cached frame that is not pinned; returns the dropped ids.
 
         Then returns freed allocator memory to the OS (`allocator.release`, on the release
-        thread after the frames).
+        thread after the frames); `on_released()` runs on the GUI thread once that is done
+        (e.g. to show the new process memory).
         """
         pinned = self.pins.pinned_ids()
         dropped = tuple(n for n in self.session.cached_ids() if n not in pinned)
@@ -126,9 +130,14 @@ class AppController(QtCore.QObject):
             self.session.drop(nid)
         self.session.drop_evaluated()
         try:  # after the frames dropped above (one release thread: in order)
-            self._releaser.submit(allocator.release)
+            future = self._releaser.submit(allocator.release)
         except RuntimeError:
             allocator.release()
+            if on_released is not None:
+                on_released()
+            return dropped
+        if on_released is not None:
+            future.add_done_callback(lambda _f: self.bridge.post(on_released))
         return dropped
 
     # --- messages ----------------------------------------------------------------------

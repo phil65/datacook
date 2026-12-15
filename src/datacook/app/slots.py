@@ -149,7 +149,11 @@ class ViewSlot(QtCore.QObject):
         if frame is not None or old is not None:
             self.holder.set_df(frame)
         if old is not None and old is not frame and self.release is not None:
-            # a frame that left the cache (stale, evicted) dies with the slot's reference
-            self.release([old])
-        del old
+            # a frame that left the cache (stale, evicted) dies with the slot's reference:
+            # no local reference may outlive the hand-over, or the GUI thread frees it
+            box = [old]
+            del old
+            self.release(box)
+        else:
+            del old
         self.state_changed.emit(state.value)

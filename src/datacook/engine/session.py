@@ -170,7 +170,19 @@ class Request:
         return any(current.get(nid) != gen for nid, gen in expected.items())
 
     def add_done_callback(self, fn: Callable[[Request], Any]) -> None:
-        self.future.add_done_callback(lambda _f: fn(self))
+        # The future keeps its callbacks: a closure holding this request (and `fn`, which
+        # often holds it too) would be a reference cycle future -> callback -> request ->
+        # future, so the result frame would wait for the cyclic gc (in the app: on the GUI
+        # thread). One-shot box: emptied when the callback runs.
+        box: list[Any] = [self, fn]
+
+        def call(_future: object) -> None:
+            if box:
+                request, callback = box
+                box.clear()
+                callback(request)
+
+        self.future.add_done_callback(call)
 
 
 _EVALUATED = "\0evaluated"
