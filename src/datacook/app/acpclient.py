@@ -375,16 +375,20 @@ class AcpClient:
                         connect_remote_transport(launch.url, headers=launch.headers)
                     )
                 else:
-                    from aclientp.transports import spawn_stdio_transport
+                    from aclientp.transports import default_environment, spawn_stdio_transport
 
                     program, *args = launch.command
                     # the user's environment (API keys, ...), not aclientp's trimmed default;
-                    # filtered by the agent's policy (`agentconfig.agent_environ`)
+                    # filtered by the agent's policy (`agentconfig.agent_environ`). aclientp
+                    # merges its defaults (HOME, PATH, ...) under it: `None` keeps a dropped
+                    # one out
+                    env = launch.environ()
+                    unset: dict[str, str | None] = dict.fromkeys(default_environment())
                     reader, writer, process = await stack.enter_async_context(
                         spawn_stdio_transport(
                             program,
                             *args,
-                            env=launch.environ(),
+                            env=unset | env,
                             cwd=cwd,
                             on_stderr=stderr.append,
                         )

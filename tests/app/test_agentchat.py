@@ -517,7 +517,8 @@ def test_editing_the_active_agent_restarts_it(window: MainWindow, qtbot) -> None
 
 # --- environment ------------------------------------------------------------------------------
 ENV_NAMES = (
-    "DC_EMPTY_API_KEY DC_TEST_API_KEY CLAUDE_CODE_OAUTH_TOKEN DC_DROP_ME DC_KEEP DC_SET_API_KEY"
+    "DC_EMPTY_API_KEY DC_TEST_API_KEY CLAUDE_CODE_OAUTH_TOKEN DC_DROP_ME DC_KEEP DC_SET_API_KEY "
+    "HOME"
 )
 
 
@@ -541,7 +542,8 @@ def test_environment_policy_reaches_the_agent(
     assert "DC_DROP_ME=x" in text
     wait_idle(qtbot, dock)
 
-    policy = agentconfig.AgentEnvPolicy(own_login=True, drop=("DC_DROP_ME",))
+    # HOME: one of aclientp's default variables, merged under the env unless set to None
+    policy = agentconfig.AgentEnvPolicy(own_login=True, drop=("DC_DROP_ME", "HOME"))
     window.app.state.update_settings(agent_env={"custom:fake": policy})
     assert dock.controller.phase == "ended"  # restarts with the new environment
     assert "Fake's settings changed" in transcript(dock)
@@ -551,6 +553,7 @@ def test_environment_policy_reaches_the_agent(
     text = transcript(dock).rpartition("ENV:")[2]
     assert "DC_TEST_API_KEY unset" in text
     assert "DC_DROP_ME unset" in text
+    assert "HOME unset" in text
     assert "CLAUDE_CODE_OAUTH_TOKEN=login" in text  # the login stays
     assert "DC_KEEP=y" in text
     assert "DC_SET_API_KEY=explicit" in text  # the agent's own env wins

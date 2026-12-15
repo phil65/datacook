@@ -511,7 +511,8 @@ class AgentSetupDialog(QtWidgets.QDialog):
         self._env_key = key
         self.env_box.setVisible(key is not None)
         local = agentconfig.is_local(settings, key)
-        policy = agentconfig.env_policy(settings, key) if key else AgentEnvPolicy()
+        # a remote agent's (an edited custom agent's old) policy does not apply: not shown
+        policy = agentconfig.env_policy(settings, key) if local else AgentEnvPolicy()
         self._env_loading = True
         try:
             self.own_login.setChecked(policy.own_login)
