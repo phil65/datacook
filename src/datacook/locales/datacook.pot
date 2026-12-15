@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: DataCook\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 04:46+0100\n"
+"POT-Creation-Date: 2026-12-15 04:57+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -69,54 +69,54 @@ msgstr ""
 msgid "Tables to add after the current one:"
 msgstr ""
 
-#: datacook/app/agentserver.py:134
+#: datacook/app/agentserver.py:138
 msgid "Agent changes"
 msgstr ""
 
-#: datacook/app/agentserver.py:134
+#: datacook/app/agentserver.py:138
 #, python-brace-format
 msgid "Agent: {steps}"
 msgstr ""
 
-#: datacook/app/agentserver.py:409
+#: datacook/app/agentserver.py:413
 msgid "Serve to agents"
 msgstr ""
 
-#: datacook/app/agentserver.py:410
+#: datacook/app/agentserver.py:414
 msgid "Claude Code:"
 msgstr ""
 
-#: datacook/app/agentserver.py:411
+#: datacook/app/agentserver.py:415
 msgid "Other agents (MCP config, streamable HTTP):"
 msgstr ""
 
-#: datacook/app/agentserver.py:412
+#: datacook/app/agentserver.py:416
 msgid "Agents may run code"
 msgstr ""
 
-#: datacook/app/agentserver.py:416
+#: datacook/app/agentserver.py:420
 msgid ""
-"Custom code steps and the console run Python on this computer. Code from "
-"project files you have not approved never runs, whatever this says."
+"Custom code steps and the console run Python on this computer. Code steps of "
+"project files you have not approved stay blocked either way."
 msgstr ""
 
-#: datacook/app/agentserver.py:422
+#: datacook/app/agentserver.py:426
 msgid "Copy"
 msgstr ""
 
-#: datacook/app/agentserver.py:423
+#: datacook/app/agentserver.py:427
 msgid "Close"
 msgstr ""
 
-#: datacook/app/agentserver.py:425
+#: datacook/app/agentserver.py:429
 msgid "Start serving"
 msgstr ""
 
-#: datacook/app/agentserver.py:425
+#: datacook/app/agentserver.py:429
 msgid "Stop serving"
 msgstr ""
 
-#: datacook/app/agentserver.py:430
+#: datacook/app/agentserver.py:434
 #, python-brace-format
 msgid ""
 "Agents can now work on this project at {url}: they add steps you see in the "
@@ -124,44 +124,44 @@ msgid ""
 "see the step you select."
 msgstr ""
 
-#: datacook/app/agentserver.py:439
+#: datacook/app/agentserver.py:443
 msgid "Not serving. Start to let agents (Claude Code, …) work on this project."
-msgstr ""
-
-#: datacook/app/agentserver.py:454
-#, python-brace-format
-msgid "Serving to agents needs the extra 'mcp' (datacook-app[mcp]): {error}"
 msgstr ""
 
 #: datacook/app/agentserver.py:458
 #, python-brace-format
+msgid "Serving to agents needs the extra 'mcp' (datacook-app[mcp]): {error}"
+msgstr ""
+
+#: datacook/app/agentserver.py:462
+#, python-brace-format
 msgid "Cannot serve to agents: {error}"
 msgstr ""
 
-#: datacook/app/agentserver.py:461 datacook/app/agentserver.py:490
+#: datacook/app/agentserver.py:465 datacook/app/agentserver.py:494
 #, python-brace-format
 msgid "Serving to agents at {url}"
 msgstr ""
 
-#: datacook/app/agentserver.py:489
+#: datacook/app/agentserver.py:493
 #, python-brace-format
 msgid "Agents: port {port}"
 msgstr ""
 
-#: datacook/app/agentserver.py:492
+#: datacook/app/agentserver.py:496
 #, python-brace-format
 msgid "Last change: {text}"
 msgstr ""
 
-#: datacook/app/agentserver.py:517
+#: datacook/app/agentserver.py:521
 msgid "Serve to agents…"
 msgstr ""
 
-#: datacook/app/agentserver.py:518
+#: datacook/app/agentserver.py:522
 msgid "Let agents (Claude Code, …) build steps in this project"
 msgstr ""
 
-#: datacook/app/agentserver.py:531
+#: datacook/app/agentserver.py:535
 msgid "Agents"
 msgstr ""
 
@@ -1362,11 +1362,11 @@ msgstr ""
 msgid "Choose a file"
 msgstr ""
 
-#: datacook/app/widgets/consoleview.py:178
+#: datacook/app/widgets/consoleview.py:180
 msgid "The console process ended while starting."
 msgstr ""
 
-#: datacook/app/widgets/consoleview.py:197
+#: datacook/app/widgets/consoleview.py:199
 msgid "the console process ended"
 msgstr ""
 

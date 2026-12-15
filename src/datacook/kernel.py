@@ -115,6 +115,9 @@ def user_variables(namespace: Mapping[str, Any]) -> str:
 
 def parse_variables(reply: Mapping[str, Any]) -> list[dict[str, Any]]:
     """The `VARIABLES_EXPRESSION` result in an execute_reply's `user_expressions`."""
+    if reply.get("status") != "ok":
+        msg = "the console did not answer (busy with an error, or restarted): try again"
+        raise RuntimeError(msg)
     for value in (reply.get("user_expressions") or {}).values():
         if value.get("status") != "ok":
             msg = f"{value.get('ename')}: {value.get('evalue')}"
@@ -211,11 +214,21 @@ class KernelBusy(RuntimeError):  # noqa: N818
 
 
 class HeadlessKernel:
-    """A console kernel without Qt (`jupyter_client`); `run()` from any thread, one at a time."""
+    """A console kernel without Qt (`jupyter_client`); `run()` from any thread, one at a time.
+
+    A kernel that died (`os._exit`, a crash) is noticed while waiting and replaced by the next
+    request; `restart()` and `shutdown()` do not wait for a request that hangs.
+    """
+
+    LIVENESS = 1.0
+    """Seconds between checks that the kernel process still lives while waiting."""
 
     def __init__(self) -> None:
         self.log = CellLog()
         self._lock = threading.Lock()
+        """One request at a time."""
+        self._state = threading.Lock()
+        """Guards `_manager` / `_client` / `_dir` (start, shutdown)."""
         self._manager: Any = None
         self._client: Any = None
         self._dir: pathlib.Path | None = None
@@ -224,58 +237,70 @@ class HeadlessKernel:
     def running(self) -> bool:
         return self._manager is not None
 
-    def start(self, timeout: float = 60) -> None:
-        if self._manager is not None:
-            return
+    def _alive(self) -> bool:
+        manager = self._manager
+        return manager is not None and manager.is_alive()
+
+    def start(self, timeout: float = 60) -> Any:
+        """Start the kernel unless it runs; returns its client."""
         from jupyter_client.kernelspec import KernelSpec
         from jupyter_client.manager import KernelManager
+
+        with self._state:
+            if self._manager is not None and self._manager.is_alive():
+                return self._client
+        self.shutdown()  # a dead one
 
         class _Manager(KernelManager):
             @property
             def kernel_spec(self) -> KernelSpec:
                 return KernelSpec(argv=kernel_argv(), display_name="DataCook", language="python")
 
-        self._dir = pathlib.Path(tempfile.mkdtemp(prefix="datacook-kernel-"))
+        directory = pathlib.Path(tempfile.mkdtemp(prefix="datacook-kernel-"))
         manager = _Manager(
-            connection_file=str(self._dir / "kernel.json"),
+            connection_file=str(directory / "kernel.json"),
             autorestart=False,
-            **connection_options(self._dir),
+            **connection_options(directory),
         )
+        client = None
         try:
             manager.start_kernel()
             client = manager.blocking_client()
             client.start_channels()
             client.wait_for_ready(timeout=timeout)
         except BaseException:
+            if client is not None:
+                client.stop_channels()
             manager.shutdown_kernel(now=True)
-            self._remove_dir()
+            shutil.rmtree(directory, ignore_errors=True)
             raise
-        self._manager, self._client = manager, client
+        with self._state:
+            self._manager, self._client, self._dir = manager, client, directory
         self.log.clear()
+        return client
 
     def shutdown(self) -> None:
-        manager, client = self._manager, self._client
-        self._manager = self._client = None
+        """End the kernel (also while a request waits: it then ends as lost)."""
+        with self._state:
+            manager, client, directory = self._manager, self._client, self._dir
+            self._manager = self._client = self._dir = None
         if manager is None:
             return
         client.stop_channels()
         manager.shutdown_kernel(now=True)
-        self._remove_dir()
+        if directory is not None:
+            shutil.rmtree(directory, ignore_errors=True)
         self.log.clear()
 
-    def _remove_dir(self) -> None:
-        if self._dir is not None:
-            shutil.rmtree(self._dir, ignore_errors=True)
-            self._dir = None
-
     def restart(self) -> None:
+        self.shutdown()  # first: a request that hangs ends now
         with self._lock:
-            self.shutdown()
             self.start()
 
     def interrupt(self) -> None:
-        if self._manager is not None:
-            self._manager.interrupt_kernel()
+        manager = self._manager
+        if manager is not None:
+            manager.interrupt_kernel()
 
     def run(
         self, code: str, timeout: float = 30, *, silent: bool = False, grace: float = 5
@@ -284,39 +309,55 @@ class HeadlessKernel:
         if not self._lock.acquire(timeout=timeout):
             raise KernelBusy("the console is busy with another request")
         try:
-            self.start()
-            client = self._client
+            client = self.start()
             execution = Execution(code)
             execution.msg_id = client.execute(code, silent=silent, store_history=not silent)
             deadline = time.monotonic() + timeout
+            check = time.monotonic() + self.LIVENESS
             interrupted = False
             while not execution.done:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
+                now = time.monotonic()
+                if now >= check:
+                    check = now + self.LIVENESS
+                    if not self._alive():
+                        self._lost(execution)
+                        return execution
+                if now >= deadline:
                     if interrupted:
-                        break  # the kernel does not react: the caller may restart it
+                        break  # the kernel does not react: console_restart helps
                     interrupted = True
                     execution.timed_out = True
                     self.interrupt()
-                    deadline = time.monotonic() + grace
+                    deadline = now + grace
                     continue
-                self._pump(execution, min(remaining, 0.2))
-            self._drain(execution)
+                self._pump(client, execution, min(deadline - now, 0.2))
+            self._drain(client, execution)
             return execution
         finally:
             self._lock.release()
+
+    def _lost(self, execution: Execution) -> None:
+        execution.reply({"status": "error"})
+        execution.error = {
+            "ename": "KernelLost",
+            "evalue": "the console process ended; the next call starts a fresh one",
+            "traceback": [],
+        }
+        self.shutdown()
 
     def evaluate(self, expression: str, timeout: float = 30) -> dict[str, Any]:
         """The execute_reply content of a silent request with one user expression."""
         if not self._lock.acquire(timeout=timeout):
             raise KernelBusy("the console is busy with another request")
         try:
-            self.start()
-            msg_id = self._client.execute("", silent=True, user_expressions={"x": expression})
+            client = self.start()
+            msg_id = client.execute("", silent=True, user_expressions={"x": expression})
             deadline = time.monotonic() + timeout
             while time.monotonic() < deadline:
+                if not self._alive():
+                    raise KernelBusy("the console process ended")
                 try:
-                    msg = self._client.get_shell_msg(timeout=0.2)
+                    msg = client.get_shell_msg(timeout=0.2)
                 except Exception:  # noqa: BLE001 - queue.Empty
                     continue
                 if msg["parent_header"].get("msg_id") == msg_id:
@@ -325,11 +366,10 @@ class HeadlessKernel:
         finally:
             self._lock.release()
 
-    def _pump(self, execution: Execution, wait: float) -> None:
-        client = self._client
+    def _pump(self, client: Any, execution: Execution, wait: float) -> None:
         try:
             msg = client.get_iopub_msg(timeout=wait)
-        except Exception:  # noqa: BLE001 - queue.Empty: look at the shell channel
+        except Exception:  # noqa: BLE001 - queue.Empty (or channels closed by shutdown)
             msg = None
         if msg is not None:
             self.log.feed(msg)
@@ -342,19 +382,13 @@ class HeadlessKernel:
             if reply["parent_header"].get("msg_id") == execution.msg_id:
                 execution.reply(reply["content"])
 
-    def _drain(self, execution: Execution) -> None:
+    def _drain(self, client: Any, execution: Execution) -> None:
         """Outputs that arrive after the reply (until the kernel says idle)."""
         deadline = time.monotonic() + 2
-        while time.monotonic() < deadline:
+        while time.monotonic() < deadline and not execution.idle:
             try:
-                msg = self._client.get_iopub_msg(timeout=0.2)
+                msg = client.get_iopub_msg(timeout=0.2)
             except Exception:  # noqa: BLE001 - queue.Empty
                 return
             self.log.feed(msg)
             execution.feed(msg)
-            if (
-                msg["msg_type"] == "status"
-                and msg["content"].get("execution_state") == "idle"
-                and msg["parent_header"].get("msg_id") == execution.msg_id
-            ):
-                return

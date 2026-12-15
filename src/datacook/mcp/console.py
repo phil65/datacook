@@ -82,10 +82,11 @@ class HeadlessConsole:
         frame = self.session.materialize(node_id)
         with self._lock:  # one shared file at a time
             path = self.share.dump(frame)
-            execution = self.kernel.run(kernel.load_code(path, name), MAX_TIMEOUT, silent=True)
-        if execution.status != "ok":
-            frameshare.discard(path)
-        elif name == kernel.VAR:
+            try:
+                execution = self.kernel.run(kernel.load_code(path, name), MAX_TIMEOUT, silent=True)
+            finally:
+                frameshare.discard(path)  # loaded (and deleted by the load) or failed
+        if execution.status == "ok" and name == kernel.VAR:
             self.kernel.log.table_sent(execution.msg_id or "")
             self.sent_node = node_id
         return execution

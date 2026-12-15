@@ -1092,7 +1092,10 @@ class Tools:
         return {"variables": lines} if lines else {"variables": [], "note": "no variables yet"}
 
     def console_interrupt(self) -> dict:
-        self._console().interrupt()
+        try:
+            self._console().interrupt()
+        except (OSError, RuntimeError) as e:
+            raise ToolError(f"The console failed: {e}") from None
         return {"interrupted": True}
 
     def console_restart(self) -> dict:
@@ -1103,7 +1106,10 @@ class Tools:
         return {"restarted": True, "note": "a fresh console: its variables are gone"}
 
     def console_step_code(self) -> dict:
-        sent, code = self._console().step_code()
+        try:
+            sent, code = self._console().step_code()
+        except (OSError, RuntimeError) as e:
+            raise ToolError(f"The console failed: {e}") from None
         if sent is None:
             msg = "No table was sent to the console as df (console_send) since it started."
             raise ToolError(msg)

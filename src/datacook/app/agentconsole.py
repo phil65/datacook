@@ -12,6 +12,7 @@ the GUI thread (`AppBackend.call`), the waiting happens on the tool's thread:
   table "Add as step" starts from).
 """
 
+import copy
 import threading
 from typing import TYPE_CHECKING, Any
 
@@ -39,6 +40,7 @@ class AgentConsole:
         self.dock = dock
         self.share = frameshare.FrameShare()
         self._raised = False
+        self._closed = False
         self._lock = threading.Lock()
 
     # --- GUI thread ----------------------------------------------------------------------
@@ -55,34 +57,36 @@ class AgentConsole:
     # --- tool threads --------------------------------------------------------------------
     def _view(self) -> ConsoleView:
         """The console, started and answering (waits on the calling thread)."""
+        if self._closed:
+            raise RuntimeError("the agent server stopped")
         view = self.backend.call(self._start)
         if view is None:
             msg = "the console cannot start here (the 'console' extra is missing)"
             raise RuntimeError(msg)
         waited = 0.0
         while not self.backend.call(lambda: view.is_ready):
-            if waited > START_TIMEOUT:
+            if not self.backend.call(lambda: view.is_running):
+                msg = "the console process ended while starting (see the Console dock)"
+                raise RuntimeError(msg)
+            if waited > START_TIMEOUT or self._closed:
                 msg = "the console did not start in time"
                 raise TimeoutError(msg)
             threading.Event().wait(POLL)
             waited += POLL
-            if not self.backend.call(lambda: view.is_running):
-                self.backend.call(view.start)
         return view
 
     def run(self, code: str, timeout: float) -> Execution:
         view = self._view()
         execution = kernel.Execution(code)
         done = threading.Event()
-        self.backend.call(lambda: view.run_agent(execution, done.set))
-        if done.wait(timeout):
-            return execution
-        if self.backend.call(lambda: view.cancel_agent(execution)):
-            return execution  # still queued: nothing ran
-        execution.timed_out = True
-        self.backend.call(view.interrupt_kernel)
-        done.wait(GRACE)
-        return execution
+        backend = self.backend
+        backend.call(lambda: view.run_agent(execution, done.set, lambda: backend.allow_code))
+        if not done.wait(timeout) and (
+            self.backend.call(lambda: view.abandon_agent(execution)) == "interrupted"
+        ):
+            done.wait(GRACE)
+        # a copy made on the GUI thread: a cell that ignores the interrupt keeps writing
+        return self.backend.call(lambda: copy.deepcopy(execution))
 
     def send(self, node_id: str, name: str) -> Execution:
         frame = self.backend.session.materialize(node_id)
@@ -128,13 +132,24 @@ class AgentConsole:
         return kernel.parse_variables(replies[0])
 
     def interrupt(self) -> None:
-        view = self.dock.view
-        if view is not None and view.is_running:
-            self.backend.call(view.interrupt_kernel)
+        def interrupt() -> None:
+            view = self.dock.view
+            if view is not None and view.is_running:
+                view.interrupt_kernel()
+
+        self.backend.call(interrupt)
 
     def restart(self) -> None:
-        self._view()
-        self.backend.call(self.dock.restart)
+        """A fresh kernel, also for one that hangs or never came up."""
+
+        def restart() -> None:
+            if self.dock.view is None:
+                self._start()
+            else:
+                self.dock.restart()
+
+        self.backend.call(restart)
+        self._view()  # answering again
 
     def step_code(self) -> tuple[str | None, str]:
         def read() -> tuple[str | None, str]:
@@ -144,6 +159,8 @@ class AgentConsole:
         return self.backend.call(read)
 
     def close(self) -> None:
+        """The server stopped: no new requests; waiting ones end with their timeouts."""
+        self._closed = True
         self.share.close()
 
 

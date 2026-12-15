@@ -4,6 +4,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
+from prettyqt.qt import QtCore
 import pytest
 
 
@@ -115,8 +116,19 @@ def test_agent_runs_code_in_the_console(window: MainWindow, qtbot, tmp_path: pat
     assert "df: DataFrame shape (3, 2)" in variables["variables"]
     assert "user_done: int = 1" in variables["variables"]
 
+    # switched off while an agent cell waits behind the user's: it does not run
+    view.execute("time.sleep(1.5)")
+    QtCore.QTimer.singleShot(300, lambda: app.state.update_settings(agent_code=False))
+
+    async def dropped(client: Client) -> dict[str, Any]:
+        return await call(client, "console_run", code="ran_anyway = 1")
+
+    late = run_agent(qtbot, server, dropped, KERNEL_TIMEOUT)
+    assert late["status"] == "aborted"
+    assert "switched off" in late["error"]
+    assert "ran_anyway" not in view._control.toPlainText()
+
     # "Agents may run code" off: no console either
-    app.state.update_settings(agent_code=False)
 
     async def refused(client: Client) -> dict[str, Any]:
         return await call(client, "console_run", code="1")

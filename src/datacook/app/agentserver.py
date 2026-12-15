@@ -83,22 +83,26 @@ class AppBackend(Backend):
         self.changed: Callable[[str], None] | None = None
         """Called on the GUI thread with the undo text of each committed batch."""
         self._console: AgentConsole | None = None
+        self._console_lock = threading.Lock()
 
     def console(self) -> AgentConsole | None:
         """The Console dock (None if the window has none or the extra is missing)."""
-        if self._console is None:
-            from datacook.app.docks.console import ConsoleDock
+        with self._console_lock:  # tool threads: one console object
+            if self._console is None:
+                from datacook.app.docks.console import ConsoleDock
 
-            dock = self.window.widgets.get("console")
-            if isinstance(dock, ConsoleDock) and dock.available:
-                from datacook.app.agentconsole import AgentConsole
+                dock = self.window.widgets.get("console")
+                if isinstance(dock, ConsoleDock) and dock.available:
+                    from datacook.app.agentconsole import AgentConsole
 
-                self._console = AgentConsole(self, dock)
-        return self._console
+                    self._console = AgentConsole(self, dock)
+            return self._console
 
     def close(self) -> None:
-        if self._console is not None:
-            self._console.close()
+        with self._console_lock:
+            console = self._console
+        if console is not None:
+            console.close()
 
     @property
     def allow_code(self) -> bool:
@@ -413,8 +417,8 @@ class AgentDialog(QtWidgets.QDialog):
         self.allow_code.setToolTip(
             str(
                 _(
-                    "Custom code steps and the console run Python on this computer. Code from "
-                    "project files you have not approved never runs, whatever this says."
+                    "Custom code steps and the console run Python on this computer. Code steps "
+                    "of project files you have not approved stay blocked either way."
                 )
             )
         )

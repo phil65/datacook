@@ -93,7 +93,9 @@ class ConsoleView(RichJupyterWidget):
         """Tables to load once the kernel is up: (file, variable, callback)."""
         self._loading: dict[str, tuple[pathlib.Path, str, Loaded | None]] = {}
         """Request id -> table the kernel has not taken yet."""
-        self._agent_queue: list[tuple[kernel.Execution, Callable[[], object]]] = []
+        self._agent_queue: list[
+            tuple[kernel.Execution, Callable[[], object], Callable[[], bool]]
+        ] = []
         self._agent: tuple[kernel.Execution, Callable[[], object]] | None = None
         """The agent cell running and its done callback."""
         self._agent_waiting = False
@@ -201,7 +203,9 @@ class ConsoleView(RichJupyterWidget):
                 on_done(error)
         if any(on_done is None for _path, _name, on_done in lost):
             self.table_loaded.emit(error)
-        agents = [*self._agent_queue, *([self._agent] if self._agent else [])]
+        agents = [(e, d) for e, d, _allowed in self._agent_queue]
+        if self._agent is not None:
+            agents.append(self._agent)
         self._agent_queue.clear()
         self._agent = None
         for execution, done in agents:
@@ -284,19 +288,36 @@ class ConsoleView(RichJupyterWidget):
                     self.table_loaded.emit(error)
 
     # --- agents ------------------------------------------------------------------------
-    def run_agent(self, execution: kernel.Execution, on_done: Callable[[], object]) -> None:
-        """Run `execution.code` visibly (under `# agent`) once no cell runs; then `on_done`."""
+    def run_agent(
+        self,
+        execution: kernel.Execution,
+        on_done: Callable[[], object],
+        allowed: Callable[[], bool] = lambda: True,
+    ) -> None:
+        """Run `execution.code` visibly (under `# agent`) once no cell runs; then `on_done`.
+
+        `allowed()` is asked again when the cell's turn comes (the user may have switched
+        agents' code off meanwhile): False drops it unrun.
+        """
         self.start()
-        self._agent_queue.append((execution, on_done))
+        self._agent_queue.append((execution, on_done, allowed))
         self._next_agent()
 
-    def cancel_agent(self, execution: kernel.Execution) -> bool:
-        """Take a cell that did not start yet out of the queue; False if it runs."""
-        for i, (queued, _done) in enumerate(self._agent_queue):
+    def abandon_agent(self, execution: kernel.Execution) -> str:
+        """The caller stops waiting: "cancelled", "interrupted" or "done".
+
+        Queued: taken out ("cancelled"); running: the kernel is interrupted; else it ended
+        meanwhile ("done"). One step on the GUI thread, so it never hits another cell.
+        """
+        for i, (queued, _done, _allowed) in enumerate(self._agent_queue):
             if queued is execution:
                 del self._agent_queue[i]
-                return True
-        return False
+                return "cancelled"
+        if self._agent is not None and self._agent[0] is execution and not execution.done:
+            execution.timed_out = True
+            self.interrupt_kernel()
+            return "interrupted"
+        return "done"
 
     def agent_queue_length(self) -> int:
         return len(self._agent_queue) + (self._agent is not None)
@@ -309,7 +330,17 @@ class ConsoleView(RichJupyterWidget):
                 self._agent_waiting = True
                 QtCore.QTimer.singleShot(AGENT_POLL_MS, self._poll_agent)
             return
-        execution, on_done = self._agent_queue.pop(0)
+        execution, on_done, allowed = self._agent_queue.pop(0)
+        if not allowed():
+            execution.reply({"status": "aborted"})
+            execution.error = {
+                "ename": "NotAllowed",
+                "evalue": "agents may not run code any more (switched off in the app)",
+                "traceback": [],
+            }
+            on_done()
+            self._next_agent()
+            return
         if self._held_input is None:
             self._held_input = self.input_buffer
         requests = self._request_info["execute"]

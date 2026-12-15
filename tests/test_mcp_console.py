@@ -104,6 +104,11 @@ async def test_console_round_trip(csv: pathlib.Path) -> None:
             assert named["result"] == "(3, 3)"  # the current step: the custom code one
             message = await _fail(client, "console_send", name="not a name")
             assert "not a Python variable name" in message
+            lost, _ = await call(client, "console_run", code="import os; os._exit(1)", timeout=20)
+            assert lost["error"].startswith("KernelLost")
+            fresh, _ = await call(client, "console_run", code="'back'")
+            assert fresh["result"] == "'back'"
+            await call(client, "console_run", code="z = 1")
             await call(client, "console_restart")
             empty, _ = await call(client, "console_vars")
             assert empty == {"variables": [], "note": "no variables yet"}
@@ -169,6 +174,11 @@ def test_user_variables_are_short() -> None:
         {"name": "frame", "type": "DataFrame", "shape": [5, 1]},
         {"name": "items", "type": "dict", "len": 1},
     ]
+
+
+def test_variables_of_a_request_that_did_not_run() -> None:
+    with pytest.raises(RuntimeError, match="did not answer"):
+        kernel.parse_variables({"status": "aborted"})
 
 
 def test_execution_results_are_bounded() -> None:
