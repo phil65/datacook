@@ -15,7 +15,7 @@ the new ranges, so detail follows the zoom without ever handing all rows to the 
 Ranges set by `show_data(fit=True)` do not emit.
 """
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 from prettyqt.qt import QtCore, QtGui, QtWidgets
@@ -36,15 +36,24 @@ from datacook.engine.plots import (
 
 
 if TYPE_CHECKING:
-    from datacook.engine.plots import PlotData
+    from datacook.engine.plots import Layer, PlotData
 
 
 VIEW_DEBOUNCE_MS = 80
 
 
 class PlotView(QtWidgets.QWidget):
-    """A pyqtgraph plot widget fed with `PlotData`."""
+    """A pyqtgraph plot widget fed with `PlotData` (`plotbackends.PlotCanvas`)."""
 
+    LAYERS: ClassVar[tuple[type[Layer], ...]] = (
+        XYLayer,
+        BinsLayer,
+        CategoryLayer,
+        DensityLayer,
+        GroupDensityLayer,
+        BoxLayer,
+        MatrixLayer,
+    )
     view_changed = QtCore.Signal(object)
     """(View) after the user panned / zoomed (debounced)."""
 
@@ -57,10 +66,7 @@ class PlotView(QtWidgets.QWidget):
         self.plot_item: pg.PlotItem = self.plot.getPlotItem()
         self.plot_item.showGrid(x=True, y=True, alpha=0.15)
         self.plot_item.setMenuEnabled(False)
-        for name in ("left", "bottom"):
-            axis = self.plot_item.getAxis(name)
-            axis.setPen(self._text)
-            axis.setTextPen(self._text)
+        self._apply_palette()
         self.legend = self.plot_item.addLegend(offset=(-10, 10), labelTextColor=self._text)
         self._time_axis = False
         self._items: list[Any] = []
@@ -75,6 +81,28 @@ class PlotView(QtWidgets.QWidget):
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.plot)
+
+    def _apply_palette(self) -> None:
+        """Background and axes in the colours of the Qt palette (light / dark)."""
+        palette = self.palette()
+        self._text = palette.color(QtGui.QPalette.ColorRole.WindowText)
+        self.plot.setBackground(palette.color(QtGui.QPalette.ColorRole.Base))
+        for name in ("left", "bottom"):
+            axis = self.plot_item.getAxis(name)
+            axis.setPen(self._text)
+            axis.setTextPen(self._text)
+
+    def changeEvent(self, event: QtCore.QEvent) -> None:  # noqa: N802
+        super().changeEvent(event)
+        if event.type() == QtCore.QEvent.Type.PaletteChange and hasattr(self, "_data"):
+            self._apply_palette()
+            if self._data is not None:
+                self.show_data(self._data, fit=False)  # labels, legend, box lines
+
+    def grab_image(self) -> QtGui.QImage:
+        """The plot as drawn now (screenshots, export)."""
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.LayoutRequest)
+        return self.grab().toImage()
 
     @property
     def view_box(self) -> pg.ViewBox:

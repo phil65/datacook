@@ -72,6 +72,11 @@ class AppSettings(BaseModel):
     agent_env: dict[str, AgentEnvPolicy] = Field(default_factory=dict)
     """Per agent (choice key `registry:<id>` / `custom:<id>`): environment variables a local
     agent does not get ("Use the agent's own login", "Don't pass these variables")."""
+    plot_backend: str = "pyqtgraph"
+    """Renderer of the Plot dock: `"pyqtgraph"` or `"fastplotlib"` (GPU, extra `gpuplots`)."""
+    gpu_plot_points: int = Field(10_000_000, ge=0)
+    """The GPU renderer draws lines / scatters with up to this many points unreduced (every
+    row; more: reduced to the pixels like pyqtgraph). 0: always reduce."""
     trusted_code: tuple[str, ...] = ()
     """Fingerprints (`engine.trust.fingerprint`) of file code the user ran or saved, newest
     first: opening a project / applying a recipe with this code does not ask again."""

@@ -178,15 +178,19 @@ class LinePlot(PlotKind):
         else:
             x, x_kind = source.values(params.x)
             x_bounds = source.range(params.x)
-        ordered = source.is_sorted(params.x)
         if params.color is not None:
+            ordered = source.is_sorted(params.x)
             return cls._prepare_groups(params, source, view, x, x_kind, x_bounds, ordered)
+        raw = _raw(source.rows * len(params.y), view)
+        ordered = raw or source.is_sorted(params.x)
         layers = []
         methods = set()
         shown = 0
         for column in params.y:
             y, _kind = source.values(column)
-            if ordered:
+            if raw:  # the GPU renderer draws every row: no copies, the memoized columns
+                red = reduce.Reduced(x, y, len(x))
+            elif ordered:
                 red = reduce.minmax_line(x, y, max(view.width, 1), view.x_range)
             else:
                 red = reduce.stride(x, y, cls.MAX_UNSORTED)
@@ -201,8 +205,9 @@ class LinePlot(PlotKind):
             x_bounds=_expand(x_bounds),
             y_bounds=_expand(_union([source.range(c) for c in params.y])),
             rows=source.rows,
-            note=_line_note(methods),
+            note=_RAW_NOTE() if raw else _line_note(methods),
             points=shown,
+            exact=raw,
         )
 
     @classmethod
@@ -237,8 +242,14 @@ class LinePlot(PlotKind):
         shown = 0
         width = max(view.width, 1)
         group_rows = source.group_rows(params.color, params.groups)
+        raw = _raw(source.rows - len(group_rows.other), view)
         for label, members in zip(groups.labels, group_rows.members, strict=True):
             rows = members
+            if raw:
+                red = reduce.Reduced(x[rows], y[rows], len(rows))
+                shown += len(red.x)
+                layers.append(XYLayer(label, red.x, red.y, "line"))
+                continue
             if ordered:
                 lo = max(int(np.searchsorted(members, start)) - 1, 0)
                 hi = min(int(np.searchsorted(members, stop)) + 1, len(members))
@@ -252,6 +263,8 @@ class LinePlot(PlotKind):
             shown += len(red.x)
             layers.append(XYLayer(label, red.x, red.y, "line"))
         notes = [_line_note(methods)] if any(methods) else []
+        if raw:
+            notes = [_RAW_NOTE()]
         if len(group_rows.other):
             text = str(_("{rows:,} rows in other groups not drawn"))
             notes.append(text.format(rows=len(group_rows.other)))
@@ -265,6 +278,7 @@ class LinePlot(PlotKind):
             rows=source.rows,
             note=", ".join(notes),
             points=shown,
+            exact=raw,
         )
 
     @classmethod
@@ -291,6 +305,15 @@ class LinePlot(PlotKind):
         x = pick(columns, "time")
         y = pick(columns, "number", prefer=selected, skip=[x] if x else ())
         return {k: v for k, v in {"x": x, "y": [y] if y else None}.items() if v is not None}
+
+
+def _raw(points: int, view: View) -> bool:
+    """Hand over every row: the renderer draws up to `view.raw_points` itself (GPU)."""
+    return 0 < points <= view.raw_points
+
+
+def _RAW_NOTE() -> str:  # noqa: N802
+    return str(_("every row, drawn by the GPU"))
 
 
 def _line_note(methods: set[str]) -> str:
@@ -337,7 +360,10 @@ class ScatterPlot(PlotKind):
         visible = source.rows if whole else reduce.count_in_range(x, y, x_range, y_range)
         note = ""
         layer: XYLayer | DensityLayer
-        if visible <= params.max_points:
+        raw = _raw(source.rows, view)
+        if raw:  # every row, also for a zoomed view: a zoom needs no new prepare
+            layer, points, note = XYLayer(params.y, x, y, "markers"), len(x), _RAW_NOTE()
+        elif visible <= max(params.max_points, view.raw_points):
             if whole:
                 xs, ys = x, y
             else:  # few points: one full-length mask is fine
@@ -360,6 +386,7 @@ class ScatterPlot(PlotKind):
             rows=source.rows,
             note=note,
             points=points,
+            exact=raw,
         )
 
     @classmethod
@@ -377,10 +404,11 @@ class ScatterPlot(PlotKind):
         visible = source.rows if whole else reduce.count_in_range(x, y, x_range, y_range)
         note = ""
         layers: list[XYLayer | GroupDensityLayer] = []
-        if visible <= params.max_points:
+        raw = _raw(source.rows, view)
+        if raw or visible <= max(params.max_points, view.raw_points):
             rows = (
                 np.arange(source.rows)
-                if whole
+                if whole or raw
                 else np.flatnonzero(reduce.in_range(x, y, x_range, y_range))
             )
             codes = groups.codes[rows]
@@ -391,6 +419,7 @@ class ScatterPlot(PlotKind):
             if len(rest):
                 layers.append(XYLayer(OTHER, x[rest], y[rest], "markers", muted=True))
             points = len(rows)
+            note = _RAW_NOTE() if raw else ""
         else:
             w, h = max(view.width, 1), max(view.height, 1)
             n = len(groups.labels)
@@ -412,6 +441,7 @@ class ScatterPlot(PlotKind):
             rows=source.rows,
             note=note,
             points=points,
+            exact=raw,
         )
 
     @classmethod
