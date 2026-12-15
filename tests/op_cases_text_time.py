@@ -265,6 +265,16 @@ CASES = {
             "drop_keys": True,
         },
     ),
+    "group_corr_window": (
+        groups.GroupCorrelation,
+        {
+            "by": ["g"],
+            "time_column": "t",
+            "freq": "2min",
+            "columns": ["x", "epoch"],
+            "method": "kendall",
+        },
+    ),
     "get_groups_timestamp": (
         groups.GetGroups,
         {
@@ -501,6 +511,12 @@ GOLDEN = {
         "        ]).nonzero()[0]\n"
         "    )\n"
         '].drop(columns=["g"])'
+    ),
+    "group_corr_window": (
+        'df = df.groupby(["g", pd.Grouper(key="t", freq="2min")])[["x", "epoch"]].corr(\n'
+        '    method="kendall",\n'
+        "    numeric_only=True,\n"
+        ').reset_index(names=["g", "t", "column"])'
     ),
     "get_groups_timestamp": (
         "df = df[\n"

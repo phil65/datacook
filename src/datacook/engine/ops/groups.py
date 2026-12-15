@@ -10,7 +10,9 @@ rows of the groups:
   `df[df.groupby(["k"])["x"].transform("mean") > 2.0]`;
 - `GroupTransform`: a value per group (mean, sum, ...) or within the group (rank, cumulative
   sum, difference to the previous row, ...) in new columns,
-  `df.assign(x_mean=df.groupby(["k"])["x"].transform("mean"))`.
+  `df.assign(x_mean=df.groupby(["k"])["x"].transform("mean"))`;
+- `GroupCorrelation`: a correlation or covariance matrix per group (a new table),
+  `df.groupby(["k"])[["x", "y"]].corr(numeric_only=True).reset_index(names=["k", "column"])`.
 
 Group keys (`GroupKeys`: filter and transform): key columns and / or a time column with a
 time window, like `resample` (`pd.Grouper`):
@@ -28,10 +30,11 @@ from typing import TYPE_CHECKING, Any, Literal, Self
 lazy import ast
 
 from pydantic import Field, field_validator, model_validator
+lazy import numpy as np
 lazy import pandas as pd
 
 from datacook.engine import categories, frames
-from datacook.engine.ops import base, rows, scalars, series
+from datacook.engine.ops import base, rows, scalars, series, stats
 from datacook.engine.ops.timeseries import FREQ_DESCRIPTION
 from datacook.engine.timecol import TIME_COLUMN
 from datacook.i18n import N_, _
@@ -1032,6 +1035,178 @@ class GroupTransform(base.Op):
         return None
 
 
+# --- correlation per group ----------------------------------------------------------------
+
+
+MATRICES: Mapping[str, str] = MappingProxyType({
+    "corr": N_("correlation"),
+    "cov": N_("covariance"),
+})
+
+
+class GroupCorrelation(base.Op):
+    """A correlation or covariance matrix of the numeric columns for each group.
+
+    `df.groupby(["k"])[["x", "y"]].corr(numeric_only=True).reset_index(names=["k", "column"])`:
+    one block of rows per group (one row per column), the keys and the column's name
+    (`column`) as columns. Options as in Correlations / Covariances (`ops.stats`). pandas
+    computes it group by group (`groupby.corr` is an `apply`): fine for hundreds of groups,
+    slow for hundreds of thousands. Empty time windows get a block of missing values.
+    """
+
+    id = "group_corr"
+    title = _("Correlation per group")
+    description = _(
+        "A correlation (Pearson, Spearman, Kendall) or covariance matrix of the numeric "
+        "columns for each group: one block of rows per group, with the keys."
+    )
+    category = categories.GROUPS
+    icon = "mdi.chart-scatter-plot"
+    column_menu = False
+
+    class Params(GroupKeys):
+        columns: stats.Subset = Field(
+            None,
+            title=N_("Columns (empty: all numeric)"),
+            json_schema_extra={"widget": "columns"},
+        )
+        statistic: Literal["corr", "cov"] = Field(
+            "corr", title=N_("Matrix"), json_schema_extra={"mapping": dict(MATRICES)}
+        )
+        method: stats.CorrelationMethod = Field(
+            "pearson",
+            title=N_("Method"),
+            description=N_("pearson: linear; spearman / kendall: rank correlation."),
+            json_schema_extra={"when": {"statistic": ["corr"]}},
+        )
+        min_periods: int | None = Field(
+            None,
+            title=N_("Minimum values"),
+            ge=1,
+            description=N_("Pairs of values a result needs (empty: pandas' default)."),
+            json_schema_extra={"none_text": N_("Default")},
+        )
+        ddof: int = Field(
+            1,
+            title=N_("Delta degrees of freedom"),
+            ge=0,
+            json_schema_extra={"when": {"statistic": ["cov"]}},
+        )
+
+        @model_validator(mode="before")
+        @classmethod
+        def _canonical(cls, data: Any) -> Any:
+            """Options of the other matrix at their defaults (the code does not show them)."""
+            if not isinstance(data, dict):
+                return data
+            if data.get("statistic", "corr") == "corr" and "ddof" in data:
+                return {**data, "ddof": 1}
+            if data.get("statistic") == "cov" and "method" in data:
+                return {**data, "method": "pearson"}
+            return data
+
+    @classmethod
+    def _kwargs(cls, params: Params) -> dict[str, Any]:
+        kwargs: dict[str, Any] = {}
+        if params.statistic == "corr" and params.method != "pearson":
+            kwargs["method"] = params.method
+        if params.min_periods is not None:
+            kwargs["min_periods"] = params.min_periods
+        if params.statistic == "cov" and params.ddof != 1:
+            kwargs["ddof"] = params.ddof
+        return {**kwargs, "numeric_only": True}
+
+    @classmethod
+    def _names(cls, params: Params) -> list[str]:
+        return [*params.key_columns(), "column"]
+
+    @classmethod
+    def apply(cls, params: Params, *inputs: Frame) -> Frame:
+        frame = inputs[0]
+        check_columns(frame, params.columns or ())
+        if "column" in params.key_columns():
+            msg = "a key column is named 'column', like the result's label column: rename it"
+            raise base.OpError(msg)
+        group = grouped(frame, params)
+        selected = group[params.columns] if params.columns is not None else group
+        result = getattr(selected, params.statistic)(**cls._kwargs(params))
+        stats.check_label("column", result.columns)
+        return result.reset_index(names=cls._names(params))
+
+    @classmethod
+    def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
+        var = inputs[0]
+        source = f"{var}.groupby({keys_code(params)})"
+        if params.columns is not None:
+            source += f"[{base.literal(params.columns)}]"
+        names = base.literal(cls._names(params))
+        func = f"{source}.{params.statistic}"
+        arguments = ", ".join(f"{k}={base.literal(v)}" for k, v in cls._kwargs(params).items())
+        call = f"{func}({arguments})"
+        line = f"{output} = {call}.reset_index(names={names})"
+        if len(line) <= base.LINE_LENGTH:
+            return line
+        head = f"{output} = {call}.reset_index("
+        if len(head) <= base.LINE_LENGTH:
+            return f"{head}\n    names={names}\n)"
+        width = len(output) + 3 + len(f".reset_index(names={names})")
+        wrapped = base.format_call(func, [], cls._kwargs(params), width)
+        return f"{output} = {wrapped}.reset_index(names={names})"
+
+    @classmethod
+    def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:  # noqa: PLR0911
+        assign = base.assignment(stmt)
+        if assign is None:
+            return None
+        output, value = assign
+        if not (
+            isinstance(value, ast.Call)
+            and isinstance(value.func, ast.Attribute)
+            and value.func.attr == "reset_index"
+            and isinstance(matrix := value.func.value, ast.Call)
+            and isinstance(matrix.func, ast.Attribute)
+            and matrix.func.attr in MATRICES
+            and not matrix.args
+        ):
+            return None
+        receiver = matrix.func.value
+        columns: Any = None
+        if isinstance(receiver, ast.Subscript):
+            try:
+                columns = base.literal_value(receiver.slice)
+            except ValueError:
+                return None
+            if not isinstance(columns, list):
+                return None
+            receiver = receiver.value
+        if not (
+            isinstance(receiver, ast.Call)
+            and isinstance(receiver.func, ast.Attribute)
+            and isinstance(receiver.func.value, ast.Name)
+            and receiver.func.value.id in bound
+        ):
+            return None
+        var = receiver.func.value.id
+        call = _groupby_call(receiver, var)
+        fields = None if call is not receiver else _keys_from(call.args[0])
+        try:
+            kwargs = {kw.arg: base.literal_value(kw.value) for kw in matrix.keywords}
+        except ValueError:
+            return None
+        if fields is None or None in kwargs or kwargs.pop("numeric_only", None) is not True:
+            return None
+        try:
+            params = cls.Params.model_validate({
+                **fields,
+                **kwargs,
+                "columns": columns,
+                "statistic": matrix.func.attr,
+            })
+        except ValueError:
+            return None
+        return series.confirm(cls, params, [var], output, stmt)
+
+
 # --- the group table (Groups dock) ------------------------------------------------------
 
 
@@ -1049,7 +1224,10 @@ class GroupTable:
     """Rows in some group (rows with a missing key are in none)."""
     stats_column: str | None = None
     stats: tuple[str, ...] = ()
-    """The statistics of `stats_column`: the last columns of `frame`."""
+    """The statistics of `stats_column`: the last columns of `frame` ("corr": the
+    correlation with `corr_column`)."""
+    corr_column: str | None = None
+    """The column `stats_column` is correlated with (Pearson, per group), if any."""
 
     @property
     def truncated(self) -> bool:
@@ -1069,25 +1247,70 @@ def statistics_for(dtype: str) -> tuple[str, ...]:
             return ("count", "nunique")
 
 
+def can_correlate(dtype: str) -> bool:
+    """Whether `summarize()` correlates a column of this dtype (name): numbers, booleans."""
+    return frames.kind_of_dtype(dtype) in {"number", "bool"}
+
+
+def _floats(column: Any) -> Any:
+    """The column as a float64 NumPy array, NaN where missing."""
+    return column.to_numpy(dtype="float64", na_value=np.nan)
+
+
+def group_correlations(codes: Any, x: Any, y: Any, n_groups: int) -> Any:
+    """Pearson correlation of `x` and `y` per group: an array of `n_groups` values.
+
+    `codes`: the group number of each row (`GroupBy.ngroup()`, NaN for rows of no group);
+    `x`, `y`: the columns. Pairs with a missing value are skipped (like `Series.corr`);
+    fewer than two pairs or a constant column give NaN. Vectorised: sums per group with
+    `np.bincount` over the deviations from the group means (no loop over groups).
+    """
+    numbers = codes.to_numpy()
+    xs, ys = _floats(x), _floats(y)
+    valid = ~(np.isnan(xs) | np.isnan(ys))
+    if numbers.dtype.kind == "f":
+        valid &= ~np.isnan(numbers)
+    if not valid.all():  # rows of no group, pairs with a missing value
+        numbers, xs, ys = numbers[valid], xs[valid], ys[valid]
+    group = numbers.astype(np.intp, copy=False)
+    pairs = np.bincount(group, minlength=n_groups)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        # deviations from the group means, in place: three row-sized buffers in all
+        dx = np.take(np.bincount(group, xs, n_groups) / pairs, group)
+        np.subtract(xs, dx, out=dx)
+        dy = np.take(np.bincount(group, ys, n_groups) / pairs, group)
+        np.subtract(ys, dy, out=dy)
+        product = np.multiply(dx, dx)
+        sxx = np.bincount(group, product, n_groups)
+        syy = np.bincount(group, np.multiply(dy, dy, out=product), n_groups)
+        sxy = np.bincount(group, np.multiply(dx, dy, out=product), n_groups)
+        result = np.clip(sxy / np.sqrt(sxx * syy), -1.0, 1.0)
+    result[(pairs < 2) | ~(sxx > 0) | ~(syy > 0)] = np.nan  # noqa: PLR2004
+    return result
+
+
 def summarize(
     frame: Frame,
     keys: GroupKeys,
     *,
     span_column: str | None = None,
     stats_column: str | None = None,
+    corr_column: str | None = None,
     limit: int = MAX_GROUPS,
 ) -> GroupTable:
     """The group table of `frame` (at most `limit` groups).
 
     Keys, size, first / last value of `span_column` and their difference (start, end,
-    duration of a time column) and statistics of `stats_column`.
+    duration of a time column), statistics of `stats_column` and, if both are numbers
+    (or booleans), its correlation with `corr_column` per group (`group_correlations`).
 
     Groups in key order; empty time windows are left out. Vectorised (one `groupby`).
     """
-    check_columns(frame, [*keys.key_columns(), *filter(None, (span_column, stats_column))])
+    named = (span_column, stats_column, corr_column)
+    check_columns(frame, [*keys.key_columns(), *filter(None, named)])
     group = frame.groupby(group_keys(keys), sort=True, observed=True)
-    sizes = group.size()
-    sizes = sizes[sizes > 0]
+    all_sizes = group.size()
+    sizes = all_sizes[all_sizes > 0]
     parts = [sizes.rename("size")]
     if span_column is not None:
         span = group[span_column].agg(["min", "max"]).reindex(sizes.index)
@@ -1100,7 +1323,28 @@ def summarize(
     if stats_column is not None:
         stats = statistics_for(str(frame[stats_column].dtype))
         parts.append(group[stats_column].agg(list(stats)).reindex(sizes.index))
+    if not (
+        stats_column is not None
+        and corr_column is not None
+        and can_correlate(str(frame[stats_column].dtype))
+        and can_correlate(str(frame[corr_column].dtype))
+    ):
+        corr_column = None
+    else:
+        values = group_correlations(
+            group.ngroup(), frame[stats_column], frame[corr_column], len(all_sizes)
+        )
+        parts.append(pd.Series(values, index=all_sizes.index, name="corr").reindex(sizes.index))
+        stats = (*stats, "corr")
     table = pd.concat(parts, axis=1).iloc[:limit]
     key_frame = table.index.to_frame(index=False)
     out = pd.concat([key_frame, table.reset_index(drop=True)], axis=1)
-    return GroupTable(out, key_frame.shape[1], len(sizes), int(sizes.sum()), stats_column, stats)
+    return GroupTable(
+        out,
+        key_frame.shape[1],
+        len(sizes),
+        int(sizes.sum()),
+        stats_column,
+        stats,
+        corr_column,
+    )

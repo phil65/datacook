@@ -166,6 +166,15 @@ CASES = {
         groups.GroupTransform,
         {"by": ["s"], "columns": ["x"], "func": "cumsum", "suffix": " running"},
     ),
+    "group_corr": (groups.GroupCorrelation, {"by": ["k"], "columns": ["x", "i"]}),
+    "group_corr_cov": (
+        groups.GroupCorrelation,
+        {"by": ["s"], "statistic": "cov", "ddof": 0, "min_periods": 2},
+    ),
+    "group_corr_spearman": (
+        groups.GroupCorrelation,
+        {"by": ["k", "s"], "columns": ["x", "i"], "method": "spearman"},
+    ),
     # WP4.6 reshape + combine
     "concat": (combine.Concat, {}),
     "concat_columns": (combine.Concat, {"axis": "columns", "join": "inner"}),

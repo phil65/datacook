@@ -5,7 +5,8 @@
   adds start / end / duration of each group (default: the step's time column,
   `engine.timecol.time_column`).
 - The table (`engine.ops.groups.summarize` on the view pool, slot "groups"): keys, rows,
-  start / end / duration, statistics of a chosen column (count, mean, min, max, ...). One
+  start / end / duration, statistics of a chosen column (count, mean, min, max, ...) and,
+  for a numeric one, its correlation with another column ("Correlation with"). One
   `groupby` over the current step's frame (vectorised, fine on 10M rows); at most
   `groups.MAX_GROUPS` groups are listed (key order), the status line says how many there are.
   Sorting by a header click is display-only.
@@ -139,6 +140,13 @@ class GroupsDock(QtWidgets.QWidget):
             QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
         self.stats_combo.setMinimumContentsLength(8)
+        self.corr_label = QtWidgets.QLabel()
+        self.corr_combo = QtWidgets.QComboBox()
+        self.corr_combo.setObjectName("groups-corr")
+        self.corr_combo.setSizeAdjustPolicy(
+            QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.corr_combo.setMinimumContentsLength(8)
         self.time_combo.setSizeAdjustPolicy(
             QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
@@ -150,6 +158,7 @@ class GroupsDock(QtWidgets.QWidget):
             (self.time_label, self.time_combo),
             (self.window_label, self.window_combo),
             (self.stats_label, self.stats_combo),
+            (self.corr_label, self.corr_combo),
         ):
             keys_row.addWidget(label)
             keys_row.addWidget(field)
@@ -230,6 +239,7 @@ class GroupsDock(QtWidgets.QWidget):
 
         self.time_combo.currentIndexChanged.connect(self._on_option_changed)
         self.stats_combo.currentIndexChanged.connect(self._on_option_changed)
+        self.corr_combo.currentIndexChanged.connect(self._on_option_changed)
         self.window_combo.currentIndexChanged.connect(self._on_option_changed)
         if (edit := self.window_combo.lineEdit()) is not None:
             edit.textEdited.connect(lambda _text: self._typing.start())
@@ -282,7 +292,10 @@ class GroupsDock(QtWidgets.QWidget):
             time = found if found in times else None
         self._fill_combo(self.time_combo, times, time)
         self._fill_combo(self.stats_combo, names, self.stats_column())
+        numbers = [name for name, dtype in columns if groups.can_correlate(dtype)]
+        self._fill_combo(self.corr_combo, numbers, self.corr_combo.currentData())
         self._fill_by_menu()
+        self._update_corr_enabled()
 
     def _fill_combo(
         self, combo: QtWidgets.QComboBox, names: Sequence[str], value: str | None
@@ -324,7 +337,15 @@ class GroupsDock(QtWidgets.QWidget):
 
     def _on_option_changed(self, *_args: object) -> None:
         self._typing.stop()
+        self._update_corr_enabled()
         self.refresh()
+
+    def _update_corr_enabled(self) -> None:
+        """A correlation only for a numeric statistics column."""
+        dtypes = dict(self._columns)
+        stats = self.stats_column()
+        dtype = dtypes.get(stats) if stats is not None else None
+        self.corr_combo.setEnabled(dtype is not None and groups.can_correlate(dtype))
 
     # --- options -------------------------------------------------------------------------
     def time_column(self) -> str | None:
@@ -341,6 +362,10 @@ class GroupsDock(QtWidgets.QWidget):
     def stats_column(self) -> str | None:
         return self.stats_combo.currentData()
 
+    def corr_column(self) -> str | None:
+        """The column the statistics column is correlated with (if that is numeric)."""
+        return self.corr_combo.currentData() if self.corr_combo.isEnabled() else None
+
     def set_options(
         self,
         *,
@@ -348,15 +373,21 @@ class GroupsDock(QtWidgets.QWidget):
         time_column: str | None = None,
         window: str | None = None,
         stats_column: str | None = None,
+        corr_column: str | None = None,
     ) -> None:
-        """Set the keys and the statistics column (tests, other docks)."""
+        """Set the keys, the statistics column and its correlation (tests, other docks)."""
         if by is not None:
             self.by = list(by)
             self._fill_by_menu()
-        for combo, value in ((self.time_combo, time_column), (self.stats_combo, stats_column)):
+        for combo, value in (
+            (self.time_combo, time_column),
+            (self.stats_combo, stats_column),
+            (self.corr_combo, corr_column),
+        ):
             combo.blockSignals(True)
             combo.setCurrentIndex(max(combo.findData(value), 0) if value is not None else 0)
             combo.blockSignals(False)
+        self._update_corr_enabled()
         self.window_combo.blockSignals(True)
         index = self.window_combo.findData(window) if window else 0
         if index >= 0:
@@ -410,8 +441,8 @@ class GroupsDock(QtWidgets.QWidget):
             self._show(None, None)
             self._set_status(_error_text(e), error=True)
             return
-        span, stats = self.time_column(), self.stats_column()
-        key = (id(frame), self.app.nodes.slot.generation, keys, span, stats)
+        span, stats, corr = self.time_column(), self.stats_column(), self.corr_column()
+        key = (id(frame), self.app.nodes.slot.generation, keys, span, stats, corr)
         if key == self._key:
             return
         self._key = key
@@ -419,7 +450,9 @@ class GroupsDock(QtWidgets.QWidget):
         self._update_buttons()
         self.app.jobs.submit_view(
             GROUPS_SLOT,
-            functools.partial(groups.summarize, span_column=span, stats_column=stats),
+            functools.partial(
+                groups.summarize, span_column=span, stats_column=stats, corr_column=corr
+            ),
             frame,
             keys,
             on_done=functools.partial(self._on_done, key, keys),
@@ -475,7 +508,10 @@ class GroupsDock(QtWidgets.QWidget):
             text = str(name)
             if position >= table.n_keys:
                 text = translate(COLUMN_LABELS.get(text, text))
-            if position >= first_stat:
+            if position >= first_stat and text == "corr" and table.corr_column is not None:
+                label = str(_("correlation with {column}")).format(column=table.corr_column)
+                text = f"{table.stats_column}: {label}"
+            elif position >= first_stat:
                 text = f"{table.stats_column}: {text}"
             unique, n = text, 1
             while unique in labels:
@@ -683,6 +719,15 @@ class GroupsDock(QtWidgets.QWidget):
             str(_("Start, end and duration of each group; with a window also a group key."))
         )
         self.stats_label.setText(str(_("Statistics of:")))
+        self.corr_label.setText(str(_("Correlation with:")))
+        self.corr_combo.setToolTip(
+            str(
+                _(
+                    "Pearson correlation of the statistics column with this column in "
+                    "each group (pairs with a missing value are skipped)."
+                )
+            )
+        )
         self.keep_button.setText(str(_("Keep selected")))
         self.keep_button.setToolTip(str(_("A new step with only the rows of the selected groups.")))
         self.drop_button.setText(str(_("Drop selected")))

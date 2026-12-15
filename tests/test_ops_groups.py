@@ -435,3 +435,103 @@ def test_window_steps_in_a_script_and_notebook() -> None:
         cells = notebooks.cells({n.id: n for n in session.nodes()}, session.registry)
         notebook = notebooks.to_marimo(cells)
         assert "_groups = df2.groupby" in notebook  # cell-local names in marimo
+
+
+# --- correlation per group -------------------------------------------------------------------
+
+
+def _correlated_frame(seed: int, *, arrow: bool) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    n = 600
+    frame = pd.DataFrame({
+        "g": rng.choice(["a", "b", "c", None], n),
+        "h": rng.choice([1.0, 2.0, np.nan], n),
+        "t": pd.Timestamp("2024-01-01") + pd.to_timedelta(rng.integers(0, 9 * 86400, n), "s"),
+        "x": rng.normal(size=n),
+        "y": rng.normal(size=n),
+    })
+    frame.loc[rng.random(n) < 0.1, "x"] = np.nan
+    frame.loc[rng.random(n) < 0.1, "y"] = np.nan
+    frame["y"] += frame["x"] * seed / 4
+    return frame.convert_dtypes(dtype_backend="pyarrow") if arrow else frame
+
+
+KEYS = [
+    groups.GroupKeys(by=["g"]),
+    groups.GroupKeys(by=["g", "h"]),
+    groups.GroupKeys(by=["g"], time_column="t", freq="1D"),
+    groups.GroupKeys(time_column="t", freq="1W"),
+]
+
+
+@pytest.mark.parametrize("arrow", [True, False])
+@pytest.mark.parametrize("keys", KEYS, ids=["key", "two_keys", "window", "window_only"])
+def test_correlation_statistic_equals_pandas(keys: groups.GroupKeys, arrow: bool) -> None:
+    """The dock's vectorised correlation == `Series.corr` per group (missing keys / values)."""
+    frame = _correlated_frame(3, arrow=arrow)
+    table = groups.summarize(frame, keys, stats_column="x", corr_column="y")
+    assert table.stats[-1] == "corr"
+    assert table.corr_column == "y"
+    expected = frame.groupby(groups.group_keys(keys)).apply(
+        lambda d: d["x"].astype("float64").corr(d["y"].astype("float64")), include_groups=False
+    )
+    labels = table.frame.iloc[:, : table.n_keys]
+    index = pd.MultiIndex.from_frame(labels) if table.n_keys > 1 else pd.Index(labels.iloc[:, 0])
+    np.testing.assert_allclose(
+        table.frame["corr"].to_numpy(),
+        expected.reindex(index).to_numpy(dtype="float64", na_value=np.nan),
+        rtol=1e-9,
+        equal_nan=True,
+    )
+
+
+def test_correlation_statistic_needs_numbers() -> None:
+    frame = _correlated_frame(1, arrow=True)
+    table = groups.summarize(frame, groups.GroupKeys(by=["h"]), stats_column="g", corr_column="x")
+    assert "corr" not in table.stats
+    assert table.corr_column is None
+    constant = pd.DataFrame({"g": ["a", "a", "b"], "x": [1.0, 1.0, 2.0], "y": [1.0, 2.0, 3.0]})
+    keys = groups.GroupKeys(by=["g"])
+    table = groups.summarize(constant, keys, stats_column="x", corr_column="y")
+    assert table.frame["corr"].isna().all()  # a constant column / a single pair: no value
+
+
+@pytest.mark.parametrize("statistic", ["corr", "cov"])
+@pytest.mark.parametrize("keys", KEYS[:3], ids=["key", "two_keys", "window"])
+def test_correlation_per_group_equals_pandas(keys: groups.GroupKeys, statistic: str) -> None:
+    """Each group's block == the matrix of that group's rows (`DataFrame.corr` / `cov`)."""
+    frame = _correlated_frame(2, arrow=True)
+    params = groups.GroupCorrelation.Params(
+        **keys.model_dump(), columns=["x", "y"], statistic=statistic
+    )
+    out = groups.GroupCorrelation.apply(params, frame)
+    names = keys.key_columns()
+    assert out.columns.tolist() == [*names, "column", "x", "y"]
+    blocks = 0
+    for key, rows_of_group in frame.groupby(groups.group_keys(keys)):
+        chosen = np.ones(len(out), dtype=bool)
+        for name, value in zip(names, key, strict=True):
+            chosen &= (out[name] == value).to_numpy(dtype=bool, na_value=False)
+        if not chosen.any():
+            continue  # an empty time window has no rows to compare
+        blocks += 1
+        mine = out[chosen].set_index("column")[["x", "y"]].astype("float64")
+        theirs = getattr(rows_of_group[["x", "y"]].astype("float64"), statistic)()
+        pd.testing.assert_frame_equal(mine, theirs, check_names=False, rtol=1e-9)
+    assert blocks >= 3
+
+
+def test_correlation_per_group_label_clash() -> None:
+    frame = pd.DataFrame({"column": ["a", "b"], "x": [1.0, 2.0]})
+    with pytest.raises(OpError, match="named 'column'"):
+        groups.GroupCorrelation.apply(groups.GroupCorrelation.Params(by=["column"]), frame)
+    frame = pd.DataFrame({"k": ["a", "b"], "column": [1.0, 2.0]})
+    with pytest.raises(OpError, match="label column"):
+        groups.GroupCorrelation.apply(groups.GroupCorrelation.Params(by=["k"]), frame)
+
+
+def test_correlation_per_group_params_are_canonical() -> None:
+    params = groups.GroupCorrelation.Params(by=["k"], statistic="cov", method="kendall")
+    assert params.method == "pearson"  # the covariance has no method: not in the code
+    params = groups.GroupCorrelation.Params(by=["k"], ddof=0)
+    assert params.ddof == 1

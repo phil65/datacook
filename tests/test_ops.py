@@ -289,6 +289,22 @@ GOLDEN = {
         'df = df.assign(i_share=df["i"] / df.groupby(["c"])["i"].transform("sum"))'
     ),
     "group_transform_cumsum": ('df = df.assign(**{"x running": df.groupby(["s"])["x"].cumsum()})'),
+    "group_corr": (
+        'df = df.groupby(["k"])[["x", "i"]].corr(numeric_only=True).reset_index(\n'
+        '    names=["k", "column"]\n'
+        ")"
+    ),
+    "group_corr_cov": (
+        'df = df.groupby(["s"]).cov(min_periods=2, ddof=0, numeric_only=True).reset_index(\n'
+        '    names=["s", "column"]\n'
+        ")"
+    ),
+    "group_corr_spearman": (
+        'df = df.groupby(["k", "s"])[["x", "i"]].corr(\n'
+        '    method="spearman",\n'
+        "    numeric_only=True,\n"
+        ').reset_index(names=["k", "s", "column"])'
+    ),
     "custom_code": 'df["twice"] = df["i"] * 2\ndf = df[df["twice"] > 20]',
 }
 EMPTY_FAILS = {

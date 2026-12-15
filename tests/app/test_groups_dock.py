@@ -96,6 +96,21 @@ def test_group_table_by_key_column(qtbot, app, fake, dock) -> None:
     check_invariant(app)
 
 
+def test_correlation_with_a_column(qtbot, app, fake, dock) -> None:
+    _root(app, fake)
+    assert not dock.corr_combo.isEnabled()  # no numeric statistics column yet
+    dock.set_options(by=["region"], stats_column="region", corr_column="x")
+    assert not dock.corr_combo.isEnabled()
+    assert dock.corr_column() is None
+    dock.set_options(by=["region"], stats_column="x", corr_column="x")
+    assert dock.corr_combo.isEnabled()
+    _wait(qtbot, app, dock)
+    headers = [dock.model.headerData(i, 1) for i in range(dock.model.columnCount())]
+    assert headers[-1] == "x: correlation with x"
+    assert _cells(dock, len(headers) - 1)[0] == "1.0"  # East: x with itself
+    assert _cells(dock, 0) == ["East", "North", "West"]
+
+
 def test_time_windows(qtbot, app, fake, dock) -> None:
     root = _root(app, fake)
     dock.set_options(by=["region"], time_column="t", window="1D")
