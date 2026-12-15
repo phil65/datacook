@@ -16,9 +16,12 @@ Cell editors per field:
   (`"{column}_{func}"`) shows what an empty one stands for, from the row's other cells.
 
 A new list (no value loaded) starts with as many empty rows as the field's `min_length`, so
-a required list shows its first row ready to fill in.
+a required list shows its first row ready to fill in. Such rows, and rows added with "Add
+row", are *fresh* until one of their cells is changed (`fresh_rows()`): the form keeps
+their errors quiet until Apply.
 """
 
+from functools import partial
 import string
 import types
 import typing
@@ -125,6 +128,7 @@ class ModelListEditor(QtWidgets.QWidget):
         self._kinds: dict[str, str] = dict(kinds or {})
         self._min_rows = rows
         self._rows: list[dict[str, QtWidgets.QWidget]] = []
+        self._fresh: list[bool] = []
         self._removers: list[QtWidgets.QToolButton] = []
         self._loading = False
         layout = QtWidgets.QVBoxLayout(self)
@@ -154,7 +158,7 @@ class ModelListEditor(QtWidgets.QWidget):
             QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed
         )
         self.retranslate()
-        self._load([{} for _ in range(rows)])
+        self._load([{} for _ in range(rows)], fresh=[True] * rows)
 
     # --- value -------------------------------------------------------------------------
     def get_value(self) -> list[dict[str, Any]]:
@@ -169,6 +173,10 @@ class ModelListEditor(QtWidgets.QWidget):
 
     def row_count(self) -> int:
         return len(self._rows)
+
+    def fresh_rows(self) -> set[int]:
+        """Rows (from 0) that were added empty and not edited since."""
+        return {i for i, fresh in enumerate(self._fresh) if fresh}
 
     def cell(self, row: int, field: str) -> QtWidgets.QWidget:
         """The editor of `field` in `row` (tests)."""
@@ -189,7 +197,7 @@ class ModelListEditor(QtWidgets.QWidget):
     # --- rows --------------------------------------------------------------------------
     def add_row(self) -> None:
         """Append an empty row (defaults) and focus its first cell."""
-        row = self._append({})
+        row = self._append({}, fresh=True)
         self._update_removers()
         self.value_changed.emit(self.get_value())
         first = next(iter(row.values()), None)
@@ -198,11 +206,14 @@ class ModelListEditor(QtWidgets.QWidget):
 
     def remove_row(self, index: int) -> None:
         items = self.get_value()
-        del items[index]
-        self._load(items)
+        fresh = list(self._fresh)
+        del items[index], fresh[index]
+        self._load(items, fresh)
         self.value_changed.emit(self.get_value())
 
-    def _load(self, items: Sequence[Mapping[str, Any]]) -> None:
+    def _load(
+        self, items: Sequence[Mapping[str, Any]], fresh: Sequence[bool] | None = None
+    ) -> None:
         self._loading = True
         try:
             for widget in [*(e for row in self._rows for e in row.values()), *self._removers]:
@@ -210,14 +221,17 @@ class ModelListEditor(QtWidgets.QWidget):
                 widget.hide()  # deleted later: must not show at its old place meanwhile
                 widget.deleteLater()
             self._rows = []
+            self._fresh = []
             self._removers = []
-            for item in items:
-                self._append(item)
+            for i, item in enumerate(items):
+                self._append(item, fresh=bool(fresh[i]) if fresh is not None else False)
         finally:
             self._loading = False
         self._update_removers()
 
-    def _append(self, item: Mapping[str, Any]) -> dict[str, QtWidgets.QWidget]:
+    def _append(
+        self, item: Mapping[str, Any], *, fresh: bool = False
+    ) -> dict[str, QtWidgets.QWidget]:
         grid_row = len(self._rows) + 1
         row: dict[str, QtWidgets.QWidget] = {}
         loading, self._loading = self._loading, True
@@ -231,7 +245,7 @@ class ModelListEditor(QtWidgets.QWidget):
                 value = item.get(spec.name, None if spec.info.is_required() else default)
                 if value is not None:
                     editor.set_value(value)  # ty: ignore[missing-attribute]
-                editor.value_changed.connect(self._on_cell_changed)  # ty: ignore[missing-attribute]
+                editor.value_changed.connect(partial(self._on_cell_changed, row))  # ty: ignore[missing-attribute]
                 self._grid.addWidget(editor, grid_row, col)
                 row[spec.name] = editor
             remover = QtWidgets.QToolButton()
@@ -244,6 +258,7 @@ class ModelListEditor(QtWidgets.QWidget):
         finally:
             self._loading = loading
         self._rows.append(row)
+        self._fresh.append(fresh)
         self._removers.append(remover)
         self._update_placeholders(row)
         return row
@@ -287,9 +302,11 @@ class ModelListEditor(QtWidgets.QWidget):
                 placeholder = str(fmt).format(**values)
             editor.setPlaceholderText(placeholder)
 
-    def _on_cell_changed(self, *_args: object) -> None:
+    def _on_cell_changed(self, changed: dict[str, QtWidgets.QWidget], *_args: object) -> None:
         if self._loading:
             return
+        if changed in self._rows:
+            self._fresh[self._rows.index(changed)] = False
         for row in self._rows:
             self._update_placeholders(row)
         self.value_changed.emit(self.get_value())

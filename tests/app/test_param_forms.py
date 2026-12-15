@@ -112,11 +112,32 @@ def test_row_errors_name_the_row(app: AppController, fake: FakeSession, panel: P
     rows.add_row()
     form.get_value()
     assert form.get_errors() == {"aggregations": "Row 2: Choose a column."}
+    assert form.visible_errors() == {}  # a row just added is not an error to show yet
+    assert not panel.apply_button.isEnabled()
+    rows.cell(1, "func").set_value("mean")  # ty: ignore[missing-attribute]
+    form.get_value()
+    assert form.visible_errors() == {"aggregations": "Row 2: Choose a column."}
     rows.cell(1, "column").set_value("x")  # ty: ignore[missing-attribute]
+    rows.cell(1, "func").set_value("sum")  # ty: ignore[missing-attribute]
     form.get_value()
     assert form.get_errors() == {
         "aggregations": "Two aggregations have the same result name: x_sum"
     }
+    app.preview.cancel()
+    # editing a step: a new empty row stays quiet too, until Apply
+    node = app.commands.add_node(
+        combine.GroupByAggregate.record(by=["g"], aggregations=[{"column": "x"}]), [root]
+    )
+    app.preview.start_edit(node)
+    form = panel.form
+    assert form is not None
+    rows = form.get_editor("aggregations")
+    assert isinstance(rows, ModelListEditor)
+    rows.add_row()
+    form.get_value()
+    assert form.visible_errors() == {}
+    assert panel.apply() is None
+    assert form.visible_errors() == {"aggregations": "Row 2: Choose a column."}
     app.preview.cancel()
 
 

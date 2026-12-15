@@ -402,7 +402,10 @@ class ParamsForm(PydanticForm):
         **kwargs: Any,
     ):
         self._defer_errors = defer_errors
+        self._revealed = False
         self._touched: set[str] = set()
+        self._quiet: set[str] = set()
+        """Error paths kept quiet until Apply (an untouched new row of a row editor)."""
         self._advanced_fields: list[str] = []
         self._advanced_toggle: QtWidgets.QToolButton | None = None
         self._advanced_container: QtWidgets.QWidget | None = None
@@ -624,9 +627,14 @@ class ParamsForm(PydanticForm):
     def reveal_errors(self) -> None:
         """Show every error from now on (the user pressed Apply)."""
         self._defer_errors = False
+        self._revealed = True
         self._update_error_labels()
 
     def _is_shown(self, path: str) -> bool:
+        if self._revealed:
+            return True
+        if path in self._quiet:
+            return False
         if not self._defer_errors:
             return True
         name = path.split(".", 1)[0]
@@ -640,12 +648,13 @@ class ParamsForm(PydanticForm):
             self._update_error_labels()
 
     def _set_errors(self, errors: Sequence[ErrorDetails]) -> None:
+        self._quiet = set()
         super()._set_errors(errors)
-        if self._defer_errors:  # touched fields may show errors that did not change
+        if self._defer_errors or self._quiet:  # what is shown may change with equal errors
             self._update_error_labels()
 
     def _update_error_labels(self) -> None:
-        if not getattr(self, "_defer_errors", False):
+        if getattr(self, "_revealed", True) or not (self._defer_errors or self._quiet):
             super()._update_error_labels()
             return
         errors = self._errors
@@ -678,10 +687,19 @@ class ParamsForm(PydanticForm):
     def _row_errors(
         self, name: str, editor: ModelListEditor, errors: list[ErrorDetails]
     ) -> list[ErrorDetails]:
-        """Errors of the field itself, else the first row's: "Row 2: Choose a column."."""
+        """Errors of the field itself, else the first row's: "Row 2: Choose a column.".
+
+        Rows the user has not edited since adding them come last; when only they have
+        errors, the field's error is quiet until Apply.
+        """
         if own := [e for e in errors if len(e["loc"]) == 1]:
             return [e | {"msg": errortext.error_text(e, MODEL_LIST)} for e in own]
-        first = min(errors, key=lambda e: (e["loc"][1:2], e["loc"][2:3] != ()))
+        fresh = editor.fresh_rows()
+        first = min(
+            errors, key=lambda e: (e["loc"][1] in fresh, e["loc"][1:2], e["loc"][2:3] != ())
+        )
+        if first["loc"][1] in fresh:
+            self._quiet.add(name)
         row = first["loc"][1]
         sub = first["loc"][2] if len(first["loc"]) > 2 else None  # noqa: PLR2004
         info = editor.model.model_fields.get(str(sub)) if sub is not None else None
