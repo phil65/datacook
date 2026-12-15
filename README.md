@@ -2,7 +2,8 @@
 
 DataCook is a desktop tool for exploring and transforming tables. Every operation you apply is
 recorded as a step in a tree, so an analysis can be branched, replayed, saved as a project or
-exported as a Python script (and the script can be edited and read back).
+exported as a Python script or a marimo / Jupyter notebook (and scripts and notebooks can
+be edited and read back).
 
 ![DataCook main window: tables, step tree, data view, operations and the generated code](https://raw.githubusercontent.com/phil65/datacook/main/docs/img/main-window.png)
 
@@ -13,8 +14,8 @@ What it has:
   unpivot, crosstab), merge / concat, statistics, machine learning (scikit-learn), custom code.
 - **Live preview**: every step is edited in a form next to the table; the table shows the
   result before you apply it.
-- **Code both ways**: the code of every step is generated from its record; a script exports
-  the whole tree and reads back into steps.
+- **Code both ways**: the code of every step is generated from its record; a script or a
+  notebook (marimo, Jupyter) exports the whole tree and reads back into steps.
 - **Recipes**: save a line of steps and run it on another table or on many files.
 - **Readers** for CSV (with auto-detect of separator, encoding, header), Parquet, Excel,
   JSON, Feather / Arrow, SQLite and the clipboard; **plots**; an **IPython console** with the
@@ -87,6 +88,17 @@ computed when you look at them and kept in a cache under a memory budget, so a l
 large table does not cost a copy per step. The **code** of every step is generated from its
 record; the whole tree (or the path to one step) exports as a plain pandas script.
 
+**Notebooks.** File > Export > "marimo notebook…" / "Jupyter notebook…" writes the tree as a
+notebook: an imports cell, then one cell per step in tree order, each step in its own
+variable (`df_orders`, `df2`, ...) and ending with it, so the notebook shows every table.
+In marimo a cell defines its step's variable and uses its parents', so marimo's reactive
+graph is the step tree (`marimo edit analysis.py`, `python analysis.py`); step comments
+become markdown cells, step names the cell's first comment line. The Jupyter notebook has a
+markdown cell (`## <step name>` + comment) before each code cell. File > "Import notebook
+or script…" reads marimo and Jupyter notebooks, py:percent (`# %%`) and plain scripts back:
+code DataCook generates becomes its steps again; other code becomes "Custom code" steps,
+which (like code in a project from someone else) run only after you checked them.
+
 **Getting started.** An empty project shows a start screen: open a data file, open a project,
 try a sample dataset (extra `samples`), or pick one of the recent projects and data files. You
 can also drop data files or a `.datacook` project from the file manager onto the window.
@@ -144,7 +156,8 @@ gets few tools: `find_ops` / `describe_op` (the op catalogue with each op's para
 schema), `open` (a data file; reader options are detected), `batch` (add, edit and remove
 steps, all or nothing: a failing step changes nothing and the error names it), `preview`,
 `inspect` (a step's columns, a window of rows, column statistics), `tree`, `code` and `save`
-(project, script, or a step's table as CSV / Parquet / Excel / ...). Outputs are bounded
+(project, script, marimo / Jupyter notebook, or a step's table as CSV / Parquet / Excel /
+...). Outputs are bounded
 (at most 50 rows and 30 columns of data per call), so large tables cost no tokens.
 
 With the `console` extra the agent also gets an IPython console: `console_send` (a step's
@@ -210,7 +223,8 @@ with Session() as session:
 ```
 
 `session.import_script(text)` parses a script back into nodes (statements it does not
-recognise become "custom code" steps); `datacook.engine.project` saves and loads the tree as
+recognise become "custom code" steps); `datacook.engine.notebooks` turns the tree into
+notebook cells (`cells`, `to_marimo`, `to_ipynb`) and notebooks back into steps (`parse`); `datacook.engine.project` saves and loads the tree as
 JSON, and `datacook.engine.formats.FormatRegistry` maps file extensions to readers and
 writers.
 

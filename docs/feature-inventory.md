@@ -144,7 +144,7 @@ ported, its open part is in the list below. The old op catalogue (95 method clas
 | Import several files / a folder at once | `gui/trees/basehistoryitemtree.py` | open (O2) |
 | Drag & drop files from the OS | `gui/trees/basehistoryitemtree.py` | ported: onto the main window (project, recipes, data files: reader dialog each; `app/mainwindow.py`, `application.open_paths`) |
 | Add dataset > From code | `gui/pages/datasetspage.py` | open (O3) |
-| Export dataset menu (exporter plugins) | `gui/datasetwidget.py` | ported: File > Export (CSV, Parquet, Excel, Python script) |
+| Export dataset menu (exporter plugins) | `gui/datasetwidget.py` | ported: File > Export (CSV, Parquet, Excel, Python script, marimo / Jupyter notebook) |
 | Load / Save project (Ctrl+L / Ctrl+S; YAML of histories, replayed) | `gui/pages/datasetspage.py` | ported: File > New / Open / Save (As) project, Open recent (JSON node records, `engine/project.py`) |
 | Auto-save of all datasets on exit | `gui/pages/datasetspage.py` | open (O10) |
 | Open dataset as read-only tab (Shift+Return), detachable tabs, Ctrl+W | `actions/datasetactions.py`, `gui/pages/datasetspage.py` | open (O7) |
@@ -337,7 +337,8 @@ apply == generated code == parsed code per op (`tests/test_ops.py`).
 | `export_csv` | CSV (sep, decimal, index, header, NA rep) | ported: `WriteCsv` (`engine/formats.py`: sep, decimal, header, index, encoding, NA rep, quoting, compression, date/float formats) |
 | `export_parquet` | Parquet | ported: `WriteParquet` |
 | `export_recipe` | `.recipe` | ported: Recipes dock "Export…" (`.datacookrecipe`) |
-| `export_hdf`, `export_html`, `export_notebook`, `export_pantab` | further exporters (4) | backlog (§0) |
+| `export_notebook` | Jupyter notebook | ported (rewritten, 2026-12-15): File > Export > "Jupyter notebook…" / "marimo notebook…" (`engine/notebooks.py`, writers `ipynb` / `marimo`: the whole tree, one cell per step); new: File > "Import notebook or script…" (marimo, `.ipynb`, py:percent, plain script -> steps, unknown code as custom code, trust prompt) |
+| `export_hdf`, `export_html`, `export_pantab` | further exporters (3) | backlog (§0) |
 | `datacook_sklearn_plugin` | KMeans, MiniBatchKMeans, spectral, agglomerative, spectral biclustering, PCA, IncrementalPCA, IsolationForest, LinearRegression, MLPClassifier, SimpleImputer, polynomial features, quantile transformer, decision tree | ported partly: scalers / transformers (StandardScaler, MinMaxScaler, RobustScaler, MaxAbsScaler, Normalizer, PowerTransformer, QuantileTransformer), PCA, KMeans / DBSCAN, plus `ApplyModel` (fit on another table and transform / predict) (`ops/estimators.py`, `sklearn` extra); supervised models planned (WP4.8 part 2) |
 | `datacook_lightgbm_plugin`, `datacook_xgboost_plugin` | boosted-tree estimators | planned (phase 5, decide when porting; §4: via generic estimator op) |
 | `datacook_scipy_plugin` | Levene test, Mann-Whitney U, FFT, distribution parameter fit (+ KS test) | planned (phase 5, decide when porting) |
