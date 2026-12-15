@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 
     from datacook.engine.edits import Edit
     from datacook.engine.registry import Registry
+    from datacook.mcp.console import Console
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +89,13 @@ class Backend:
     def save_project(self, path: pathlib.Path) -> None:
         project.save(self.session, path)
 
+    def console(self) -> Console | None:
+        """The IPython console agents run code in; None without the `console` extra."""
+        return None
+
+    def close(self) -> None:
+        """The server ends: stop what it started (the console's kernel)."""
+
 
 class HeadlessBackend(Backend):
     """A session of its own (`datacook-app mcp`); changes run on the tool's thread."""
@@ -103,6 +111,24 @@ class HeadlessBackend(Backend):
         self.session = session if session is not None else Session(registry=registry)
         self._lock = threading.RLock()
         self._current: str | None = None
+        self._console: Console | None = None
+
+    def console(self) -> Console | None:
+        """A kernel of its own (started on first use); None without the `console` extra."""
+        from datacook import kernel
+
+        with self._lock:
+            if self._console is None and kernel.available():
+                from datacook.mcp.console import HeadlessConsole
+
+                self._console = HeadlessConsole(self.session)
+            return self._console
+
+    def close(self) -> None:
+        with self._lock:
+            console, self._console = self._console, None
+        if console is not None:
+            console.close()
 
     def call[T](self, fn: Callable[[], T]) -> T:
         with self._lock:

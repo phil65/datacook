@@ -47,7 +47,10 @@ def indicator(window: MainWindow) -> AgentIndicator:
 
 
 def run_agent[T](
-    qtbot: Any, server: AgentServer, fn: Callable[[Client], Coroutine[Any, Any, T]]
+    qtbot: Any,
+    server: AgentServer,
+    fn: Callable[[Client], Coroutine[Any, Any, T]],
+    timeout: int = TIMEOUT,
 ) -> T:
     """Run `fn(client)` on a thread of its own while the GUI thread keeps its event loop."""
     result: dict[str, Any] = {}
@@ -65,7 +68,7 @@ def run_agent[T](
 
     thread = threading.Thread(target=target)
     thread.start()
-    qtbot.waitUntil(lambda: not thread.is_alive(), timeout=TIMEOUT)
+    qtbot.waitUntil(lambda: not thread.is_alive(), timeout=timeout)
     if "error" in result:
         raise result["error"]
     return result["value"]

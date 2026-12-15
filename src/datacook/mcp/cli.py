@@ -93,5 +93,6 @@ def serve_args(args: argparse.Namespace) -> int:
         # the MCP SDK diverts fd 1 to stderr while serving: print() in code steps is safe
         create_server(backend).run(transport="stdio", show_banner=False)
     finally:
+        backend.close()  # the console's kernel
         backend.session.close()
     return 0

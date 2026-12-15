@@ -9,10 +9,12 @@ Texts for the agent are English whatever language the app shows (`LazyText.msgid
 from dataclasses import dataclass
 import difflib
 import json
+import keyword
 import pathlib
 from typing import TYPE_CHECKING, Annotated, Any
 
 from fastmcp.exceptions import ToolError
+from fastmcp.tools.base import ToolResult
 import pydantic
 from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag
 
@@ -22,6 +24,12 @@ from datacook.engine.node import new_id
 from datacook.engine.ops.base import COLUMN_WIDGETS, Op, OpRecord, column_refs, field_kinds
 from datacook.i18n import LazyText
 from datacook.mcp.backend import is_project
+from datacook.mcp.console import (
+    DEFAULT_TIMEOUT,
+    MAX_TIMEOUT,
+    as_content,
+    execution_result,
+)
 lazy from datacook.engine import probe
 
 
@@ -30,6 +38,7 @@ if TYPE_CHECKING:
 
     from datacook.engine.node import Node
     from datacook.mcp.backend import Backend
+    from datacook.mcp.console import Console
 
 
 MAX_ROWS = 50
@@ -1004,3 +1013,105 @@ class Tools:
         if node is not None:
             out["step"] = node.id
         return out
+
+    # --- console -------------------------------------------------------------------------
+    def _console(self) -> Console:
+        if not self.backend.allow_code:
+            msg = (
+                "The console runs Python code, which is switched off for agents here. Ask "
+                "the user to allow agents to run code."
+            )
+            raise ToolError(msg)
+        console = self.backend.console()
+        if console is None:
+            msg = (
+                "The console needs the extra 'console': pip install 'datacook-app[console]' "
+                "(headless: uvx --from 'datacook-app[mcp,console]' datacook-app mcp)."
+            )
+            raise ToolError(msg)
+        return console
+
+    def console_run(self, code: str, timeout: float = DEFAULT_TIMEOUT) -> ToolResult:
+        console = self._console()
+        if not code.strip():
+            raise ToolError("No code.")
+        if code.strip() in self._blocked_code():
+            msg = "This is the code of a step from a file that the user has not approved."
+            raise ToolError(msg)
+        timeout = max(1.0, min(timeout, MAX_TIMEOUT))
+        try:
+            execution = console.run(code, timeout)
+        except (OSError, RuntimeError) as e:
+            raise ToolError(f"The console failed: {e}") from None
+        data, images = execution_result(execution)
+        return ToolResult(content=as_content(data, images), structured_content=data)
+
+    def console_send(self, step: str | None = None, name: str = "df") -> dict:
+        console = self._console()
+        if not name.isidentifier() or keyword.iskeyword(name):
+            raise ToolError(f"{name!r} is not a Python variable name.")
+        node = self._step_or_current(step)
+        try:
+            execution = console.send(node.id, name)
+        except (OSError, RuntimeError) as e:
+            raise ToolError(f"The console failed: {e}") from None
+        except Exception as e:  # noqa: BLE001 - the step fails to compute
+            raise ToolError(f"Cannot send {node.id}: {self._error_text(node.id, e)}") from None
+        if execution.timed_out:
+            raise ToolError("The console did not take the table in time (busy? interrupt it).")
+        if execution.status != "ok":
+            error = execution.error or {}
+            raise ToolError(f"Cannot send {node.id}: {error.get('ename')}: {error.get('evalue')}")
+        summary = self.session.summary(node.id)
+        out: dict[str, Any] = {"sent": node.id, "as": name}
+        if summary is not None:
+            out |= {"rows": summary.n_rows, "columns": summary.n_columns}
+        if name == "df":
+            out["note"] = (
+                "console_step_code gives the code that changed df since, as a custom_code "
+                "step after this step (batch)"
+            )
+        return out
+
+    def console_vars(self) -> dict:
+        console = self._console()
+        try:
+            variables = console.variables()
+        except (OSError, RuntimeError) as e:
+            raise ToolError(f"The console failed: {e}") from None
+        lines = []
+        for v in variables:
+            line = f"{v['name']}: {v['type']}"
+            if "shape" in v:
+                line += f" shape {tuple(v['shape'])}"
+            elif "len" in v:
+                line += f" len {v['len']}"
+            if "value" in v:
+                line += f" = {v['value']}"
+            lines.append(line)
+        return {"variables": lines} if lines else {"variables": [], "note": "no variables yet"}
+
+    def console_interrupt(self) -> dict:
+        self._console().interrupt()
+        return {"interrupted": True}
+
+    def console_restart(self) -> dict:
+        try:
+            self._console().restart()
+        except (OSError, RuntimeError) as e:
+            raise ToolError(f"The console failed: {e}") from None
+        return {"restarted": True, "note": "a fresh console: its variables are gone"}
+
+    def console_step_code(self) -> dict:
+        sent, code = self._console().step_code()
+        if sent is None:
+            msg = "No table was sent to the console as df (console_send) since it started."
+            raise ToolError(msg)
+        if not code:
+            return {"after": sent, "code": "", "note": "nothing changed df since it was sent"}
+        return {
+            "after": sent,
+            "code": clip(code, MAX_CODE, "the code is long: check it in the console"),
+            "note": 'add it with batch [{"op": "custom_code", "params": {"code": ...}, '
+            '"inputs": "<after>"}]',
+        }
