@@ -40,7 +40,8 @@ Download the binary for your platform from the
 | Linux (x86_64) | `datacook-linux-x86_64` |
 
 On first launch, the executable automatically sets up an isolated Python 3.15 environment
-with all dependencies (including Excel support) using `uv`. Built-in management commands:
+with the extras `excel`, `plots`, `console` and `mcp` using `uv` (so "Serve to agents" and the
+Console dock work; scikit-learn ops need the Python install below). Built-in management commands:
 
 ```bash
 datacook self update   # update to the latest PyPI release
@@ -167,7 +168,8 @@ timeout interrupts it), `console_vars`, `console_interrupt`, `console_restart` a
 app this is the Console dock: you see every agent cell as if typed, under a `# agent` line,
 and agent cells wait while one of yours runs.
 
-**Headless** (a session of its own, MCP over stdio; extra `mcp`):
+**Headless** (a session of its own, MCP over stdio; extra `mcp`; the standalone binaries are
+GUI-only, so use `uvx` here and "Serve to agents" in the binary):
 
 ```bash
 claude mcp add datacook -- uvx --from "datacook-app[mcp,console,excel]" datacook-app mcp

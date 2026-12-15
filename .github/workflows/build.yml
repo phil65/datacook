@@ -140,7 +140,7 @@ jobs:
         shell: bash
         env:
           PYAPP_VERSION: v0.31.0
-          PYAPP_PROJECT_FEATURES: excel
+          PYAPP_PROJECT_FEATURES: excel,mcp,console,plots
           PYAPP_EXEC_SPEC: datacook.app:main
           PYAPP_PYTHON_VERSION: "3.15"
           PYAPP_IS_GUI: "1"
