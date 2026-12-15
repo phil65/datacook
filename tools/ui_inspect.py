@@ -340,8 +340,7 @@ def _forms_scenario(
     for op in registry:
         if op.n_inputs == 0 and op.Params.model_fields:
             dialog = ReaderDialog(window.app, op, None, window)
-            shoot(dialog, dialog.form, f"reader_{op.id}", 980)
-            dialog.stop()
+            shoot(dialog, dialog.form, f"reader_{op.id}", 980)  # closing it stops its jobs
     assert window.project is not None
     for writer in window.project.formats.writers:
         if writer.Params.model_fields:

@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 
 from datacook.engine import Session, parser, project
-from datacook.engine.formats import FormatRegistry
+from datacook.engine.formats import FormatRegistry, WriteJson
 from datacook.engine.ops import rows, sources
 
 
@@ -484,3 +484,11 @@ def test_reader_validation_and_compression_matching(
     )
     parsed = parser.parse(code, session.registry)
     assert parsed.records[1].op_id == "custom_code"
+
+
+def test_zero_still_means_none_for_skiprows_and_indent() -> None:
+    """The forms' spin boxes show None at their minimum (`ge=1`); 0 is still read as None."""
+    assert sources.ReadCsv.Params(path="x.csv", skiprows=0).skiprows is None
+    assert sources.ReadExcel.Params(path="x.xlsx", skiprows=0).skiprows is None
+    assert sources.ReadClipboard.Params(skiprows=0).skiprows is None
+    assert WriteJson.Params(indent=0).indent is None
