@@ -14,7 +14,8 @@ pytest.importorskip("fastmcp")
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
-from datacook.engine import Session, project
+from datacook.engine import Session, notebooks, project
+from datacook.engine.ops import default_ops
 from datacook.mcp import tools as tools_mod
 from datacook.mcp.backend import HeadlessBackend
 from datacook.mcp.server import INSTRUCTIONS, create_server
@@ -404,6 +405,22 @@ async def test_save(agent: Agent, csv: pathlib.Path, tmp_path: pathlib.Path) -> 
     assert "Cannot save '.xyz'" in await agent.fail("save", path=str(tmp_path / "x.xyz"))
     assert "csv options" in await agent.fail(
         "save", path=str(tmp_path / "y.csv"), options={"nope": 1}
+    )
+
+
+async def test_save_notebooks(agent: Agent, csv: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    await agent.call("open", path=str(csv))
+    await agent.call("batch", steps=[{"op": "head", "params": {"n": 3}}])
+    saved = await agent.call("save", path=str(tmp_path / "nb.ipynb"))
+    assert saved["what"] == "ipynb"
+    assert json.loads((tmp_path / "nb.ipynb").read_text())["nbformat"] == 4
+    saved = await agent.call("save", path=str(tmp_path / "nb.py"), format="marimo")
+    assert saved["what"] == "marimo"
+    text = (tmp_path / "nb.py").read_text()
+    assert "app = marimo.App()" in text
+    assert [s.record.op_id for s in notebooks.parse(text, default_ops())] == ["read_csv", "head"]
+    assert "Unknown format 'nope'" in await agent.fail(
+        "save", path=str(tmp_path / "x.py"), format="nope"
     )
 
 

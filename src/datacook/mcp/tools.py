@@ -19,7 +19,7 @@ import pydantic
 from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag
 
 from datacook.engine import edits, frames, tables, trust
-from datacook.engine.formats import FormatRegistry
+from datacook.engine.formats import FormatRegistry, NotebookWriter
 from datacook.engine.node import new_id
 from datacook.engine.ops.base import COLUMN_WIDGETS, Op, OpRecord, column_refs, field_kinds
 from datacook.i18n import LazyText
@@ -971,7 +971,11 @@ class Tools:
 
     # --- save ----------------------------------------------------------------------------
     def save(
-        self, path: str, step: str | None = None, options: dict[str, Any] | None = None
+        self,
+        path: str,
+        step: str | None = None,
+        options: dict[str, Any] | None = None,
+        format: str | None = None,  # noqa: A002 - the tool's argument name
     ) -> dict:
         file = pathlib.Path(path).expanduser().resolve()
         if not file.parent.is_dir():
@@ -983,15 +987,19 @@ class Tools:
                 raise ToolError(f"Cannot save {file}: {e}") from None
             return {"saved": str(file), "what": "project", "steps": len(self.session)}
         try:
-            writer = self.formats.writer_for(file)
+            writer = self.formats.writers[format] if format else self.formats.writer_for(file)
         except KeyError:
+            if format:
+                ids = ", ".join(self.formats.writers.ids())
+                raise ToolError(f"Unknown format {format!r}; formats: {ids}") from None
             exts = sorted({e for w in self.formats.writers for e in w.extensions})
             msg = f"Cannot save {file.suffix!r} files; formats: {', '.join(exts)}"
             raise ToolError(msg) from None
         if not writer.available():
             raise ToolError(f"Saving {file.suffix} files needs the extra {writer.extra!r}")
         values = dict(options or {})
-        if writer.id == "script":
+        notebook = issubclass(writer, NotebookWriter)
+        if writer.id == "script" or notebook:
             values.setdefault("whole_tree", step is None)
             node = self._node(step) if step else None
         else:
@@ -1001,7 +1009,9 @@ class Tools:
         except pydantic.ValidationError as e:
             raise ToolError(f"{writer.id} options: {validation_text(e)}") from None
         try:
-            if node is None:  # the whole tree's script
+            if node is None and issubclass(writer, NotebookWriter):  # the whole tree
+                file.write_text(writer.text(self.session, None), encoding="utf-8")
+            elif node is None:  # the whole tree's script
                 plots = bool(getattr(params, "plots", False))
                 file.write_text(self.session.code(plots=plots), encoding="utf-8")
             else:

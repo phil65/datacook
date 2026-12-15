@@ -40,8 +40,8 @@ batch. Each step's result says its rows and columns ("same as input" if unchange
 params instead of adding a correcting step.
 5. `preview` computes an op without adding it (try a filter expression first).
 6. `code` shows the pandas script (the whole tree, or the steps leading to one step); `save` \
-writes a project (.datacook), a script (.py) or a step's table (.csv, .parquet, .xlsx, \
-.json, .feather).
+writes a project (.datacook), a script (.py), a notebook (.ipynb; marimo: .py with \
+format='marimo') or a step's table (.csv, .parquet, .xlsx, .json, .feather).
 
 Dtypes are pandas' pyarrow-backed ones, shown short ("int64" is int64[pyarrow], "string" \
 is large_string[pyarrow], "category" a dictionary column); in params (astype) use the full \
@@ -184,16 +184,26 @@ def create_server(backend: Backend, *, name: str = "datacook") -> FastMCP:
     def save(
         path: Annotated[
             str,
-            Field(description=".datacook project, .py script, or .csv / .parquet / .xlsx / ..."),
+            Field(
+                description=".datacook project, .py script, .ipynb notebook, "
+                "or .csv / .parquet / .xlsx / ..."
+            ),
         ],
         step: StepRef = None,
         options: Annotated[
             dict[str, Any] | None,
             Field(description="Writer options (e.g. {'index': false} or {'sep': ';'})."),
         ] = None,
+        format: Annotated[  # noqa: A002 - the tool's argument name
+            str | None,
+            Field(
+                description="Writer id instead of the extension's: 'marimo' writes a .py file "
+                "as a marimo notebook ('ipynb': Jupyter, 'script': the plain script)."
+            ),
+        ] = None,
     ) -> dict:
-        """Save the project, the script (whole tree, or the path to `step`) or a step's table."""
-        return tools.save(path, step, options)
+        """Save the project, a script or notebook (whole tree, or path to `step`), or a table."""
+        return tools.save(path, step, options, format)
 
     @mcp.tool(annotations=_RUN, output_schema=None)
     def console_run(
