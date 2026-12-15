@@ -113,8 +113,9 @@ async def test_open_detects_reader_params(agent: Agent, tmp_path: pathlib.Path) 
     assert opened["rows"] == 2
     assert opened["name"] == "Euro"
     assert opened["columns"]["a"].startswith("double")
-    assert '"sep": ";"' in opened["params"]
-    assert '"decimal": ","' in opened["params"]
+    assert opened["params"]["sep"] == ";"
+    assert opened["params"]["decimal"] == ","
+    assert opened["params"]["path"] == str(path)
     assert "No such file" in await agent.fail("open", path=str(tmp_path / "missing.csv"))
     (tmp_path / "x.unknown").write_text("x")
     assert "No reader" in await agent.fail("open", path=str(tmp_path / "x.unknown"))
@@ -267,6 +268,29 @@ async def test_inspect_odd_columns_and_values(agent: Agent, tmp_path: pathlib.Pa
     seen = await agent.call("inspect", columns=["1"], rows=3, profile=True)
     assert seen["data"].splitlines() == ["1", "2", "1", "2.0"]  # object column: as is
     assert seen["profile"]["1"]["missing"] == 0
+
+
+async def test_params_read_back_as_an_object(agent: Agent, csv: pathlib.Path) -> None:
+    await agent.call("open", path=str(csv))
+    aggregations = [{"column": "quantity", "name": "units"}]  # func: the default "sum"
+    added = await agent.call(
+        "batch",
+        steps=[
+            {"op": "groupby_aggregate", "params": {"by": ["region"], "aggregations": aggregations}}
+        ],
+    )
+    seen = await agent.call("inspect", step=added["steps"][0]["id"], rows=0)
+    assert seen["params"] == {  # top-level defaults (dropna, sort) left out, nested kept
+        "by": ["region"],
+        "aggregations": [{"column": "quantity", "func": "sum", "name": "units"}],
+    }
+    big = {"op": "inline_data", "params": {"data": {"a": list(range(1000))}}, "inputs": []}
+    added = await agent.call("batch", steps=[big])
+    seen = await agent.call("inspect", step=added["steps"][0]["id"], rows=0)
+    assert isinstance(seen["params"], str)
+    assert len(seen["params"]) == tools_mod.MAX_PARAMS
+    assert seen["params"].endswith("…")
+    assert "cut at" in seen["params_note"]
 
 
 async def test_edit_warns_about_following_steps(agent: Agent, csv: pathlib.Path) -> None:

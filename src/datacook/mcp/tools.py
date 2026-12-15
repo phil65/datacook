@@ -8,6 +8,7 @@ Texts for the agent are English whatever language the app shows (`LazyText.msgid
 
 from dataclasses import dataclass
 import difflib
+import json
 import pathlib
 from typing import TYPE_CHECKING, Annotated, Any
 
@@ -44,6 +45,8 @@ MAX_CODE = 20_000
 MAX_FIND = 50
 CELL_WIDTH = 40
 PARAMS_WIDTH = 100
+MAX_PARAMS = 2_000
+"""Characters of a step's params in `inspect` / `open` (more: a cut string)."""
 DOWNSTREAM_CHECKS = 10
 """Following steps of an edited step that a batch computes (warnings only)."""
 ID_HINT = "a step id (12 hex characters, see `tree`), a unique step name, or $ref"
@@ -250,13 +253,30 @@ def params_schema(op: type[Op]) -> dict[str, Any]:
     return walk(op.Params.model_json_schema())
 
 
-def params_brief(params: BaseModel, width: int = PARAMS_WIDTH) -> str:
-    """Params that differ from the defaults, as short JSON."""
-    import json
+def params_data(params: BaseModel) -> dict[str, Any]:
+    """The params as JSON data, top-level fields at their default left out.
 
-    data = params.model_dump(mode="json", exclude_defaults=True)
-    text = json.dumps(data, ensure_ascii=False, separators=(", ", ": "))
+    Nested models and list items keep every field (an aggregation keeps its default
+    `"func": "sum"`), so the agent reads back what the step does.
+    """
+    changed = params.model_dump(mode="json", exclude_defaults=True).keys()
+    return {k: v for k, v in params.model_dump(mode="json").items() if k in changed}
+
+
+def params_brief(params: BaseModel, width: int = PARAMS_WIDTH) -> str:
+    """`params_data` as one line of JSON, cut at `width` (the tree)."""
+    text = json.dumps(params_data(params), ensure_ascii=False, separators=(", ", ": "))
     return text if len(text) <= width else text[: width - 1] + "…"
+
+
+def params_out(params: BaseModel, out: dict[str, Any]) -> None:
+    """`out["params"]`: a JSON object, or above `MAX_PARAMS` characters a cut string + note."""
+    data = params_data(params)
+    if len(json.dumps(data, ensure_ascii=False)) <= MAX_PARAMS:
+        out["params"] = data
+    else:
+        out["params"] = params_brief(params, MAX_PARAMS)
+        out["params_note"] = f"params cut at {MAX_PARAMS} characters (a JSON string)"
 
 
 def _labels(frame: Any) -> dict[str, Any]:
@@ -552,8 +572,7 @@ class Tools:
         result = self.batch([spec])
         added = result["steps"][0]
         del added["step"]
-        record = self.session[added["id"]].record
-        added["params"] = params_brief(record.params, 400)
+        params_out(self.session[added["id"]].record.params, added)
         return added | {"current": result["current"]}
 
     def _open_project(self, file: pathlib.Path, replace: bool) -> dict:
@@ -809,8 +828,8 @@ class Tools:
         if node.name:
             out["name"] = node.name
         out["op"] = node.op_id
-        if brief := params_brief(node.record.params, 400) if node.op_id in self.registry else "":
-            out["params"] = brief
+        if node.op_id in self.registry:
+            params_out(node.record.params, out)
         if node.comment:
             out["comment"] = node.comment
         out["inputs"] = list(node.parents)
