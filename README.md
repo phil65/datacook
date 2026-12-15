@@ -67,7 +67,7 @@ datacook
 
 Extras: `excel` (Excel files), `plots` (draw plots in the Plot dock, pyqtgraph), `console`
 (IPython console for a step's table), `sklearn` (clustering and other estimators), `samples`
-(sample datasets); e.g.
+(sample datasets), `mcp` (serve DataCook to agents, see below); e.g.
 `uv tool install "datacook-app[excel,plots]"`.
 
 ## The app
@@ -133,6 +133,54 @@ on a worker. Undo / redo recompute what they need.
 | F11 | full screen |
 
 The UI is available in English and German (View > Language, switches at runtime).
+
+## Use with agents
+
+<!-- mcp-name: io.github.phil65/datacook -->
+
+DataCook is also an MCP server: an agent (Claude Code, Codex, any MCP client) builds the
+analysis with DataCook's ops, and you see the steps and the pandas code they make. The agent
+gets few tools: `find_ops` / `describe_op` (the op catalogue with each op's params as JSON
+schema), `open` (a data file; reader options are detected), `batch` (add, edit and remove
+steps, all or nothing: a failing step changes nothing and the error names it), `preview`,
+`inspect` (a step's columns, a window of rows, column statistics), `tree`, `code` and `save`
+(project, script, or a step's table as CSV / Parquet / Excel / ...). Outputs are bounded
+(at most 50 rows and 30 columns of data per call), so large tables cost no tokens.
+
+**Headless** (a session of its own, MCP over stdio; extra `mcp`):
+
+```bash
+claude mcp add datacook -- uvx --from "datacook-app[mcp,excel]" datacook-app mcp
+# with a file opened first, and without code steps:
+claude mcp add datacook -- uvx --from "datacook-app[mcp]" datacook-app mcp sales.csv --no-code
+```
+
+```json
+{
+  "mcpServers": {
+    "datacook": {
+      "command": "uvx",
+      "args": ["--from", "datacook-app[mcp,excel]", "datacook-app", "mcp"]
+    }
+  }
+}
+```
+
+`datacook-app mcp [project.datacook | data file]`: `--no-code` keeps the agent from adding
+"Custom code" steps (allowed by default: an agent you run can run code on your computer
+anyway), `--trust-project-code` runs the code steps of the project given on the command line.
+Without it, code from a project file stays blocked unless you approved it in the app; the
+agent can read that code but never run it. Filters and formulas only compute on the table's
+columns (the same allow-list as for project files). The agent saves its work with `save`
+(`analysis.datacook`, `analysis.py`, ...), and you open the project in the app.
+
+**In the app**: File > Serve to agents… serves the open project over streamable HTTP on
+127.0.0.1 and shows the line to copy (`claude mcp add --transport http datacook
+http://127.0.0.1:8742/mcp --header "Authorization: Bearer …"`) and a JSON config. The agent's
+steps appear live in the Steps tree and the Code dock, each of its batches is one step on the
+undo stack (Ctrl+Z undoes it), and it sees the step and column you select ("filter this
+table"). The status bar shows the server while it runs; the dialog stops it and switches
+code steps off. The token is made once and kept in the settings.
 
 ## Engine example
 

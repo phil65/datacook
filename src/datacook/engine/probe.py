@@ -1311,3 +1311,67 @@ def detect_sqlite(path: str | pathlib.Path) -> SqliteDetection:
         return SqliteDetection()
     query = f"SELECT * FROM {quote_sql_ident(tables[0])}" if tables else None
     return SqliteDetection(tables=tables, query=query)
+
+
+# --- reader params -----------------------------------------------------------------------
+
+
+def detected_params(detection: object) -> dict[str, Any]:
+    """The reader params a detection suggests (CSV, JSON, Excel, SQLite; else `{}`).
+
+    The reader dialog fills its form with them; the agent server's `open` uses them as is.
+    """
+    match detection:
+        case CsvDetection():
+            return {
+                "sep": detection.sep,
+                "decimal": detection.decimal,
+                "thousands": detection.thousands,
+                "encoding": detection.encoding,
+                "header": detection.header,
+                "comment": detection.comment,
+                "skiprows": detection.skiprows,
+                "quotechar": detection.quotechar,
+                "escapechar": detection.escapechar,
+                "doublequote": detection.doublequote,
+                "skipinitialspace": detection.skipinitialspace,
+                "index_col": detection.index_col,
+                "compression": detection.compression,
+                # ISO timestamps as dates: the C parser keeps them as text otherwise
+                "parse_dates": list(detection.timestamp_columns) or None,
+            }
+        case JsonDetection():
+            return {
+                "orient": detection.orient,
+                "lines": detection.lines,
+                "encoding": detection.encoding,
+                "compression": detection.compression,
+            }
+        case ExcelDetection():
+            return {
+                "sheet_name": detection.sheet_name,
+                "header": detection.header,
+                "skiprows": detection.skiprows,
+                "engine": detection.engine,
+            }
+        case SqliteDetection() if detection.query:
+            return {"query": detection.query}
+    return {}
+
+
+def detect(op_id: str, path: str | pathlib.Path) -> object | None:  # noqa: PLR0911
+    """The `detect_*` result for reader op `op_id` on `path` (None: nothing to detect)."""
+    match op_id:
+        case "read_csv":
+            return detect_csv(path)
+        case "read_json":
+            return detect_json(path)
+        case "read_excel":
+            return detect_excel(path)
+        case "read_parquet":
+            return detect_parquet(path)
+        case "read_feather":
+            return detect_feather(path)
+        case "read_sqlite":
+            return detect_sqlite(path)
+    return None

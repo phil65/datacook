@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: 1.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 03:07+0100\n"
+"POT-Creation-Date: 2026-12-15 04:03+0100\n"
 "PO-Revision-Date: 2026-11-25 12:00+0100\n"
 "Last-Translator: Philipp Temminghoff <philipptemminghoff@gmail.com>\n"
 "Language-Team: Philipp Temminghoff <philipptemminghoff@gmail.com>\n"
@@ -69,6 +69,102 @@ msgstr "Zweite Tabelle (rechte Seite):"
 msgid "Tables to add after the current one:"
 msgstr "Tabellen, die nach der aktuellen angehängt werden:"
 
+#: datacook/app/agentserver.py:104
+msgid "Agent changes"
+msgstr "Änderungen eines Agenten"
+
+#: datacook/app/agentserver.py:104
+#, python-brace-format
+msgid "Agent: {steps}"
+msgstr "Agent: {steps}"
+
+#: datacook/app/agentserver.py:365
+msgid "Serve to agents"
+msgstr "Für Agenten bereitstellen"
+
+#: datacook/app/agentserver.py:366
+msgid "Claude Code:"
+msgstr "Claude Code:"
+
+#: datacook/app/agentserver.py:367
+msgid "Other agents (MCP config, streamable HTTP):"
+msgstr "Andere Agenten (MCP-Konfiguration, Streamable HTTP):"
+
+#: datacook/app/agentserver.py:368
+msgid "Agents may add code steps"
+msgstr "Agenten dürfen Code-Schritte hinzufügen"
+
+#: datacook/app/agentserver.py:372
+msgid ""
+"Custom code steps run Python on this computer. Code from project files you "
+"have not approved never runs, whatever this says."
+msgstr "Code-Schritte führen Python auf diesem Computer aus. Code aus Projektdateien, den Sie nicht freigegeben haben, läuft nie, egal was hier eingestellt ist."
+
+#: datacook/app/agentserver.py:378
+msgid "Copy"
+msgstr "Kopieren"
+
+#: datacook/app/agentserver.py:379
+msgid "Close"
+msgstr "Schließen"
+
+#: datacook/app/agentserver.py:381
+msgid "Start serving"
+msgstr "Bereitstellen"
+
+#: datacook/app/agentserver.py:381
+msgid "Stop serving"
+msgstr "Bereitstellung beenden"
+
+#: datacook/app/agentserver.py:386
+#, python-brace-format
+msgid ""
+"Agents can now work on this project at {url}: they add steps you see in the "
+"Steps tree and the Code dock, and you can undo each of their changes. They "
+"see the step you select."
+msgstr "Agenten können jetzt unter {url} an diesem Projekt arbeiten: Sie fügen Schritte hinzu, die Sie im Schritte-Baum und im Code-Fenster sehen, und Sie können jede ihrer Änderungen rückgängig machen. Sie sehen den Schritt, den Sie auswählen."
+
+#: datacook/app/agentserver.py:395
+msgid "Not serving. Start to let agents (Claude Code, …) work on this project."
+msgstr "Nicht bereitgestellt. Starten Sie, damit Agenten (Claude Code, …) an diesem Projekt arbeiten können."
+
+#: datacook/app/agentserver.py:410
+#, python-brace-format
+msgid "Serving to agents needs the extra 'mcp' (datacook-app[mcp]): {error}"
+msgstr "Die Bereitstellung für Agenten braucht das Extra 'mcp' (datacook-app[mcp]): {error}"
+
+#: datacook/app/agentserver.py:414
+#, python-brace-format
+msgid "Cannot serve to agents: {error}"
+msgstr "Bereitstellung für Agenten nicht möglich: {error}"
+
+#: datacook/app/agentserver.py:417 datacook/app/agentserver.py:446
+#, python-brace-format
+msgid "Serving to agents at {url}"
+msgstr "Für Agenten bereitgestellt unter {url}"
+
+#: datacook/app/agentserver.py:445
+#, python-brace-format
+msgid "Agents: port {port}"
+msgstr "Agenten: Port {port}"
+
+#: datacook/app/agentserver.py:448
+#, python-brace-format
+msgid "Last change: {text}"
+msgstr "Letzte Änderung: {text}"
+
+#: datacook/app/agentserver.py:473
+msgid "Serve to agents…"
+msgstr "Für Agenten bereitstellen…"
+
+#: datacook/app/agentserver.py:474
+msgid "Let agents (Claude Code, …) build steps in this project"
+msgstr "Agenten (Claude Code, …) Schritte in diesem Projekt erstellen lassen"
+
+#: datacook/app/agentserver.py:487
+msgid "Agents"
+msgstr "Agenten"
+
 #: datacook/app/application.py:120
 msgid "Language"
 msgstr "Sprache"
@@ -87,41 +183,41 @@ msgstr "{path} ist ein Ordner: bitte die Dateien darin öffnen"
 msgid "Only one project can be open: opening {path}"
 msgstr "Es kann nur ein Projekt offen sein: {path} wird geöffnet"
 
-#: datacook/app/commands.py:68
+#: datacook/app/commands.py:69
 msgid "Add step"
 msgstr "Schritt hinzufügen"
 
-#: datacook/app/commands.py:94 datacook/app/docks/nodetree.py:684
+#: datacook/app/commands.py:95 datacook/app/docks/nodetree.py:684
 #: datacook/app/docks/nodetree.py:692
 msgid "Delete step"
 msgstr "Schritt löschen"
 
-#: datacook/app/commands.py:126 datacook/app/docks/nodetree.py:686
+#: datacook/app/commands.py:127 datacook/app/docks/nodetree.py:686
 #: datacook/app/docks/nodetree.py:693
 msgid "Delete step (keep following steps)"
 msgstr "Schritt löschen (folgende Schritte behalten)"
 
-#: datacook/app/commands.py:157
+#: datacook/app/commands.py:158
 msgid "Edit step"
 msgstr "Schritt bearbeiten"
 
-#: datacook/app/commands.py:217
+#: datacook/app/commands.py:218
 msgid "Rename step"
 msgstr "Schritt umbenennen"
 
-#: datacook/app/commands.py:228
+#: datacook/app/commands.py:229
 msgid "Edit comment"
 msgstr "Kommentar bearbeiten"
 
-#: datacook/app/controllers/command.py:90
+#: datacook/app/controllers/command.py:95
 msgid "Save plot"
 msgstr "Diagramm speichern"
 
-#: datacook/app/controllers/command.py:103
+#: datacook/app/controllers/command.py:108
 msgid "Edit plot"
 msgstr "Diagramm bearbeiten"
 
-#: datacook/app/controllers/command.py:113
+#: datacook/app/controllers/command.py:118
 msgid "Delete plot"
 msgstr "Diagramm löschen"
 
@@ -158,12 +254,16 @@ msgstr "{path} geöffnet"
 msgid ""
 "These filters or formulas do more than calculate with columns and were "
 "turned into code steps: {names}"
-msgstr "Diese Filter oder Formeln tun mehr als mit Spalten zu rechnen und wurden in Code-Schritte umgewandelt: {names}"
+msgstr ""
+"Diese Filter oder Formeln tun mehr als mit Spalten zu rechnen und wurden in "
+"Code-Schritte umgewandelt: {names}"
 
 #: datacook/app/controllers/project.py:207
 msgid ""
 "The code in this project did not run. Select a code step to check and run it."
-msgstr "Der Code in diesem Projekt wurde nicht ausgeführt. Einen Code-Schritt auswählen, um ihn zu prüfen und auszuführen."
+msgstr ""
+"Der Code in diesem Projekt wurde nicht ausgeführt. Einen Code-Schritt "
+"auswählen, um ihn zu prüfen und auszuführen."
 
 #: datacook/app/controllers/project.py:242
 msgid "this project"
@@ -432,12 +532,14 @@ msgstr "Erneut versuchen"
 
 #: datacook/app/docks/dataview.py:370
 msgid "This step runs code from the file. Check the code before it runs."
-msgstr "Dieser Schritt führt Code aus der Datei aus. Den Code prüfen, bevor er läuft."
+msgstr ""
+"Dieser Schritt führt Code aus der Datei aus. Den Code prüfen, bevor er läuft."
 
 #: datacook/app/docks/dataview.py:373
 #, python-brace-format
 msgid "Step {name} runs code from the file. Check the code before it runs."
-msgstr "Schritt {name} führt Code aus der Datei aus. Den Code prüfen, bevor er läuft."
+msgstr ""
+"Schritt {name} führt Code aus der Datei aus. Den Code prüfen, bevor er läuft."
 
 #: datacook/app/docks/dataview.py:376
 msgid "Check code…"
@@ -566,7 +668,8 @@ msgstr "Schritt"
 #: datacook/app/docks/nodetree.py:138
 #, python-brace-format
 msgid "Step {name} runs code from the file that did not run yet"
-msgstr "Schritt {name} führt Code aus der Datei aus, der noch nicht ausgeführt wurde"
+msgstr ""
+"Schritt {name} führt Code aus der Datei aus, der noch nicht ausgeführt wurde"
 
 #: datacook/app/docks/nodetree.py:143
 #, python-brace-format
@@ -696,7 +799,7 @@ msgstr "Zum Anwenden fehlt noch: {fields}"
 msgid "Preview failed: {error}"
 msgstr "Vorschau fehlgeschlagen: {error}"
 
-#: datacook/app/docks/params.py:591 datacook/app/widgets/readerdialog.py:559
+#: datacook/app/docks/params.py:591 datacook/app/widgets/readerdialog.py:522
 #: datacook/app/widgets/sampledialog.py:262
 #, python-brace-format
 msgid "Preview: first {rows} rows, {cols} columns"
@@ -1209,13 +1312,17 @@ msgstr "Den Code in {name} ausführen?"
 msgid ""
 "{n} steps contain Python code. Code can read, change or delete your files. "
 "Run it only if you trust where the file comes from."
-msgstr "{n} Schritte enthalten Python-Code. Code kann Ihre Dateien lesen, ändern oder löschen. Nur ausführen, wenn Sie der Herkunft der Datei vertrauen."
+msgstr ""
+"{n} Schritte enthalten Python-Code. Code kann Ihre Dateien lesen, ändern "
+"oder löschen. Nur ausführen, wenn Sie der Herkunft der Datei vertrauen."
 
 #: datacook/app/widgets/codetrust.py:65
 msgid ""
 "One step contains Python code. Code can read, change or delete your files. "
 "Run it only if you trust where the file comes from."
-msgstr "Ein Schritt enthält Python-Code. Code kann Ihre Dateien lesen, ändern oder löschen. Nur ausführen, wenn Sie der Herkunft der Datei vertrauen."
+msgstr ""
+"Ein Schritt enthält Python-Code. Code kann Ihre Dateien lesen, ändern oder "
+"löschen. Nur ausführen, wenn Sie der Herkunft der Datei vertrauen."
 
 #: datacook/app/widgets/codetrust.py:84
 msgid "Run code"
@@ -1421,32 +1528,32 @@ msgstr "Importieren"
 msgid "Detecting file format…"
 msgstr "Dateiformat wird erkannt…"
 
-#: datacook/app/widgets/readerdialog.py:447 datacook/engine/ops/sources.py:949
+#: datacook/app/widgets/readerdialog.py:418 datacook/engine/ops/sources.py:949
 msgid "First sheet (0)"
 msgstr "Erstes Blatt (0)"
 
-#: datacook/app/widgets/readerdialog.py:496
+#: datacook/app/widgets/readerdialog.py:459
 #, python-brace-format
 msgid "Cannot read file: {error}"
 msgstr "Datei kann nicht gelesen werden: {error}"
 
-#: datacook/app/widgets/readerdialog.py:504
+#: datacook/app/widgets/readerdialog.py:467
 #, python-brace-format
 msgid "Some characters could not be decoded as {encoding}."
 msgstr "Einige Zeichen konnten nicht als {encoding} dekodiert werden."
 
-#: datacook/app/widgets/readerdialog.py:534
+#: datacook/app/widgets/readerdialog.py:497
 #: datacook/app/widgets/sampledialog.py:243
 msgid "Reading preview…"
 msgstr "Vorschau wird gelesen…"
 
-#: datacook/app/widgets/readerdialog.py:549
+#: datacook/app/widgets/readerdialog.py:512
 #: datacook/app/widgets/sampledialog.py:256
 #, python-brace-format
 msgid "Cannot read: {error}"
 msgstr "Lesen nicht möglich: {error}"
 
-#: datacook/app/widgets/readerdialog.py:555
+#: datacook/app/widgets/readerdialog.py:518
 msgid "Preview: first {rows} of {total:,} rows, {cols} columns"
 msgstr "Vorschau: erste {rows} von {total:,} Zeilen, {cols} Spalten"
 

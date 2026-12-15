@@ -58,6 +58,7 @@ ALL_SCENARIOS = (
     "ops-column-menu",
     "columns-menu",
     "code-trust",
+    "agents",
 )
 EMPTY_SCENARIOS = ("empty", "start", "drop")
 """Scenarios that start without the demo project (start screen)."""
@@ -238,6 +239,60 @@ def _code_trust_scenario(
     _raise_dock(window, "recipes")
     app.state.current = "code1"
     wait_settled(qapp, window)
+
+
+def _agents_scenario(
+    qapp: QtWidgets.QApplication,
+    window: MainWindow,
+    out_dir: pathlib.Path,
+    captures: list[CaptureInfo],
+    all_warnings: list[LayoutWarning],
+    dump_tree: bool,
+) -> None:
+    """File > Serve to agents: an agent (HTTP client on a thread) adds a step; the dialog."""
+    import asyncio
+    import threading
+
+    from fastmcp import Client
+    from fastmcp.client.transports import StreamableHttpTransport
+    from prettyqt.debugging import capture, inspect_tree, pump, wait_until
+
+    from datacook.app.agentserver import AgentIndicator
+
+    indicator = window.widgets["agents"]
+    assert isinstance(indicator, AgentIndicator)
+    server = indicator.server
+    window.app.state.update_settings(agent_port=0)
+    server.start()
+    if (nid := _find_node(window, "Best first")) is not None:
+        window.app.state.current = nid
+        wait_settled(qapp, window)
+
+    async def agent() -> None:
+        headers = {"Authorization": f"Bearer {server.token}"}
+        async with Client(StreamableHttpTransport(server.url, headers=headers)) as client:
+            step = {"op": "head", "params": {"n": 5}, "name": "Top 5"}
+            await client.call_tool("batch", {"steps": [step]})
+
+    thread = threading.Thread(target=lambda: asyncio.run(agent()))
+    thread.start()
+    wait_until(lambda: not thread.is_alive(), timeout_ms=SETTLE_TIMEOUT_MS, app=qapp)
+    wait_settled(qapp, window)
+    dialog = indicator.show_dialog()
+    pump(qapp, 80)
+    captures.append(
+        capture(window, out_dir / "agents_window.png", scenario="agents", target="window")
+    )
+    captures.append(
+        capture(dialog, out_dir / "agents_dialog.png", scenario="agents", target="dialog")
+    )
+    if dump_tree:
+        lines, warnings = inspect_tree(dialog)
+        print("\n=== Widget tree: agents (AgentDialog) ===")
+        print("\n".join(lines))
+        all_warnings.extend(warnings)
+    dialog.close()
+    server.stop()
 
 
 def _make_window(
@@ -579,6 +634,9 @@ def _run_scenario(
                     app=qapp,
                 )
                 wait_settled(qapp, window)
+
+            elif scenario == "agents":
+                _agents_scenario(qapp, window, out_dir, captures, all_warnings, dump_tree)
 
             elif scenario == "code-trust":
                 _code_trust_scenario(
