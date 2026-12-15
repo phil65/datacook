@@ -34,9 +34,10 @@ lazy from datacook.engine import probe
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from datacook.engine.node import Node
+    from datacook.engine.plots import PlotRecord
     from datacook.mcp.backend import Backend
     from datacook.mcp.console import Console
 
@@ -151,9 +152,9 @@ type StepSpec = Annotated[
 
 @dataclass
 class _Planned:
-    """One applied batch step."""
+    """One applied batch step (or another edit, `spec` None: recipes, plots)."""
 
-    spec: AddSpec | EditSpec | RemoveSpec
+    spec: AddSpec | EditSpec | RemoveSpec | None
     edit: edits.Edit
     removed: tuple[str, ...] = ()
     moved: tuple[str, ...] = ()
@@ -228,6 +229,13 @@ def _column_hint(op: type[Op], name: str | None, node: dict[str, Any]) -> str:
 
 def params_schema(op: type[Op]) -> dict[str, Any]:
     """The op's Params JSON schema without UI hints; column params say what they take."""
+    return model_schema(op.Params, lambda name, node: _column_hint(op, name, node))
+
+
+def model_schema(
+    model: type[BaseModel], column_hint: Callable[[str | None, dict[str, Any]], str]
+) -> dict[str, Any]:
+    """A params model's JSON schema without UI hints; `column_hint(field, node)`: "x-columns"."""
 
     def walk(node: Any, name: str | None = None) -> Any:
         if isinstance(node, list):
@@ -250,7 +258,7 @@ def params_schema(op: type[Op]) -> dict[str, Any]:
             else:
                 out[key] = walk(value)
         if node.get("widget") in COLUMN_WIDGETS:
-            out["x-columns"] = _column_hint(op, name or None, node)
+            out["x-columns"] = column_hint(name or None, node)
         if isinstance(when := node.get("when"), dict):
             out["x-only-when"] = when
         presets = node.get("presets")
@@ -259,7 +267,7 @@ def params_schema(op: type[Op]) -> dict[str, Any]:
             out["examples"] = values[:10]
         return out
 
-    return walk(op.Params.model_json_schema())
+    return walk(model.model_json_schema())
 
 
 def params_data(params: BaseModel) -> dict[str, Any]:
@@ -288,6 +296,11 @@ def params_out(params: BaseModel, out: dict[str, Any]) -> None:
         out["params_note"] = f"params cut at {MAX_PARAMS} characters (a JSON string)"
 
 
+def plot_line(index: int, record: PlotRecord) -> str:
+    """A saved plot in one line: `0: histogram {"column": "price"}`."""
+    return f"{index}: {record.plot_id} {params_brief(record.params, MAX_PARAMS)}"
+
+
 def _labels(frame: Any) -> dict[str, Any]:
     """Column name as the agent sees it (`str`) -> the frame's label (0, 1, ... too)."""
     return {str(c): c for c in frame.columns}
@@ -312,7 +325,7 @@ class Tools:
             hint = f" Did you mean: {', '.join(close)}?" if close else " Use find_ops."
             raise ToolError(f"Unknown op {op_id!r}.{hint}") from None
 
-    def _node(self, ref: str, local: dict[str, str] | None = None) -> Node:
+    def node(self, ref: str, local: dict[str, str] | None = None) -> Node:
         if ref.startswith("$"):
             nid = (local or {}).get(ref[1:])
             if nid is None:
@@ -329,9 +342,9 @@ class Tools:
             raise ToolError(f"Several steps are named {ref!r} ({ids}): use the id.")
         raise ToolError(f"Unknown step {ref!r}: expected {ID_HINT}.")
 
-    def _step_or_current(self, step: str | None) -> Node:
+    def step_or_current(self, step: str | None) -> Node:
         if step:
-            return self._node(step)
+            return self.node(step)
         current = self.backend.current()
         node = self.session.get(current) if current else None
         if node is None:
@@ -378,11 +391,11 @@ class Tools:
                 codes.add(code.strip())
         return codes
 
-    def _label(self, node: Node) -> str:
+    def step_label(self, node: Node) -> str:
         title = en(self.registry[node.op_id].title) if node.op_id in self.registry else node.op_id
         return f"{node.name} ({title})" if node.name and node.name != title else title
 
-    def _error_text(self, node_id: str, error: BaseException) -> str:
+    def error_text(self, node_id: str, error: BaseException) -> str:
         """The error, naming the failing step if it is an earlier one."""
         failing = node_id
         for ancestor in self.session.ancestors(node_id):
@@ -400,7 +413,7 @@ class Tools:
         if failing == node_id:
             return text
         node = self.session[failing]
-        return f"its input step {failing} ({self._label(node)}) fails: {text}"
+        return f"its input step {failing} ({self.step_label(node)}) fails: {text}"
 
     def _missing_columns(self, node_id: str) -> str:
         """Column names the step's params use that its inputs do not have ("" if none)."""
@@ -455,7 +468,7 @@ class Tools:
             result["…"] = f"{more} more columns (inspect with columns=[...])"
         return result
 
-    def _result(self, node_id: str) -> dict[str, Any]:
+    def step_result(self, node_id: str) -> dict[str, Any]:
         node = self.session[node_id]
         summary = self.session.summary(node_id)
         out: dict[str, Any] = {"id": node_id, "op": node.op_id}
@@ -612,39 +625,17 @@ class Tools:
     def batch(self, steps: Sequence[AddSpec | EditSpec | RemoveSpec]) -> dict:
         if not steps:
             raise ToolError("No steps.")
-        backend = self.backend
-        with backend.batch_lock:
-            try:
-                planned = backend.call(lambda: self._apply(steps))
-            except _StepError as e:
-                spec = steps[e.index]
-                msg = f"Step {e.index} ({_describe_spec(spec)}) failed: {e.error}"
-                raise ToolError(f"{msg}. Nothing was changed.") from None
-            failure = self._check(planned)
-            if failure is not None:
-                backend.call(lambda: edits.revert_all(self.session, [p.edit for p in planned]))
-                index, text = failure
-                msg = f"Step {index} ({_describe_spec(steps[index])}) failed: {text}"
-                raise ToolError(f"{msg}. Nothing was changed.")
-            added = [
-                p.edit.node_id
-                for p in planned
-                if isinstance(p.edit, edits.AddStep) and p.edit.node_id in self.session
-            ]
-
-            def commit() -> None:
-                backend.commit([p.edit for p in planned], self._undo_text(planned))
-                if added and added[-1] in self.session:
-                    backend.follow(added[-1])
-
-            backend.call(commit)
+        with self.backend.batch_lock:
+            planned = self.execute(
+                lambda: self._apply(steps), lambda i: f"Step {i} ({_describe_spec(steps[i])})"
+            )
             results = []
             for i, p in enumerate(planned):
                 if isinstance(p.edit, edits.AddStep | edits.EditStep):
                     if p.edit.node_id not in self.session:  # removed later in the batch
                         entry = {"step": i, "id": p.edit.node_id, "removed_later": True}
                     else:
-                        entry = {"step": i, **self._result(p.edit.node_id)}
+                        entry = {"step": i, **self.step_result(p.edit.node_id)}
                         if isinstance(p.edit, edits.EditStep):
                             entry["edited"] = True
                 elif p.moved:
@@ -656,10 +647,82 @@ class Tools:
                 else:
                     entry = {"step": i, "removed": list(p.removed)}
                 results.append(entry)
-            out: dict[str, Any] = {"steps": results, "current": backend.current()}
+            out: dict[str, Any] = {"steps": results, "current": self.backend.current()}
             if warnings := self._check_following(planned):
                 out["warnings"] = warnings
         return out
+
+    def execute(
+        self,
+        build: Callable[[], list[_Planned]],
+        describe: Callable[[int], str],
+        *,
+        label: str | None = None,
+        follow: str | None = None,
+        then: Callable[[], None] | None = None,
+    ) -> list[_Planned]:
+        """Apply edits, compute the added / edited steps, keep them; all or nothing.
+
+        `build` runs where the tree may change (`backend.call`) and applies the edits,
+        raising `_StepError` (the edits before reverted); `describe(i)` names edit i in an
+        error ("Step 2 (filter_rows)"). Then the steps are computed here; a failure reverts
+        everything. Kept: one undo step in the app (`label`, default: the op titles), the
+        newest added step (or `follow`) becomes the current one, `then()` runs (mutation
+        thread). The caller holds `backend.batch_lock`.
+        """
+        backend = self.backend
+        try:
+            planned = backend.call(build)
+        except _StepError as e:
+            msg = f"{describe(e.index)} failed: {e.error}. Nothing was changed."
+            raise ToolError(msg) from None
+        failure = self._check(planned)
+        if failure is not None:
+            backend.call(lambda: edits.revert_all(self.session, [p.edit for p in planned]))
+            index, text = failure
+            raise ToolError(f"{describe(index)} failed: {text}. Nothing was changed.")
+        if follow is None:
+            added = [
+                p.edit.node_id
+                for p in planned
+                if isinstance(p.edit, edits.AddStep) and p.edit.node_id in self.session
+            ]
+            follow = added[-1] if added else None
+        text = self._undo_text(planned) if label is None else label
+
+        def commit() -> None:
+            backend.commit([p.edit for p in planned], text)
+            if follow is not None and follow in self.session:
+                backend.follow(follow)
+            if then is not None:
+                then()
+
+        backend.call(commit)
+        return planned
+
+    def execute_edits(
+        self,
+        build: Callable[[], Sequence[edits.Edit]],
+        describe: Callable[[int], str],
+        *,
+        label: str,
+        follow: str | None = None,
+        then: Callable[[], None] | None = None,
+    ) -> None:
+        """`execute` for edits made by `build` (mutation thread; recipes, plots)."""
+
+        def apply() -> list[_Planned]:
+            done: list[_Planned] = []
+            for i, edit in enumerate(build()):
+                try:
+                    edit.apply(self.session)
+                except Exception as e:
+                    edits.revert_all(self.session, [d.edit for d in done])
+                    raise _StepError(i, e) from e
+                done.append(_Planned(None, edit))
+            return done
+
+        self.execute(apply, describe, label=label, follow=follow, then=then)
 
     def _undo_text(self, planned: Sequence[_Planned]) -> str:
         titles = [
@@ -707,7 +770,7 @@ class Tools:
                     edits.AddStep(record, parents, new_id(), name=spec.name, comment=spec.comment),
                 )
             case EditSpec():
-                node = self._node(spec.edit, local)
+                node = self.node(spec.edit, local)
                 record = None
                 if spec.params:
                     op = self._op(node.op_id)
@@ -717,7 +780,7 @@ class Tools:
                     spec, edits.EditStep(node.id, record, name=spec.name, comment=spec.comment)
                 )
             case RemoveSpec():
-                node = self._node(spec.remove, local)
+                node = self.node(spec.remove, local)
                 if spec.keep_following:
                     moved = tuple(c.id for c in session.children(node.id))
                     return _Planned(spec, edits.RemoveStep(node.id), moved=moved)
@@ -742,7 +805,7 @@ class Tools:
                 raise ToolError("No step to add it to: `open` a data file first.")
             return (default,)
         refs = [inputs] if isinstance(inputs, str) else inputs
-        parents = tuple(self._node(ref, local).id for ref in refs)
+        parents = tuple(self.node(ref, local).id for ref in refs)
         if not op.takes(len(parents)):
             raise ToolError(f"{op.id} takes {op.inputs_text()} input(s), got {len(parents)}")
         return parents
@@ -758,7 +821,7 @@ class Tools:
             try:
                 self.session.materialize(nid)
             except Exception as e:  # noqa: BLE001 - any op failure is the agent's answer
-                return i, self._error_text(nid, e)
+                return i, self.error_text(nid, e)
         return None
 
     def _check_following(self, planned: Sequence[_Planned]) -> list[str]:
@@ -787,8 +850,8 @@ class Tools:
             try:
                 self.session.materialize(nid)
             except Exception as e:  # noqa: BLE001
-                label = self._label(self.session[nid])
-                text = self._error_text(nid, e)
+                label = self.step_label(self.session[nid])
+                text = self.error_text(nid, e)
                 warnings.append(f"step {nid} ({label}) after the change fails: {text}")
         if len(todo) > DOWNSTREAM_CHECKS:
             warnings.append(
@@ -812,7 +875,7 @@ class Tools:
             frame = self.session.evaluate(record, parents)
         except Exception as e:  # noqa: BLE001
             failing = next((p for p in parents if self.session.error(p) is not None), None)
-            text = self._error_text(failing, e) if failing else str(e)
+            text = self.error_text(failing, e) if failing else str(e)
             raise ToolError(f"{found.id} failed: {text}") from None
         summary = frames.summary(frame)
         out: dict[str, Any] = {"op": found.id, "inputs": list(parents), "rows": len(frame)}
@@ -831,7 +894,7 @@ class Tools:
         columns: list[str] | None = None,
         profile: bool | list[str] = False,
     ) -> dict:
-        node = self._step_or_current(step)
+        node = self.step_or_current(step)
         nid = node.id
         out: dict[str, Any] = {"id": nid}
         if node.name:
@@ -843,6 +906,8 @@ class Tools:
             out["comment"] = node.comment
         out["inputs"] = list(node.parents)
         out["following"] = [c.id for c in self.session.children(nid)]
+        if node.plots:
+            out["plots"] = [plot_line(i, record) for i, record in enumerate(node.plots)]
         selection = self.backend.selection()
         if selection.step == nid:
             out["selected_by_user"] = True
@@ -851,7 +916,7 @@ class Tools:
         try:
             frame = self.session.materialize(nid)
         except Exception as e:  # noqa: BLE001
-            out["error"] = self._error_text(nid, e)
+            out["error"] = self.error_text(nid, e)
             return out
         summary = self.session.summary(nid) or frames.summary(frame)
         out["rows"] = summary.n_rows
@@ -921,7 +986,7 @@ class Tools:
                 if siblings[:1] != [nid]:
                     after = f"after {first}: "
             depth[nid] = line_depth
-            label = self._label(node)
+            label = self.step_label(node)
             if not node.parents:  # a reader: its file, not the whole path
                 brief = repr(tables.table_name(session, nid)) if not node.name else ""
             elif node.op_id in self.registry:
@@ -935,6 +1000,8 @@ class Tools:
                 line += f" (inputs: {', '.join(node.parents)})"
             summary = session.summary(nid)
             line += f" [{summary.n_rows} x {summary.n_columns}]" if summary else " [not computed]"
+            if node.plots:
+                line += f" [{len(node.plots)} plot{'s' if len(node.plots) > 1 else ''}]"
             if nid in blocked:
                 line += " [code not approved]"
             elif (error := session.error(nid)) is not None:
@@ -959,7 +1026,7 @@ class Tools:
 
     def code(self, step: str | None = None) -> dict:
         if step:
-            node = self._node(step)
+            node = self.node(step)
             text = self.session.code([node.id])
         else:
             text = self.session.code()
@@ -1001,9 +1068,9 @@ class Tools:
         notebook = issubclass(writer, NotebookWriter)
         if writer.id == "script" or notebook:
             values.setdefault("whole_tree", step is None)
-            node = self._node(step) if step else None
+            node = self.node(step) if step else None
         else:
-            node = self._step_or_current(step)
+            node = self.step_or_current(step)
         try:
             params = writer.Params.model_validate(values)
         except pydantic.ValidationError as e:
@@ -1017,7 +1084,7 @@ class Tools:
             else:
                 writer.write(self.session, node.id, file, params)
         except Exception as e:  # noqa: BLE001 - OS errors, a failing step: tell the agent
-            reason = self._error_text(node.id, e) if node is not None else str(e)
+            reason = self.error_text(node.id, e) if node is not None else str(e)
             raise ToolError(f"Cannot save {file}: {reason}") from None
         out: dict[str, Any] = {"saved": str(file), "what": writer.id, "bytes": file.stat().st_size}
         if node is not None:
@@ -1060,13 +1127,13 @@ class Tools:
         console = self._console()
         if not name.isidentifier() or keyword.iskeyword(name):
             raise ToolError(f"{name!r} is not a Python variable name.")
-        node = self._step_or_current(step)
+        node = self.step_or_current(step)
         try:
             execution = console.send(node.id, name)
         except (OSError, RuntimeError) as e:
             raise ToolError(f"The console failed: {e}") from None
         except Exception as e:  # noqa: BLE001 - the step fails to compute
-            raise ToolError(f"Cannot send {node.id}: {self._error_text(node.id, e)}") from None
+            raise ToolError(f"Cannot send {node.id}: {self.error_text(node.id, e)}") from None
         if execution.timed_out:
             raise ToolError("The console did not take the table in time (busy? interrupt it).")
         if execution.status != "ok":

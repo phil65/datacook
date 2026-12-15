@@ -85,6 +85,23 @@ class View:
 
 # --- what renderers draw -----------------------------------------------------------------
 
+COLORS = (
+    "#1f77b4",
+    "#ff7f0e",
+    "#2ca02c",
+    "#d62728",
+    "#9467bd",
+    "#8c564b",
+    "#e377c2",
+    "#7f7f7f",
+    "#bcbd22",
+    "#17becf",
+)
+"""Series colours of the renderers (matplotlib's tab10, so the exported code looks the same)."""
+
+MUTED = "#999999"
+"""The rest of a colour grouping ("other"; matplotlib `"0.6"` in the generated code)."""
+
 
 @dataclass(frozen=True, slots=True)
 class XYLayer:
@@ -139,6 +156,13 @@ class GroupDensityLayer:
     x_range: tuple[float, float]
     y_range: tuple[float, float]
     other: bool = False
+
+    def colors(self) -> list[str]:
+        """Colour per group: the palette in order, grey for the rest ("other")."""
+        colors = [COLORS[i % len(COLORS)] for i in range(len(self.names))]
+        if self.other and colors:
+            colors[-1] = MUTED
+        return colors
 
 
 @dataclass(frozen=True, slots=True)

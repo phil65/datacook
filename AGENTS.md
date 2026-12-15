@@ -123,7 +123,15 @@ feature without a row saying where it went or which owner decision dropped it. O
   a plain `QApplication` (why: `application.py` docstring).
 - `src/datacook/mcp/` (extra `mcp`, fastmcp 4.x; Qt-free): the MCP server. `tools.py` = the
   tools (`find_ops`, `describe_op`, `open`, `batch`, `preview`, `inspect`, `tree`, `code`,
-  `save`; outputs bounded by its `MAX_*` constants, English texts via `LazyText.msgid`) on a
+  `save`; outputs bounded by its `MAX_*` constants, English texts via `LazyText.msgid`;
+  `Tools.execute` / `execute_edits`: the all-or-nothing core every change goes through),
+  `recipetools.py` (`recipes`, `save_recipe`, `apply_recipe`: library from
+  `Backend.recipe_library()`, required columns checked first, code steps only if the user
+  approved them (`Backend.approved`; `--trust-project-code` does not cover recipes) and
+  never with `--no-code`), `plottools.py` (`plot_kinds`, `save_plot` / `remove_plot`:
+  `edits.SetPlots`, `render_plot`: `PlotKind.prepare` for the image size, then
+  `Backend.render_plot`: headless matplotlib `engine/plots/image.py` (extra `plots`), the
+  app pyqtgraph `widgets/plotview.render_png`; MCP image content, at most 1200 x 800) on a
   `backend.Backend` (`HeadlessBackend`: own session; the app's `AppBackend`: tree changes on
   the GUI thread, the undo stack, the user's selection); `server.create_server(backend)` =
   the `FastMCP` object (instructions text = the workflow), served over stdio (`cli.py`), HTTP
@@ -137,7 +145,8 @@ feature without a row saying where it went or which owner decision dropped it. O
   results, images as MCP image content), in the app `app/agentconsole.py` (the Console dock:
   visible `# agent` cells queued behind the user's, `ConsoleView.run_agent`). Tests:
   `tests/test_mcp.py` (in-memory client, stdio round trip), `tests/test_mcp_console.py`
-  (headless kernel), `tests/app/test_agentserver.py` (HTTP, undo),
+  (headless kernel), `tests/test_mcp_recipes.py`, `tests/test_mcp_plots.py`,
+  `tests/app/test_agentserver.py` (HTTP, undo), `tests/app/test_agent_recipes_plots.py`,
   `tests/app/test_agentconsole.py` (visible cells, queue, timeout).
 - `src/datacook/kernel.py` (Qt-free): the console's kernel: command line, `Execution`
   (outputs of one request from the iopub messages), `user_variables` (runs in the kernel),

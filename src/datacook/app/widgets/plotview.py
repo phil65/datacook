@@ -22,6 +22,8 @@ from prettyqt.qt import QtCore, QtGui, QtWidgets
 import pyqtgraph as pg
 
 from datacook.engine.plots import (
+    COLORS,
+    MUTED,
     BinsLayer,
     BoxLayer,
     CategoryLayer,
@@ -36,23 +38,6 @@ from datacook.engine.plots import (
 if TYPE_CHECKING:
     from datacook.engine.plots import PlotData
 
-
-COLORS = (
-    "#1f77b4",
-    "#ff7f0e",
-    "#2ca02c",
-    "#d62728",
-    "#9467bd",
-    "#8c564b",
-    "#e377c2",
-    "#7f7f7f",
-    "#bcbd22",
-    "#17becf",
-)
-"""Series colours (matplotlib's tab10, so the exported code looks the same)."""
-
-MUTED = "#999999"
-"""The rest of a colour grouping ("other"; matplotlib `"0.6"` in the generated code)."""
 
 VIEW_DEBOUNCE_MS = 80
 
@@ -204,7 +189,7 @@ class PlotView(QtWidgets.QWidget):
             if len(data.layers) > 1 and isinstance(layer, XYLayer):
                 self.legend.addItem(item, layer.name)
             if isinstance(layer, GroupDensityLayer):
-                for name, group_color in zip(layer.names, _group_colors(layer), strict=True):
+                for name, group_color in zip(layer.names, layer.colors(), strict=True):
                     swatch = pg.ScatterPlotItem(size=8, pen=None, brush=group_color)
                     self.legend.addItem(swatch, name)
         if fit:
@@ -247,7 +232,7 @@ class PlotView(QtWidgets.QWidget):
     def _group_density_item(self, layer: GroupDensityLayer) -> pg.ImageItem:
         counts = layer.counts.astype(np.float32)  # (groups, rows, cols)
         total = counts.sum(axis=0)
-        colors = [QtGui.QColor(c) for c in _group_colors(layer)]
+        colors = [QtGui.QColor(c) for c in layer.colors()]
         palette = np.array([(c.red(), c.green(), c.blue()) for c in colors], dtype=np.float32)
         palette = palette.reshape(-1, 3)  # no groups: (0, 3), not (0,)
         with np.errstate(invalid="ignore", divide="ignore"):
@@ -337,9 +322,35 @@ class PlotView(QtWidgets.QWidget):
         self.plot_item.setAxisItems({"bottom": axis})
 
 
-def _group_colors(layer: GroupDensityLayer) -> list[str]:
-    """Colour per group: the palette in order, grey for the rest ("other")."""
-    colors = [COLORS[i % len(COLORS)] for i in range(len(layer.names))]
-    if layer.other:
-        colors[-1] = MUTED
-    return colors
+def render_png(data: PlotData, width: int, height: int) -> bytes:
+    """`data` drawn by a `PlotView` of `width` x `height` off screen, as PNG (GUI thread).
+
+    The agent server's `render_plot` in the app: the same renderer as the Plot dock. A
+    high-DPI screen's larger grab is scaled to the size asked for.
+    """
+    view = PlotView()
+    view.setAttribute(QtCore.Qt.WidgetAttribute.WA_DontShowOnScreen)
+    view.resize(width, height)
+    try:
+        view.show()
+        view.show_data(data, fit=True)
+        # layouts of the graphics items (only those events: no posted calls run here)
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.LayoutRequest)
+        image = view.grab().toImage()
+        if image.width() != width or image.height() != height:
+            image = image.scaled(
+                width,
+                height,
+                QtCore.Qt.AspectRatioMode.IgnoreAspectRatio,
+                QtCore.Qt.TransformationMode.SmoothTransformation,
+            )
+        buffer = QtCore.QBuffer()
+        buffer.open(QtCore.QIODevice.OpenModeFlag.WriteOnly)
+        if not QtGui.QImageWriter(buffer, b"png").write(image):
+            msg = "the plot image could not be written as PNG"
+            raise OSError(msg)
+        return bytes(buffer.data().data())
+    finally:
+        view.clear()
+        view.close()
+        view.deleteLater()

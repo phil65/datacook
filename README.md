@@ -161,6 +161,13 @@ steps, all or nothing: a failing step changes nothing and the error names it), `
 ...). Outputs are bounded
 (at most 50 rows and 30 columns of data per call), so large tables cost no tokens.
 
+Recipes and plots are tools too: `recipes` (your recipe library, or one recipe's steps),
+`save_recipe` (steps as a recipe), `apply_recipe` (after one or more steps, all or nothing,
+required columns checked first; an import recipe on files), `plot_kinds`, `save_plot` /
+`remove_plot` (plots saved on a step: in the project, the script and the Plot dock) and
+`render_plot` (a plot as a PNG the agent can look at; headless it is drawn with matplotlib,
+extra `plots`). A recipe with code steps runs only after you approved its code in the app.
+
 With the `console` extra the agent also gets an IPython console: `console_send` (a step's
 table as `df`), `console_run` (code with its output, result, errors and plots as images; a
 timeout interrupts it), `console_vars`, `console_interrupt`, `console_restart` and
@@ -172,7 +179,7 @@ and agent cells wait while one of yours runs.
 GUI-only, so use `uvx` here and "Serve to agents" in the binary):
 
 ```bash
-claude mcp add datacook -- uvx --from "datacook-app[mcp,console,excel]" datacook-app mcp
+claude mcp add datacook -- uvx --from "datacook-app[mcp,console,plots,excel]" datacook-app mcp
 # with a file opened first, and without code (no code steps, no console):
 claude mcp add datacook -- uvx --from "datacook-app[mcp]" datacook-app mcp sales.csv --no-code
 ```
@@ -182,7 +189,7 @@ claude mcp add datacook -- uvx --from "datacook-app[mcp]" datacook-app mcp sales
   "mcpServers": {
     "datacook": {
       "command": "uvx",
-      "args": ["--from", "datacook-app[mcp,console,excel]", "datacook-app", "mcp"]
+      "args": ["--from", "datacook-app[mcp,console,plots,excel]", "datacook-app", "mcp"]
     }
   }
 }

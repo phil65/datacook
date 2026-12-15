@@ -305,6 +305,13 @@ frames.plot_values / category_values (the only pandas access)
   current node's plots; selecting a node with plots shows its first one; a shown saved
   plot takes the form's edits, and "follow selected column" only drives the unsaved plot
   (clicking through columns must not edit a saved plot).
+- **Plots as images for agents** (MCP `render_plot`): `prepare` for a view of the image's
+  size, then a renderer of `PlotData`: in the app the dock's `PlotView` off screen
+  (`plotview.render_png`, GUI thread), headless matplotlib (`engine/plots/image.py`, Agg +
+  `Figure`, no `pyplot` state; matplotlib is in the `plots` extra, which also makes the
+  generated plot code runnable). Not the generated code on the whole frame: drawing the
+  reduced data costs what the pixels cost (a 10M-row scatter is a density image), and the
+  agent sees what the user sees in the dock. Palette: `plots.COLORS` / `MUTED`, shared.
 
 ### What belongs where
 

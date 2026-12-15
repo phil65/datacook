@@ -29,6 +29,8 @@ TOOLS = {
     *("find_ops", "describe_op", "open", "batch", "preview", "inspect", "tree", "code", "save"),
     *("console_run", "console_send", "console_vars", "console_interrupt", "console_restart"),
     "console_step_code",
+    *("recipes", "save_recipe", "apply_recipe"),
+    *("plot_kinds", "save_plot", "remove_plot", "render_plot"),
 }
 
 
