@@ -55,9 +55,12 @@ def store_settings(tmp_path: pathlib.Path, **env: str):
     return fake_settings(FAKE_AGENT_STORE=str(tmp_path / "agent-sessions.json"), **env)
 
 
-def agent_sessions(path: pathlib.Path) -> dict:
-    """The fake agent's saved sessions."""
-    return json.loads(path.read_text(encoding="utf-8"))
+def agent_sessions(path: pathlib.Path) -> dict | None:
+    """The fake agent's saved sessions (None: it is replacing the file right now)."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except OSError, ValueError:  # Windows: no read while the file is replaced
+        return None
 
 
 def menu_entries(dock: AgentChat) -> list[str]:
@@ -265,8 +268,13 @@ def test_history_off_and_clear(
     assert asked == [1]
     assert dock.controller.conversations() == []
     assert not list(history_folder.glob("*.json"))
+
     # the agent supports `session/delete`: its own copy goes too
-    qtbot.waitUntil(lambda: session_id not in agent_sessions(store_file), timeout=TIMEOUT)
+    def deleted() -> bool:
+        sessions = agent_sessions(store_file)
+        return sessions is not None and session_id not in sessions
+
+    qtbot.waitUntil(deleted, timeout=TIMEOUT)
 
 
 def test_saving_the_project_moves_its_conversation(
