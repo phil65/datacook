@@ -596,7 +596,10 @@ class ParamsForm(PydanticForm):
         editor: QtWidgets.QWidget | None = None,
     ) -> str:
         """The text of prettyqt, or ours for our editors ("Choose a column.")."""
-        widget = spec.hints.get("widget") if spec is not None else None
+        # only errors of the field itself (or of a row cell): not of a value inside a
+        # column map / list ("columns.a"), which is no empty field
+        own = spec is not None and error["loc"][-1:] == (spec.name,)
+        widget = spec.hints.get("widget") if own and spec is not None else None
         text = errortext.widget_text(error, str(widget) if widget else None)
         return text if text is not None else super().error_text(error, spec, editor)
 

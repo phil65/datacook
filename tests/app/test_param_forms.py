@@ -351,3 +351,16 @@ def test_prettyqt_texts_are_in_the_catalog(qapp) -> None:
         assert form.error_text(bound | {"ctx": {"ge": 1}}) == "1 oder mehr eingeben."  # ty: ignore[invalid-argument-type]
     finally:
         i18n.set_language(None)
+
+
+def test_values_inside_a_column_map_get_their_own_error(qapp) -> None:
+    from datacook.engine.ops import columns
+
+    form = ParamsForm(columns.RenameColumns.Params, debounce_ms=0)
+    spec = form._specs["columns"]
+    inner = {"type": "string_too_short", "loc": ("columns", "a"), "msg": "", "input": ""}
+    inner["ctx"] = {"min_length": 1}
+    assert form.error_text(inner, spec) == "Enter a value."  # ty: ignore[invalid-argument-type]
+    empty = {"type": "too_short", "loc": ("columns",), "msg": "", "input": {}}
+    empty["ctx"] = {"min_length": 1}
+    assert form.error_text(empty, spec) == "Fill in at least one row."  # ty: ignore[invalid-argument-type]
