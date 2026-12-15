@@ -4,6 +4,7 @@ import pytest
 
 from datacook.engine import Session, edits
 from datacook.engine.ops import rows, sources
+from datacook.engine.plots.kinds import LinePlot
 
 
 def chain(session: Session) -> tuple[str, str, str]:
@@ -54,3 +55,39 @@ def test_blocked_steps_stay_blocked_through_remove_and_revert(session: Session) 
     removed.revert(session)
     assert session.blocked_ids() == (b,)
     assert session_record == session[b].record
+
+
+def test_merged_edit_step_reverts_to_before_the_first(session: Session) -> None:
+    """Consecutive renames merge into one edit whose revert restores the first state."""
+    _a, b, _c = chain(session)
+    session.update(b, comment="note")
+    first = edits.EditStep(b, name="x")
+    first.apply(session)
+    then = edits.EditStep(b, name="xy")
+    then.apply(session)
+    assert first.merge(then)
+    assert (first.record, first.name, first.comment) == (None, "xy", None)
+    first.revert(session)
+    assert (session[b].name, session[b].comment) == (None, "note")
+    first.apply(session)
+    assert session[b].name == "xy"
+    assert not first.merge(edits.EditStep("c", name="other"))
+    assert first.name == "xy"
+
+
+def test_merged_set_plots_reverts_to_the_first_plots(session: Session) -> None:
+    """Edits of one saved plot merge into one edit; its revert restores the plots before."""
+    _a, b, _c = chain(session)
+    first = edits.SetPlots(b, (LinePlot.record(y=["x"]),))
+    first.apply(session)
+    final = (LinePlot.record(y=["x"], groups=3),)
+    then = edits.SetPlots(b, final)
+    then.apply(session)
+    assert first.merge(then)
+    assert first.plots == final
+    first.revert(session)
+    assert session[b].plots == ()
+    first.apply(session)
+    assert session[b].plots == final
+    assert not first.merge(edits.SetPlots("c", ()))
+    assert first.plots == final

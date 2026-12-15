@@ -27,7 +27,7 @@ from prettyqt.qt import QtCore, QtWidgets
 from datacook import i18n
 from datacook.app import style
 from datacook.app.widgets.columnchooser import form_factories
-from datacook.app.widgets.paramsform import FileColumnsEditor, ParamsForm, PresetChoiceEditor
+from datacook.app.widgets.paramsform import FileColumnsEditor, ParamsForm, SheetEditor
 from datacook.engine import Cancelled, OpRecord, probe
 from datacook.i18n import N_, _
 
@@ -408,15 +408,15 @@ class ReaderDialog(QtWidgets.QDialog):
             self._set_detected(probe.detected_params(detected), raw)
         elif isinstance(detected, probe.ExcelDetection):
             sheet_editor = self.form.get_editor("sheet_name")
-            if isinstance(sheet_editor, PresetChoiceEditor):
+            if isinstance(sheet_editor, SheetEditor):
                 if detected.sheet_names:
-                    presets: list[list[Any]] = [
-                        [0, f"{detected.sheet_names[0]} (1)"],
-                        *([name, name] for name in detected.sheet_names[1:]),
+                    sheets: list[tuple[str, Any]] = [
+                        (f"{detected.sheet_names[0]} (1)", 0),
+                        *((name, name) for name in detected.sheet_names[1:]),
                     ]
                 else:
-                    presets = [[0, N_("First sheet (0)")]]
-                sheet_editor.set_presets(presets, tr=i18n.translate)
+                    sheets = [(N_("First sheet (0)"), 0)]
+                sheet_editor.set_choices(sheets, i18n.translate)
             self._set_detected(probe.detected_params(detected), raw)
         elif isinstance(detected, probe.TabularFileDetection):
             self._probed_total_rows = detected.num_rows

@@ -81,7 +81,8 @@ feature without a row saying where it went or which owner decision dropped it. O
     listed as code.
   - `edits.py`: tree edits that can be reverted (`AddStep`, `EditStep`, `RemoveSubtree`,
     `RemoveStep`; `apply_all` reverts the applied ones when one fails): the agent server's
-    all-or-nothing batches, one undo step in the app (`commands.EditsCommand`).
+    all-or-nothing batches, and every undo step of the app (`commands.EditsCommand`: one user
+    action or one agent batch).
   - `recipes.py`: recipes (op records with relative inputs, `.datacookrecipe` JSON, versioned),
     create from a path / subtree, `plan` / `apply` / `apply_many` / `import_files`, merge,
     `RecipeLibrary` (folder of recipe files). Required columns come from
@@ -251,7 +252,12 @@ Docs: `documentation.yml` -> GitHub Pages.
   columns imply them) and `Op.column_menu` decide where an op appears in a column's
   "Transform" menu (`ops.base.column_target`); `ops.base.field_kinds(op, field)` gives the
   kinds per column param, and the form lists columns of other kinds disabled.
-  Form hints (prettyqt's `PydanticForm`, >= 1.75): `"when": {field: [values]}` shows a
+  Form hints (prettyqt's `PydanticForm`, >= 1.75; DataCook adds no names of its own besides
+  its `widget`s, `app/widgets/paramsform.py`): `"choices": [[value, label], ...]` (+
+  `"editable": True`), `"none_text"` (`int | None` spin box, its minimum is `None`: `ge=1`
+  when 0 means `None`), `"empty_as_none"` (`list[str] | None`), `"section":
+  ops.base.MORE_OPTIONS` (the one collapsible "More options" section of the less used
+  fields), `"when": {field: [values]}` shows a
   field only while those fields (the ones the model has) hold one of the values
   (algorithm-specific options, `estimators._when`); a `list[Model]` field whose model has
   only simple fields (`str`, numbers, `bool`, `Literal`; e.g. `Aggregation`) gets

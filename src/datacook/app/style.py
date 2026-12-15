@@ -166,13 +166,13 @@ QLabel#reader-status[error="true"] {
 QFrame#params-divider {
     color: palette(midlight);
 }
-QToolButton#params-advanced-toggle {
+QToolButton#params-section-toggle {
     font-weight: 600;
     padding: 4px 6px;
     border-radius: 4px;
     color: palette(window-text);
 }
-QToolButton#params-advanced-toggle:hover {
+QToolButton#params-section-toggle:hover {
     background: palette(alternate-base);
 }
 QToolButton#params-back {

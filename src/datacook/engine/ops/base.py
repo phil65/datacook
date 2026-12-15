@@ -23,7 +23,7 @@ import pydantic
 lazy import pandas as pd
 
 from datacook.engine import categories
-from datacook.i18n import LazyText
+from datacook.i18n import N_, LazyText
 lazy from datacook.engine import frames
 
 
@@ -32,6 +32,11 @@ if TYPE_CHECKING:
 
     from datacook.engine.categories import Category
     from datacook.engine.frames import Backend, DtypeKind, Frame
+
+
+MORE_OPTIONS = N_("More options")
+"""`"section"` hint of the less used fields: the form folds them into one collapsible section
+with this (translated) title."""
 
 
 class Params(pydantic.BaseModel):

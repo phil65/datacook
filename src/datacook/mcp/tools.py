@@ -194,10 +194,11 @@ def validation_text(error: pydantic.ValidationError, limit: int = 6) -> str:
 _UI_KEYS = frozenset({
     "widget",
     "section",
-    "presets",
+    "choices",
     "editable",
     "placeholder",
-    "nullable_empty",
+    "empty_as_none",
+    "none_text",
     "placeholder_format",
     "role",
     "input",
@@ -261,9 +262,9 @@ def model_schema(
             out["x-columns"] = column_hint(name or None, node)
         if isinstance(when := node.get("when"), dict):
             out["x-only-when"] = when
-        presets = node.get("presets")
-        if isinstance(presets, list) and "examples" not in out:
-            values = [p[0] if isinstance(p, list) and p else p for p in presets]
+        choices = node.get("choices")
+        if isinstance(choices, list) and "examples" not in out:
+            values = [c[0] if isinstance(c, list) and c else c for c in choices]
             out["examples"] = values[:10]
         return out
 

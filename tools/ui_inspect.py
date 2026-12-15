@@ -63,6 +63,7 @@ ALL_SCENARIOS = (
     "agent-setup",
     "agent-chat",
     "plots-backends",
+    "forms",
 )
 EMPTY_SCENARIOS = ("empty", "start", "drop")
 """Scenarios that start without the demo project (start screen)."""
@@ -253,6 +254,111 @@ PLOT_BACKEND_CASES = {
     "box": ("box", {"column": "unit_price", "by": "category"}),
     "heatmap": ("heatmap", {"x": "region", "y": "category", "value": "unit_price", "agg": "mean"}),
 }
+
+
+FORM_WIDTH = 440
+"""Width of the op forms of the `forms` scenario (about the Operations dock's)."""
+
+
+def _expand_sections(widget: QtWidgets.QWidget) -> None:
+    """Open every collapsible section of the forms inside `widget` (arrow tool buttons)."""
+    from prettyqt.qt import QtCore, QtWidgets
+
+    for button in widget.findChildren(QtWidgets.QToolButton):
+        if button.isCheckable() and button.arrowType() != QtCore.Qt.ArrowType.NoArrow:
+            button.setChecked(True)
+
+
+def _form_summary(form: Any) -> list[str]:
+    """One line per field: editor class (inner one of an optional editor), section path."""
+    from prettyqt.qt import QtWidgets
+
+    lines = []
+    for name in form.get_model().model_fields:
+        try:
+            editor = form.get_editor(name)
+        except KeyError:
+            continue
+        inner = getattr(editor, "editor", None)
+        kind = type(editor).__name__
+        if isinstance(inner, QtWidgets.QWidget):
+            kind = f"{kind}({type(inner).__name__})"
+        sections = []
+        parent = editor.parentWidget()
+        while parent is not None and parent is not form:
+            sections.extend(
+                button.text()
+                for button in parent.findChildren(QtWidgets.QToolButton)
+                if button.parentWidget() is parent and button.isCheckable()
+            )
+            parent = parent.parentWidget()
+        lines.append(f"  {name}: {kind} [{' > '.join(reversed(sections))}]")
+    return lines
+
+
+def _forms_scenario(
+    qapp: QtWidgets.QApplication,
+    window: MainWindow,
+    out_dir: pathlib.Path,
+    captures: list[CaptureInfo],
+) -> None:
+    """Every params form with its sections open: readers, writers (export) and ops.
+
+    Writes `forms/<reader|writer|op>_<id>.png` and `forms/forms.txt` (each form's fields:
+    editor class and section), for before / after comparisons of form changes.
+    """
+    from prettyqt.debugging import capture, pump
+
+    from datacook import i18n
+    from datacook.app.controllers.project import _WriterParamsDialog
+    from datacook.app.widgets.columnchooser import form_factories
+    from datacook.app.widgets.paramsform import ParamsForm
+    from datacook.app.widgets.readerdialog import ReaderDialog
+
+    forms_dir = out_dir / "forms"
+    forms_dir.mkdir(parents=True, exist_ok=True)
+    summary: list[str] = []
+    node = window.app.state.current
+    summary_of = window.app.session.summary(node) if node is not None else None
+    columns = [c.name for c in summary_of.columns] if summary_of is not None else ["a", "b"]
+
+    def shoot(widget: QtWidgets.QWidget, form: Any, name: str, width: int) -> None:
+        widget.show()
+        _expand_sections(widget)
+        pump(qapp, 30)
+        height = min(max(form.sizeHint().height() + 140, 300), 2400)
+        widget.resize(width, height)
+        pump(qapp, 60)
+        captures.append(capture(widget, forms_dir / f"{name}.png", scenario="forms", target=name))
+        summary.append(name)
+        summary.extend(_form_summary(form))
+        widget.close()
+        widget.deleteLater()
+        pump(qapp, 10)
+
+    registry = window.app.session.registry
+    for op in registry:
+        if op.n_inputs == 0 and op.Params.model_fields:
+            dialog = ReaderDialog(window.app, op, None, window)
+            shoot(dialog, dialog.form, f"reader_{op.id}", 980)  # closing it stops its jobs
+    assert window.project is not None
+    for writer in window.project.formats.writers:
+        if writer.Params.model_fields:
+            wdialog = _WriterParamsDialog(writer.Params, title=str(writer.title), parent=window)
+            shoot(wdialog, wdialog.form, f"writer_{writer.id}", 520)
+    for op in registry:
+        if op.n_inputs == 0 or not op.Params.model_fields:
+            continue
+        form = ParamsForm(
+            op.Params,
+            widget_factories=form_factories(lambda _i: columns),
+            translate=i18n.translate,
+        )
+        form.configure_layout(
+            margins=(0, 4, 2, 4), vertical_spacing=8, horizontal_spacing=10, wrap_long_rows=True
+        )
+        shoot(form, form, f"op_{op.id}", FORM_WIDTH)
+    (forms_dir / "forms.txt").write_text("\n".join(summary) + "\n", encoding="utf-8")
 
 
 def _plot_backends_scenario(
@@ -906,6 +1012,10 @@ def _run_scenario(
 
             elif scenario == "agent-chat":
                 _agent_chat_scenario(qapp, window, out_dir, captures, all_warnings, dump_tree)
+
+            elif scenario == "forms":
+                _forms_scenario(qapp, window, out_dir, captures)
+                return captures, all_warnings
 
             elif scenario == "plots-backends":
                 _plot_backends_scenario(qapp, window, out_dir, captures)

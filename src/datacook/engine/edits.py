@@ -1,12 +1,13 @@
-"""Tree edits that can be reverted (Qt-free): the agent server's all-or-nothing batches.
+"""Tree edits that can be reverted (Qt-free): undo steps and the agents' batches.
 
 An `Edit` changes a session's tree (`apply`) and can take that back (`revert`), keeping node
 ids, so a batch of edits is one unit: `apply_all` applies them in order and, if one fails,
 reverts the ones before it and raises `EditError` naming the failing edit. Nothing here
 computes frames; the caller checks the results and calls `revert_all` to roll back.
 
-The app's undo commands (`app/commands.py`) do the same for one user action each; an
-agent's batch goes onto the undo stack as one command wrapping these edits.
+Reverts restore the state from before the edit, so they are meant to run last first (an
+undo stack): the app's undo stack holds these edits too (`app/commands.EditsCommand`: one
+user action, or an agent's whole batch, per undo step).
 """
 
 from dataclasses import dataclass, field
@@ -121,10 +122,29 @@ class EditStep:
             return
         tree.update(self.node_id, old.record, name=old.name or "", comment=old.comment or "")
 
+    def merge(self, then: EditStep) -> bool:
+        """Take over `then`, an edit of the same step applied right after this one.
+
+        The revert still goes back to before this edit: consecutive renames of a step are
+        one undo step. False (nothing changed) for another step.
+        """
+        if then.node_id != self.node_id:
+            return False
+        if then.record is not None:
+            self.record = then.record
+        if then.name is not None:
+            self.name = then.name
+        if then.comment is not None:
+            self.comment = then.comment
+        return True
+
 
 @dataclass
 class RemoveSubtree:
-    """A step and every step after it; revert re-adds them with the same ids."""
+    """A step and every step after it; revert re-adds them with the same ids.
+
+    Known limit: re-added steps go to the end of their parents' children.
+    """
 
     node_id: str
     _snapshot: tuple[Node, ...] = field(default=(), init=False, repr=False)
@@ -197,6 +217,17 @@ class SetPlots:
     def revert(self, tree: Tree) -> None:
         if self._old is not None and tree.get(self.node_id) is not None:
             tree.update(self.node_id, plots=self._old)
+
+    def merge(self, then: SetPlots) -> bool:
+        """Take over the plots of `then`, applied right after this edit of the same step.
+
+        The revert still restores the plots from before this edit (edits of one saved plot
+        are one undo step). False (nothing changed) for another step.
+        """
+        if then.node_id != self.node_id:
+            return False
+        self.plots = then.plots
+        return True
 
 
 def apply_all(tree: Tree, edits: Sequence[Edit]) -> None:
