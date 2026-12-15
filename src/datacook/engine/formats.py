@@ -2,7 +2,8 @@
 
 Readers are source ops (`datacook.ops`, `n_inputs = 0`, with `extensions`), so a file read
 is an ordinary root node and appears in the generated code. Writers (`datacook.writers`)
-export a node: its frame (CSV, JSON, Parquet, Feather, Excel) or the session (script, project).
+export a node: its frame (CSV, JSON, Parquet, Feather, Excel) or the session (script,
+project, marimo / Jupyter notebook).
 """
 
 from dataclasses import dataclass
@@ -16,7 +17,7 @@ from pydantic import Field, JsonValue, field_validator, model_validator
 from datacook.engine.ops import Params as BaseParams, sources
 from datacook.engine.registry import WRITERS_GROUP, Registry
 from datacook.i18n import N_, LazyText, _
-lazy from datacook.engine import project
+lazy from datacook.engine import notebooks, project
 lazy from datacook.engine.ops import default_ops
 
 
@@ -92,6 +93,8 @@ class Writer:
     requires: ClassVar[tuple[str, ...]] = ()
     extra: ClassVar[str | None] = None
     supports_file_compression: ClassVar[bool] = False
+    by_extension: ClassVar[bool] = True
+    """False: `writer_for` does not pick it by extension (another writer owns `.py`)."""
 
     @classmethod
     def write(cls, session: Session, node_id: str, path: str | pathlib.Path, params: Any) -> None:
@@ -439,6 +442,52 @@ class WriteScript(Writer):
         pathlib.Path(path).write_text(code, encoding="utf-8")
 
 
+class NotebookWriter(Writer):
+    """The steps as a notebook (`engine.notebooks`): the whole tree or the path to the node."""
+
+    class Params(BaseParams):
+        whole_tree: bool = Field(True, title=N_("Whole tree"))
+
+    @classmethod
+    def render(cls, cells: list[notebooks.Cell]) -> str:
+        raise NotImplementedError
+
+    @classmethod
+    def text(cls, session: Session, node_ids: list[str] | None) -> str:
+        nodes = {node.id: node for node in session.nodes()}
+        return cls.render(notebooks.cells(nodes, session.registry, node_ids))
+
+    @classmethod
+    def write(cls, session: Session, node_id: str, path: str | pathlib.Path, params: Any) -> None:
+        text = cls.text(session, None if params.whole_tree else [node_id])
+        pathlib.Path(path).write_text(text, encoding="utf-8")
+
+
+class WriteMarimo(NotebookWriter):
+    """A marimo notebook (`.py`; chosen explicitly: `.py` alone means a script)."""
+
+    id = "marimo"
+    title = _("marimo notebook")
+    extensions = (".py",)
+    by_extension = False
+
+    @classmethod
+    def render(cls, cells: list[notebooks.Cell]) -> str:
+        return notebooks.to_marimo(cells)
+
+
+class WriteJupyter(NotebookWriter):
+    """A Jupyter notebook (`.ipynb`)."""
+
+    id = "ipynb"
+    title = _("Jupyter notebook")
+    extensions = (".ipynb",)
+
+    @classmethod
+    def render(cls, cells: list[notebooks.Cell]) -> str:
+        return notebooks.to_ipynb(cells)
+
+
 class WriteProject(Writer):
     """The whole session as a project file."""
 
@@ -536,7 +585,7 @@ class FormatRegistry:
         file_path = pathlib.Path(path)
         suffix = file_path.suffix.lower()
         for writer in self.writers:
-            if suffix in writer.extensions:
+            if suffix in writer.extensions and writer.by_extension:
                 return writer
         if (base := _compound_base_suffix(file_path)) is not None:
             for writer in self.writers:

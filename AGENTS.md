@@ -92,9 +92,17 @@ feature without a row saying where it went or which owner decision dropped it. O
     `datacook.plots` (`default_plots()`). Design + backend measurements:
     `docs/design/visualization.md`.
   - `codegen.py` / `parser.py`: script for a node path or the whole tree / back to steps;
-    `codegen.render()` / `Session.render_code()` also return each node's line span.
+    `codegen.render()` / `Session.render_code()` also return each node's line span;
+    `codegen.blocks(..., unique=True)`: one variable per step (notebooks).
+  - `notebooks.py`: the tree as notebook cells (`cells()`: imports cell + one cell per step,
+    defines / uses / cell-local names) -> marimo `.py` (`to_marimo`; names a step binds
+    besides its variable get marimo's `_` prefix) or `.ipynb` (`to_ipynb`, nbformat 4.5);
+    import (`parse`: marimo / ipynb / py:percent / script -> cells -> one joined script ->
+    `parser.parse`; names from the label comment or a markdown heading, comments from
+    markdown cells). Imported code is not approved (callers check `trust.code_steps`).
   - `formats.py`: format registry (extension -> reader op / writer + Params + extra) and the
-    writers (CSV, Parquet, Excel, script, project). `project.py`: JSON project files.
+    writers (CSV, Parquet, Excel, script, project, marimo / Jupyter notebook; `.py` by
+    extension is the script, the marimo writer is chosen by id: `Writer.by_extension`). `project.py`: JSON project files.
   - `frames.py`: the narrow interface to the dataframe library (summary, window, buffers,
     `ensure_backend`); nothing outside `ops/` and `formats.py` touches pandas directly.
 - `src/datacook/app/` (Qt app; **`app/README.md` lists the API docks use**):
@@ -170,6 +178,7 @@ feature without a row saying where it went or which owner decision dropped it. O
 | Recipes, delete a middle step | `engine/recipes.py`, `engine/restructure.py`, `app/docks/recipes.py`, `tests/test_recipes.py`, `tests/app/test_recipes.py` |
 | MCP server / agent tools | `src/datacook/mcp/`, `app/agentserver.py`, `app/agentconsole.py`, `kernel.py`, `tests/test_mcp*.py`, `tests/app/test_agent*.py` |
 | Generated code / code parser | `codegen.py`, `parser.py`, `tests/test_codegen.py` |
+| Notebooks (marimo / Jupyter export, import) | `engine/notebooks.py`, `tests/test_notebooks.py` (marimo itself via `uvx marimo@<MARIMO_VERSION>` check + export script; IPython kernel run with the `console` extra) |
 | Old ops / readers to port | `legacy/methods/`, `legacy/plugins/`, status in `docs/feature-inventory.md` |
 | Old app code (incl. deleted GUI) | `git show pre-rework:processanalyzer/<path>` (old history: private archive repo, not in this one) |
 

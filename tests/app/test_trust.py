@@ -197,6 +197,87 @@ def test_data_view_offers_check_code(real_app: AppController, tmp_path, qtbot) -
     window.close()
 
 
+# --- imported notebooks / scripts -------------------------------------------------------
+
+
+def _write_notebook(path: pathlib.Path, marker: pathlib.Path) -> pathlib.Path:
+    """A py:percent script: data, then a code cell that creates `marker`."""
+    path.write_text(
+        "import pandas as pd\n\n"
+        "# %% Data\n"
+        'df = pd.DataFrame({"a": [1, 2]}).convert_dtypes(dtype_backend="pyarrow")\n\n'
+        "# %% [markdown]\n# Writes a file\n\n"
+        f"# %%\nopen({marker.as_posix()!r}, 'w').write('x')\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_import_notebook_holds_code_and_is_one_undo_step(
+    real_app: AppController, ctl: ProjectController, tmp_path: pathlib.Path, qtbot
+) -> None:
+    app = real_app
+    marker = tmp_path / "m"
+    path = _write_notebook(tmp_path / "nb.py", marker)
+    root = app.commands.add_node(sources.InlineData.record(data={"x": [1]}))
+    ctl.ask_code_trust = asked = Asked("hold")
+    ids = ctl.import_notebook(path)
+    [(steps, source, allow_hold)] = asked.calls
+    assert [s.key for s in steps] == [ids[1]]
+    assert (source, allow_hold) == ("nb.py", True)
+    nodes = app.session.nodes()
+    assert [n.id for n in nodes] == [root, *ids]  # added next to the open steps
+    assert [(n.op_id, n.name, n.comment) for n in nodes[1:]] == [
+        ("inline_data", "Data", None),
+        ("custom_code", None, "Writes a file"),
+    ]
+    assert app.session.blocked_ids() == (ids[1],)
+    assert app.state.current == ids[1]
+    qtbot.waitUntil(lambda: app.nodes.slot.state == SlotState.ERROR, timeout=5000)
+    assert isinstance(app.nodes.slot.error, trust.CodeBlocked)
+    assert not marker.exists()
+    app.commands.undo()  # the code stays blocked through undo / redo
+    qtbot.wait(50)  # the bridge delivers the events (as between two key presses)
+    app.commands.redo()
+    qtbot.wait(50)
+    assert app.session.blocked_ids() == (ids[1],)
+    app.state.current = ids[0]
+    qtbot.waitUntil(lambda: app.nodes.slot.state == SlotState.READY, timeout=5000)
+    app.state.current = ids[1]
+    qtbot.waitUntil(lambda: app.nodes.slot.state == SlotState.ERROR, timeout=5000)
+    assert not marker.exists()
+    ctl.ask_code_trust = Asked("run")
+    assert ctl.run_blocked_code()
+    qtbot.waitUntil(lambda: app.nodes.slot.state == SlotState.READY, timeout=5000)
+    assert marker.exists()
+    app.commands.undo()  # one step for the whole import
+    assert [n.id for n in app.session.nodes()] == [root]
+    app.commands.redo()
+    assert [n.id for n in app.session.nodes()] == [root, *ids]
+
+
+def test_import_notebook_cancel_and_errors(
+    real_app: AppController, ctl: ProjectController, tmp_path: pathlib.Path
+) -> None:
+    messages: list[Any] = []
+    real_app.message_posted.connect(messages.append)
+    path = _write_notebook(tmp_path / "nb.py", tmp_path / "m")
+    ctl.ask_code_trust = Asked("cancel")
+    assert ctl.import_notebook(path) == []
+    assert real_app.session.nodes() == ()
+    broken = tmp_path / "broken.ipynb"
+    broken.write_text('{"cells": [{"cell_type": "code", "source": "df = ("}]}', encoding="utf-8")
+    assert ctl.import_notebook(broken) == []
+    assert messages[-1].level == "error"
+    assert "cell 1" in messages[-1].text
+    # approved code: the same file does not ask again
+    ctl.ask_code_trust = Asked("run")
+    assert len(ctl.import_notebook(path)) == 2
+    ctl.ask_code_trust = asked = Asked("cancel")
+    assert len(ctl.import_notebook(path)) == 2
+    assert asked.calls == []
+
+
 # --- recipes -----------------------------------------------------------------------------
 
 

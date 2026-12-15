@@ -181,6 +181,8 @@ feather = "datacook.engine.formats:WriteFeather"
 excel = "datacook.engine.formats:WriteExcel"
 script = "datacook.engine.formats:WriteScript"
 project = "datacook.engine.formats:WriteProject"
+marimo = "datacook.engine.formats:WriteMarimo"
+ipynb = "datacook.engine.formats:WriteJupyter"
 
 [project.optional-dependencies]
 console = [
