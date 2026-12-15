@@ -6,6 +6,9 @@ own variable when its parent feeds more than one step (branches), when it is not
 parent's first input (merge) or when the parent is named (named nodes keep their variable,
 `df_<name>`), so the script is correct in plain top-to-bottom order.
 
+`unique=True` gives every step its own variable instead (no reuse along a chain), so each
+variable is assigned once: the cells of a notebook (`engine.notebooks`).
+
 With `plots=True` each node's saved plots (`Node.plots`) follow its block as `# Plot: ...`
 blocks (`plots.plot_code`, on the variable that holds the node's frame right there), and
 the script ends with `plt.show()`. The parser skips these blocks.
@@ -64,17 +67,35 @@ class Script:
     """`{node_id: variable}`: the variable holding each node's frame after its block."""
 
 
-def render(
+@dataclass(frozen=True, slots=True)
+class Block:
+    """One step's code (or a saved plot's, `node_id == ""`) in a generated script."""
+
+    node_id: str
+    label: str
+    """The `# label` text (empty for plot blocks: their code starts with `# Plot: ...`)."""
+    code: str
+    output: str
+    """The variable holding the node's frame after the block."""
+    inputs: tuple[str, ...] = ()
+
+    @property
+    def text(self) -> str:
+        return f"# {self.label}\n{self.code}" if self.label else self.code
+
+
+def blocks(
     nodes: Mapping[str, Node],
     registry: Registry[type[Op]],
     targets: Iterable[str] | None = None,
     *,
     plots: bool = False,
-) -> Script:
-    """Script computing `targets` (default: every node), with per-node line spans.
+    unique: bool = False,
+) -> tuple[list[str], list[Block]]:
+    """The import lines and the blocks of the script computing `targets` (see `render`).
 
-    `nodes` must be in topological order (parents first), as `Session.nodes()` is.
-    `plots`: add the nodes' saved plots (see the module docstring; not part of the spans).
+    `unique`: every step gets its own variable (no `df` reused along a chain), so each
+    variable is assigned exactly once (notebooks: `engine.notebooks`).
     """
     keep = set(nodes) if targets is None else _closure(nodes, targets)
     ordered = [n for n in nodes.values() if n.id in keep]
@@ -92,36 +113,57 @@ def render(
         return f"{MAIN_VAR}{i}"
 
     imports: dict[str, None] = {}
-    blocks: list[tuple[str, str]] = []
+    result: list[Block] = []
     for node in ordered:
         op = registry[node.record.op_id]
         imports.update(dict.fromkeys(op.imports_for(node.record.params)))
         first = nodes[node.parents[0]] if node.parents else None
-        if first is not None and consumers[first.id] == 1 and not first.name:
+        if not unique and first is not None and consumers[first.id] == 1 and not first.name:
             var = variables[node.parents[0]]
         else:
             var = fresh(node)
         variables[node.id] = var
         used.add(var)
-        inputs = [variables[p] for p in node.parents]
+        inputs = tuple(variables[p] for p in node.parents)
         code = op.to_code_block(node.record.params, inputs, var, used)
-        blocks.append((node.id, f"# {label(node, op)}\n{code}"))
+        result.append(Block(node.id, label(node, op), code, var, inputs))
         if plots:
             for record in node.plots:
                 imports.update(dict.fromkeys(plot_kinds()[record.plot_id].imports))
-                blocks.append(("", plot_code(record, var)))
-    if plots and any(node_id == "" for node_id, _block in blocks):
-        blocks.append(("", "plt.show()"))
+                result.append(Block("", "", plot_code(record, var), var, (var,)))
+    if plots and any(block.node_id == "" for block in result):
+        result.append(Block("", "", "plt.show()", ""))
     header = sorted(imports, key=lambda line: (line.startswith("from "), line))
+    return header, result
+
+
+def render(
+    nodes: Mapping[str, Node],
+    registry: Registry[type[Op]],
+    targets: Iterable[str] | None = None,
+    *,
+    plots: bool = False,
+    unique: bool = False,
+) -> Script:
+    """Script computing `targets` (default: every node), with per-node line spans.
+
+    `nodes` must be in topological order (parents first), as `Session.nodes()` is.
+    `plots`: add the nodes' saved plots (see the module docstring; not part of the spans).
+    `unique`: one variable per step (see `blocks`).
+    """
+    header, parts_ = blocks(nodes, registry, targets, plots=plots, unique=unique)
     parts = ["\n".join(header)] if header else []
     spans: dict[str, tuple[int, int]] = {}
+    variables: dict[str, str] = {}
     line = len(header) + 2 if header else 1  # first line of the next part
-    for node_id, block in blocks:
-        n_lines = block.count("\n") + 1
-        if node_id:
-            spans[node_id] = (line, line + n_lines - 1)
+    for block in parts_:
+        text = block.text
+        n_lines = text.count("\n") + 1
+        if block.node_id:
+            spans[block.node_id] = (line, line + n_lines - 1)
+            variables[block.node_id] = block.output
         line += n_lines + 1  # blank line between parts
-        parts.append(block)
+        parts.append(text)
     return Script("\n\n".join(parts) + "\n", spans, variables)
 
 
