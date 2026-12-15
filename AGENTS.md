@@ -13,7 +13,8 @@ op records, code generated from them and parsed back, frames materialized on dem
 app on top (prettyqt + cutepandas). 110 ops, recipes, plots, IPython console, an MCP server
 (headless and in the app, WP6.2), the in-app agent dock (WP6.3: any ACP agent, DataCook's tools
 over MCP-over-ACP), the Groups dock (O4: group table, keep / extract groups, filter groups,
-calculate per group; `docs/design/group-browser.md`). Open: the open groups of the feature
+calculate per group, correlations per group, selected groups marked in the data view;
+`docs/design/group-browser.md`). Open: the open groups of the feature
 inventory (O5 editing in views, O10-O12 autosave / settings / window layout).
 
 `datacook [project.datacook | data file]` (GUI script, or `python -m datacook.app`) starts the
@@ -46,9 +47,10 @@ feature without a row saying where it went or which owner decision dropped it. O
   - `ops/scalars.py`: typed values in params (`value_type`: plain literal or the text of a
     date / time / duration; code `pd.Timestamp("...")`, `datetime.date(y, m, d)`, ...; values
     from cells via `from_python`): "Filter by values / comparison / range" (`ops/rows.py`).
-  - `ops/groups.py`: group ops that keep the rows (`get_groups`, `filter_groups`,
-    `group_transform`; keys = columns and / or a time window, `pd.Grouper`) and the Groups
-    dock's table (`summarize`). Design: `docs/design/group-browser.md`.
+  - `ops/groups.py`: group ops (`get_groups`, `filter_groups`, `filter_groups_expr`,
+    `group_transform`, `group_corr`; keys = columns and / or a time window, `pd.Grouper`)
+    and the Groups dock's table (`summarize`, with a vectorised per-group correlation) and
+    marks (`group_rows`). Design: `docs/design/group-browser.md`.
   - `ops/{strings,dates,timeseries}.py`: text, date / time and time series ops. Column-wise
     ops derive from `ops/series.py`: `ColumnOp` is the one per-column base (columns from
     `columns` or a single `column`, one `df.assign(...)` per step, results replace the

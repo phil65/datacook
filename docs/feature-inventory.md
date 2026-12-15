@@ -55,7 +55,9 @@ ported, its open part is in the list below. The old op catalogue (95 method clas
   filter groups (by size, custom function, hide empty, extract ungrouped rows), transform,
   apply a recipe per group, resample method choice. Ported 2026-12-15 as the Groups dock
   (`app/docks/groups.py`) + group ops (`engine/ops/groups.py`: Keep groups, Filter groups,
-  Calculate per group); groups by key columns and / or time windows (the resample browser).
+  Filter groups by expression, Calculate per group, Correlation per group); groups by key
+  columns and / or time windows (the resample browser); the selected groups' rows are
+  marked in the data view.
   Design: `docs/design/group-browser.md`.
 - **O5 Editing inside the views (as recorded steps).** Edit a cell; rename a column or change
   its type inline (Columns list); drag to reorder columns / categories; context menus on the
@@ -249,9 +251,9 @@ ported, its open part is in the list below. The old op catalogue (95 method clas
 | Feature | Old | Status |
 |---|---|---|
 | Groups table (size, start, end, duration), sortable | `gui/trees/groupedtree.py`, `models/basegroupbymodel.py`, `models/processstatsmodel.py` | ported: Groups dock table (`engine/ops/groups.summarize`, display-only sort; at most 10,000 groups listed) |
-| Extract groups as datasets (Ctrl+E), without key (Shift+E), as one dataset | `actions/groupbyactions.py` | ported: "Extract each" (one step per group), "Keep selected" (one dataset; op `get_groups`); without the key column: a Drop columns step after it |
-| Per-group descriptive stats (Ctrl+S), correlations, covariances | `actions/groupbyactions.py`, `gui/trees/groupedtree.py` | ported partly: statistics of one column per group in the table (count, mean, std, min, max, sum / distinct); correlations / covariances per group: extract, then the Statistics ops (backlog) |
-| Filter groups (by size, custom function), hide empty, extract ungrouped rows | `gui/trees/groupedtree.py` | ported: op "Filter groups" (size or an aggregate of a column compared with a value; no custom function), "Drop selected"; empty time windows are never listed; rows with a missing key: in no group |
+| Extract groups as datasets (Ctrl+E), without key (Shift+E), as one dataset | `actions/groupbyactions.py` | ported: "Extract each" (one step per group), "Keep selected" (one dataset; op `get_groups`); without the key columns: "Extract each without keys" (Shift+E; `get_groups.drop_keys`) |
+| Per-group descriptive stats (Ctrl+S), correlations, covariances | `actions/groupbyactions.py`, `gui/trees/groupedtree.py` | ported: statistics of one column per group in the table (count, mean, std, min, max, sum / distinct) and its correlation with another column ("Correlation with"); correlation / covariance matrices per group: op "Correlation per group" (`group_corr`) |
+| Filter groups (by size, custom function), hide empty, extract ungrouped rows | `gui/trees/groupedtree.py` | ported: op "Filter groups" (size or an aggregate of a column compared with a value), op "Filter groups by expression" (a condition on named aggregates, `size > 10 and x_mean < 3`, the dock's "Keep groups where"; instead of a custom Python function), "Drop selected"; empty time windows are never listed; rows with a missing key: in no group |
 | Group transform (new column), apply recipe to groups | `gui/trees/groupedtree.py` | ported: op "Calculate per group" (`group_transform`), "Apply recipe per group" |
 | Resample browser: method choice, transform, apply recipe | `gui/trees/resampledtree.py` | ported: Groups dock with a time window (windows kept / dropped exactly by `get_groups`); aggregation per interval = op "Resample" |
 | Signal analysis (score matrix of processes) | `actions/groupbyactions.py` | dropped (§0 processvalues) |
