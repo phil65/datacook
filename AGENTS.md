@@ -73,6 +73,9 @@ feature without a row saying where it went or which owner decision dropped it. O
     event/threading contract** the app builds on.
   - `restructure.py`: rules for deleting a middle step keeping its children
     (`Session.remove_step` re-parents them via `Session.reparent`, event `MOVED`).
+  - `tables.py`: the tables of a session = the ends of its lines of steps (first parents, like
+    the Steps tree): `table_ids`, `table_name` (the last name given on the line, else the file
+    name), `tree_order`. Derived, nothing stored. Design: `docs/design/tables-dock.md`.
   - `recipes.py`: recipes (op records with relative inputs, `.datacookrecipe` JSON, versioned),
     create from a path / subtree, `plan` / `apply` / `apply_many` / `import_files`, merge,
     `RecipeLibrary` (folder of recipe files). Required columns come from
@@ -99,7 +102,7 @@ feature without a row saying where it went or which owner decision dropped it. O
   edit); `mainwindow.py` is the shell. Qt-free: `protocols`, `settings`, `pins`,
   `eventqueue`, `jobs`, `testing` (`FakeSession`). Memory invariant: views hold full frames
   only of pinned nodes (`app.held_ids() <= app.pins.pinned_ids()`). Docks in `docks/`
-  (`nodetree`, `dataview`, `params`, `schema`, `code`, `messages`, `recipes`, `plots`: pyqtgraph from
+  (`tables`, `nodetree`, `dataview`, `params`, `schema`, `code`, `messages`, `recipes`, `plots`: pyqtgraph from
   the extra `plots`, `console`: IPython in its own process, extra `console`), widgets in
   `widgets/`, `actions.py` (Steps menu, command palette and the "Transform '<column>'" menu of the column header and the Columns list, from the op registry; `OpActions.start` is the one way to start an op), the "Operations" dock `docks/params.py` (browse: prettyqt's `FilterTree`, groups from `widgets/opbrowser.py`; edit: the params form), `controllers/project.py`
   (File menu, project files, reader dialog, exports, unsaved-changes prompt). The app runs on

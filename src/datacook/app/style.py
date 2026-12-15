@@ -61,6 +61,7 @@ QMainWindow > QTabBar::tab:hover:!selected {
 
 /* Remove double borders on top-level views directly inside docks */
 QTreeView#node-tree,
+QTreeView#table-list,
 QTableView#schema-table,
 QTableView#category-table,
 QTableView#message-list,
@@ -98,7 +99,8 @@ QHeaderView::section:last {
     border-right: none;
 }
 
-QTreeView#node-tree::item {
+QTreeView#node-tree::item,
+QTreeView#table-list::item {
     padding: 3px 4px;
 }
 QListWidget#recipe-list::item {

@@ -39,10 +39,13 @@ class DockSpec:
     tabify_with: str | None = None
     """Put this dock as a tab onto the dock with that id (same area)."""
     visible: bool = True
+    stretch: int = 1
+    """Share of the height among the docks stacked in the same left / right area."""
 
 
 UI_MODULES: tuple[str, ...] = (
     "datacook.app.docks.dataview",  # WP B (central)
+    "datacook.app.docks.tables",  # left, above the steps
     "datacook.app.docks.nodetree",  # WP B (left)
     "datacook.app.docks.code",  # WP B (bottom)
     "datacook.app.widgets.memoryindicator",  # WP B (status)

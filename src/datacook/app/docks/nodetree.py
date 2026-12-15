@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 from prettyqt.qt import QtCore, QtGui, QtWidgets
 
 from datacook.app.uimodules import DockSpec
+from datacook.engine.tables import op_title
 from datacook.i18n import _
 lazy from datacook.engine.restructure import StepError
 
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
     from datacook.app.controllers import AppController
     from datacook.app.mainwindow import MainWindow
     from datacook.app.protocols import SessionLike
+    from datacook.engine import FrameSummary
 
 
 NODE_ID_ROLE = QtCore.Qt.ItemDataRole.UserRole + 1
@@ -85,12 +87,47 @@ def node_label(session: SessionLike, nid: str) -> str:
     node = session.get(nid)
     if node is None:
         return nid
-    if node.name:
-        return node.name
-    try:
-        return str(session.registry.get(node.op_id).title)
-    except KeyError:
-        return node.op_id
+    return node.name or op_title(session, node)
+
+
+def format_shape(summary: FrameSummary | None) -> str:
+    """Rows and columns (`SHAPE`); empty if the frame was never computed."""
+    if summary is None:
+        return ""
+    return SHAPE.format(rows=summary.n_rows, columns=summary.n_columns)
+
+
+def node_status(app: AppController, nid: str) -> NodeStatus:
+    if app.session.error(nid) is not None:
+        return NodeStatus.ERROR
+    if nid in app.jobs.running_ids():
+        return NodeStatus.COMPUTING
+    if nid in app.pins.pinned_ids() and app.session.is_cached(nid):
+        return NodeStatus.PINNED
+    if app.session.is_cached(nid):
+        return NodeStatus.IN_MEMORY
+    return NodeStatus.NOT_COMPUTED
+
+
+def _upstream_error(session: SessionLike, nid: str) -> str | None:
+    for node in session.ancestors(nid):
+        if node.id != nid and session.error(node.id) is not None:
+            return node_label(session, node.id)
+    return None
+
+
+def status_lines(app: AppController, nid: str) -> list[str]:
+    """Tooltip lines below the title: status, error (own or upstream), comment."""
+    status = node_status(app, nid)
+    lines = [str(STATUS_TEXT[status])]
+    if status == NodeStatus.ERROR:
+        lines.append(str(app.session.error(nid)))
+    elif (upstream := _upstream_error(app.session, nid)) is not None:
+        lines.append(str(_("Upstream error in step {name}")).format(name=upstream))
+    node = app.session.get(nid)
+    if node is not None and node.comment:
+        lines.append(node.comment)
+    return lines
 
 
 _ICONS: dict[NodeStatus | str, QtGui.QIcon] = {}
@@ -386,36 +423,13 @@ class NodeTreeModel(QtCore.QAbstractItemModel):
         return depth
 
     def status(self, nid: str) -> NodeStatus:
-        if self.session.error(nid) is not None:
-            return NodeStatus.ERROR
-        if nid in self.app.jobs.running_ids():
-            return NodeStatus.COMPUTING
-        if nid in self.app.pins.pinned_ids() and self.session.is_cached(nid):
-            return NodeStatus.PINNED
-        if self.session.is_cached(nid):
-            return NodeStatus.IN_MEMORY
-        return NodeStatus.NOT_COMPUTED
+        return node_status(self.app, nid)
 
     def label(self, nid: str) -> str:
         return node_label(self.session, nid)
 
-    def _upstream_error(self, nid: str) -> str | None:
-        for node in self.session.ancestors(nid):
-            if node.id != nid and self.session.error(node.id) is not None:
-                return self.label(node.id)
-        return None
-
     def _tooltip(self, nid: str) -> str:
-        node = self.session.get(nid)
-        status = self.status(nid)
-        lines = [self.label(nid), str(STATUS_TEXT[status])]
-        if status == NodeStatus.ERROR:
-            lines.append(str(self.session.error(nid)))
-        elif (upstream := self._upstream_error(nid)) is not None:
-            lines.append(str(_("Upstream error in step {name}")).format(name=upstream))
-        if node is not None and node.comment:
-            lines.append(node.comment)
-        return "\n".join(lines)
+        return "\n".join([self.label(nid), *status_lines(self.app, nid)])
 
     # --- Qt model API ------------------------------------------------------------------
     def index(self, row: int, column: int, parent: Index = _ROOT) -> QtCore.QModelIndex:
@@ -472,11 +486,9 @@ class NodeTreeModel(QtCore.QAbstractItemModel):
                 if col == 0:
                     return self.label(nid)
                 summary = self.session.summary(nid)
-                if summary is None:
-                    return ""
                 if col == 1:
-                    return SHAPE.format(rows=summary.n_rows, columns=summary.n_columns)
-                return format_bytes(summary.nbytes)
+                    return format_shape(summary)
+                return "" if summary is None else format_bytes(summary.nbytes)
             case QtCore.Qt.ItemDataRole.EditRole if col == 0:
                 return self.label(nid)
             case QtCore.Qt.ItemDataRole.DecorationRole if col == 0:
@@ -558,6 +570,26 @@ class NodeTreeModel(QtCore.QAbstractItemModel):
         return True
 
 
+class RenameDelegate(QtWidgets.QStyledItemDelegate):
+    """Binds an open name editor to its node: filled once, committed only to that node.
+
+    A background result repaints its row (`dataChanged`), and Qt then sets the editor's text
+    again: a rename being typed would be lost. And when the tree changes while an editor is
+    open, its row can show another node by the time Qt commits it: that rename is dropped.
+    """
+
+    def setEditorData(self, editor: QtWidgets.QWidget, index: Index) -> None:  # noqa: N802
+        if editor.property("node") is None:
+            super().setEditorData(editor, index)
+            editor.setProperty("node", index.data(NODE_ID_ROLE))
+
+    def setModelData(  # noqa: N802
+        self, editor: QtWidgets.QWidget, model: QtCore.QAbstractItemModel, index: Index
+    ) -> None:
+        if editor.property("node") == index.data(NODE_ID_ROLE):
+            super().setModelData(editor, model, index)
+
+
 class NodeTreeWidget(QtWidgets.QWidget):
     """Tree view over `NodeTreeModel`, synced with `app.state.current`."""
 
@@ -568,6 +600,7 @@ class NodeTreeWidget(QtWidgets.QWidget):
         self.view = QtWidgets.QTreeView(self)
         self.view.setObjectName("node-tree")
         self.view.setModel(self.model)
+        self.view.setItemDelegate(RenameDelegate(self.view))
         self.view.setUniformRowHeights(True)
         self.view.setAlternatingRowColors(True)
         self.view.setIndentation(14)
@@ -742,7 +775,7 @@ def create(app: AppController, _window: MainWindow) -> QtWidgets.QWidget:
     return NodeTreeWidget(app)
 
 
-DOCKS = (DockSpec("nodetree", _("Steps"), "left", create),)
+DOCKS = (DockSpec("nodetree", _("Steps"), "left", create, stretch=3),)
 
 
 def install(app: AppController, window: MainWindow) -> None:

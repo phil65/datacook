@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 from prettyqt import custom_widgets, iconprovider
 from prettyqt.qt import QtCore, QtGui, QtWidgets
 
+from datacook.app.widgets.tablechooser import TableChooser
 from datacook.engine import categories, frames
 from datacook.engine.ops.base import column_target
 from datacook.i18n import _
@@ -303,45 +304,29 @@ class OpActions(QtCore.QObject):
         return True
 
     def _ask_input(self, op_id: str, candidates: list[Node]) -> str | None:
-        op = self.app.session.registry.get(op_id)
-        labels = [f"{node_label(self.app, n)} [{n.id[:6]}]" for n in candidates]
-        label, ok = QtWidgets.QInputDialog.getItem(
-            self.parent_widget(),
-            str(op.title),
-            str(_("Second table (right side):")),
-            labels,
-            0,
-            False,
-        )
-        if not ok:
-            return None
-        return candidates[labels.index(label)].id
+        chosen = self._choose(op_id, candidates, _("Second table (right side):"), multiple=False)
+        return chosen[0] if chosen else None
 
     def _ask_inputs(self, op_id: str, candidates: list[Node]) -> list[str] | None:
-        """A list of the candidates to check; the checked ones in list order."""
-        op = self.app.session.registry.get(op_id)
-        dialog = QtWidgets.QDialog(self.parent_widget())
-        dialog.setWindowTitle(str(op.title))
-        layout = QtWidgets.QVBoxLayout(dialog)
-        layout.addWidget(QtWidgets.QLabel(str(_("Tables to add after the current one:"))))
-        items = QtWidgets.QListWidget(dialog)
-        for node in candidates:
-            item = QtWidgets.QListWidgetItem(f"{node_label(self.app, node)} [{node.id[:6]}]")
-            item.setFlags(item.flags() | QtCore.Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(QtCore.Qt.CheckState.Unchecked)
-            items.addItem(item)
-        layout.addWidget(items)
-        buttons = QtWidgets.QDialogButtonBox(
-            QtWidgets.QDialogButtonBox.StandardButton.Ok
-            | QtWidgets.QDialogButtonBox.StandardButton.Cancel
+        """The checked steps, in the order of the list."""
+        label = _("Tables to add after the current one:")
+        return self._choose(op_id, candidates, label, multiple=True)
+
+    def _choose(
+        self, op_id: str, candidates: list[Node], label: object, *, multiple: bool
+    ) -> list[str] | None:
+        dialog = TableChooser(
+            self.app.session,
+            str(self.app.session.registry.get(op_id).title),
+            str(label),
+            [n.id for n in candidates],
+            multiple=multiple,
+            parent=self.parent_widget(),
         )
-        buttons.accepted.connect(dialog.accept)
-        buttons.rejected.connect(dialog.reject)
-        layout.addWidget(buttons)
-        if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
-            return None
-        checked = QtCore.Qt.CheckState.Checked
-        return [n.id for i, n in enumerate(candidates) if items.item(i).checkState() == checked]
+        try:
+            return dialog.ask()
+        finally:
+            dialog.deleteLater()
 
 
 def _icon(name: str) -> QtGui.QIcon:
