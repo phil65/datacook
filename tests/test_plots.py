@@ -372,8 +372,9 @@ def test_line_large_frame_is_reduced_and_zoom_refines() -> None:
 def test_line_unsorted_x_uses_stride() -> None:
     frame = pd.DataFrame({"x": np.tile([2.0, 1.0], 300_000), "y": np.arange(600_000.0)})
     data = LinePlot.prepare(LinePlot.Params(x="x", y=["y"]), PlotSource(frame), View())
-    assert data.points <= LinePlot.MAX_UNSORTED
-    assert "sorted" in data.note
+    assert data.points == LinePlot.MAX_UNSORTED == 20_000
+    # the hint says how much is drawn and how to get the whole line
+    assert data.note == "x is not sorted: 20,000 of 600,000 rows drawn, sort by x for the full line"
 
 
 def test_scatter_switches_to_density() -> None:

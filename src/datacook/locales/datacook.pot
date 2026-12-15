@@ -5622,7 +5622,10 @@ msgid "min / max per pixel"
 msgstr ""
 
 #: datacook/engine/plots/kinds.py:322
-msgid "x not sorted: every k-th row"
+#, python-brace-format
+msgid ""
+"x is not sorted: {shown:,} of {rows:,} rows drawn, sort by x for the full "
+"line"
 msgstr ""
 
 #: datacook/engine/plots/kinds.py:329

@@ -179,7 +179,13 @@ def create_server(backend: Backend, *, name: str = "datacook") -> FastMCP:
             list[str] | None, Field(description="Only these columns in data / profile.")
         ] = None,
         profile: Annotated[
-            bool | list[str], Field(description="Column statistics (true or column names).")
+            bool | list[str],
+            Field(
+                description=(
+                    "Column statistics (true or column names); steps over 1M rows: of a "
+                    "random sample (see profile_note), missing / min / max of every row."
+                )
+            ),
         ] = False,
     ) -> dict:
         """A step: op, params, inputs, rows, columns with dtypes, a window of rows, profile."""

@@ -1,6 +1,6 @@
 # Large data: where the GUI lags
 
-Status: measurements and first fixes, 2026-12-15 (branch `perf/gui-lag`). Tool:
+Status: measurements and fixes, 2026-12-15 (branch `perf/gui-lag`, PR #95). Tool:
 `tools/bench_lag.py`. Machine: 16 cores, 26 GB RAM, shared with other jobs (load 4-5), so
 single numbers are noisy: tables give medians of 3 runs (1M rows) and 2 runs (10M rows).
 
@@ -17,13 +17,16 @@ single numbers are noisy: tables give medians of 3 runs (1M rows) and 2 runs (10
   **4.0 s -> 0.8 s**, 1.2 s -> 0.7 s); the full fix is a process worker (proposal 1).
 - **Freeing frames ran on the GUI thread.** Free memory, editing an early step and File >
   New / Open dropped GBs of frames on the GUI thread: 0.25-0.4 s busy, 1.1 s on project
-  open. Now a release thread frees them (GUI busy time of "Free memory" 398 ms -> 12 ms).
+  open. Now a release thread frees them (GUI busy time of "Free memory" 398 ms -> 12 ms),
+  but the GUI still waits 0.2-0.25 s meanwhile (open question, below).
 - **Full garbage collections took 150 ms on the GUI thread** (~250,000 start-up objects;
   the app collects only on the GUI thread). `gc.freeze()` after start-up: **~0 ms**.
 - **Plots that draw a lot stall in paint:** an unsorted line (pyqtgraph, 200,000 zigzag
-  points) 0.1-0.6 s per repaint and zoom; the GPU renderer 0.5-0.8 s per 10M-point plot
-  and ~0.2 s to compile shaders the first time a plot kind is shown. Proposals 2 and 3.
-- Agent (MCP) tool calls cause no stall: they compute on the server thread.
+  points) 0.1-0.8 s per repaint and zoom: now 20,000 points with a hint, no stall. The GPU
+  renderer stalls 0.5-0.8 s per 10M-point plot and ~0.2 s to compile shaders the first
+  time a plot kind is shown ([#97](https://github.com/phil65/datacook/issues/97)).
+- Agent (MCP) tool calls cause no stall: they compute on the server thread. `inspect` with
+  `profile=true` took 19 s on 10M rows: now 2.7 s (a 1M-row sample).
 
 ## How it is measured
 
@@ -111,44 +114,62 @@ scenario timed out in some runs and is left out of its medians.
 | | Edit an early step, max / total (`code,tree` run) | 258 / 442 ms | 0 / 0 ms |
 | | Open project, max / total | 1083 / 4944 ms | 717 / 1692 ms |
 | | File > New (full suite) | 361 ms | 340 ms |
+| | 2nd A/B (`plots,mcp,tree`, 2 runs each): Free memory / File > New / edit, max | 281 / 236 / 239 ms | 233 / 209 / 240 ms |
+| Unsorted-x line: at most 20,000 points (was 200,000), hint in the Plot dock's status line and in `render_plot`'s note: "x is not sorted: 20,000 of N rows drawn, sort by x for the full line" | show the plot, max / total | 147 / 244 ms | 0 / 0 ms |
+| | zoom into it, max / total | 781 / 1140 ms | 27 / 27 ms (one run 0, one 54) |
+| MCP `inspect(profile=True)`: a random sample of 1M rows (seed 0) when longer; missing / min / max / true stay exact (every row), `distinct_in_sample` / `top_in_sample` / mean / std of the sample; `profile_note` says so | 9 columns, wall time | 19.0 s | 2.7 s |
+| Reference cycle future -> done callback -> request / job -> future (`Request.add_done_callback`, `JobRunner`): a computed frame waited for the cyclic gc and was freed by it on the GUI thread; now a one-shot callback. And a finished job's request (its future holds the result) goes to the release thread too (`JobRunner(release=...)`): under load the job finished after the step was removed and the GUI thread dropped the frame's last reference | found by the test of review finding 1 (`weakref.finalize` records the thread) | freed on `MainThread` | freed on `datacook-release` |
 
-What is left after "Free memory" and File > New is a wait (GUI CPU 12-23 ms of 118-377
-ms) while the release thread frees GBs. The GUI thread does not wait for the GIL there in
-the micro benchmark, so this is probably the kernel's memory-map lock (unmapping and page
-faults contend): an estimate, not measured. Freeing in smaller steps could shorten it.
+The release thread removes the GUI thread's own work but not the whole stall: after "Free
+memory" and File > New the GUI still waits 0.2-0.25 s with its CPU nearly idle (12-32 ms)
+while the release thread frees GBs; editing an early step gave 442 -> 0 ms in one run and
+305 -> 265 ms in the second A/B. What it waits for is open:
+
+- Not the kernel's memory-map lock alone: a micro benchmark freeing the 10M chain's frames
+  (11 frames, 0-117 ms each, ~0.3 s in all) on a thread while the main thread allocates and
+  touches fresh 8 MB arrays stalls the main thread for at most 37 ms; with a pure-Python
+  loop or `sleep(0.001)` on the main thread, 8-13 ms.
+- Freeing one frame at a time with a 2 ms pause in between did not help (Free memory
+  174-177 ms, File > New 217-225 ms; reverted).
+- Likely (not measured): the GUI thread's many GIL-needing Qt callbacks (the Steps tree and
+  Tables dock repaint after the eviction events) each wait for the next GIL hand-over of the
+  freeing thread, which runs C deallocation code with few hand-over points. Next step: stack
+  samples of the GUI thread during that wait (`--stacks`), or freeing on a process-wide
+  quiet moment.
 
 The switch interval only matters while another thread wants the GIL, so an idle GUI costs
 the worker nothing; the wall times above did not change beyond the noise. 0.2 ms helped a
 little more at 1M (Python loop 390 -> 203-236 ms) but takes more switches; 1 ms is the
 measured middle.
 
-## Proposals (not built; ranked by gain for effort)
+## Proposals
 
-1. **Process worker for Python-heavy steps** (medium effort, the only full fix for cause
-   1). Run `custom_code` (and later per-row `apply` / `map` ops; an op flag like
+Built in this branch: 2 (unsorted lines) and 6 (MCP profile); 4 measured, no gain (above).
+The others are issues now.
+
+1. **Process worker for Python-heavy steps**
+   ([#96](https://github.com/phil65/datacook/issues/96); medium effort, the only full fix
+   for cause 1). Run `custom_code` (and later per-row `apply` / `map` ops; an op flag like
    `Op.holds_gil`) in a warm forkserver process: inputs through shared memory
    (`datacook.frameshare`, already used by the Console dock), the result back the same way.
    Expected: the 4 s / 1.2 s stalls go to ~0 (estimate), plus the GUI-thread gc of
    cause 3. Cost: copying the input into shared memory (about the frame's size; not
    measured here), process start once. PySide6 has no free-threaded wheels and
    numpy / pyarrow do not load in subinterpreters, so a process is the way.
-2. **Unsorted line plots draw less** (cheap; owner's call on what to show). `MAX_UNSORTED =
-   200_000` costs 0.1-0.6 s per repaint and per zoom. Options: lower it to 20,000 (138 ms
-   measured) or show markers / a density for unsorted x with a hint "sort by x for a
-   line". Engine constant (`plots/kinds.py`), also used for agent images.
-3. **GPU renderer: prepare positions on the view pool and warm the shaders** (medium).
-   Build the float32 positions in the prepare job (it runs on the view pool already) and
-   compile the graphic kinds' shaders once after the GPU probe. Expected: the 0.5-0.8 s
-   stall at 10M points becomes the upload only (not measured), the first-time 0.2 s
-   shader stall moves to the probe. Renderer is opt-in and not in the binaries yet.
-4. **Free frames in pieces** (small, uncertain). If the remaining 120-380 ms wait after
-   "Free memory" / File > New is the memory-map lock, freeing frame by frame with short
-   pauses on the release thread would spread it. Measure first.
-5. **cutepandas: show a new frame without GUI-thread formatting** (upstream, small gain):
+2. **Unsorted line plots draw less**: done (20,000 points + hint; table above). Markers or
+   a density for unsorted x would be the next step if someone needs more.
+3. **GPU renderer: prepare positions on the view pool and warm the shaders**
+   ([#97](https://github.com/phil65/datacook/issues/97); medium). Build the float32
+   positions in the prepare job (it runs on the view pool already) and compile the graphic
+   kinds' shaders once after the GPU probe. Expected: the 0.5-0.8 s stall at 10M points
+   becomes the upload only (not measured), the first-time 0.2 s shader stall moves to the
+   probe. Renderer is opt-in and not in the binaries yet.
+4. **Free frames in pieces**: measured, no gain; the remaining wait is open (above).
+5. **cutepandas: show a new frame without GUI-thread formatting**
+   ([cutepandas#3](https://github.com/phil65/cutepandas/issues/3); upstream, small gain):
    format the first visible block and compute column widths on the view pool before the
    swap. 50-110 ms per newly shown frame today.
-6. **MCP `inspect(profile=True)` on 10M rows takes 20 s** (agent latency, no GUI stall):
-   profile a sample, or the columns asked for only.
+6. **MCP `inspect(profile=True)` on 10M rows**: done (sample; table above).
 
 Not needed for responsiveness, by these measurements: lazy readers or polars (reads cause
 no stalls; they matter for memory), chunked views (scrolling a 10M-row table never

@@ -935,11 +935,20 @@ class Tools:
             if unknown:
                 raise ToolError(f"Unknown columns {unknown}")
             labels = _labels(frame)
-            out["profile"] = {
-                c: frames.column_profile(frame, labels[c]) for c in wanted[:MAX_DATA_COLUMNS]
-            }
+            shown = wanted[:MAX_DATA_COLUMNS]
+            profiles, sampled = frames.profile(frame, [labels[c] for c in shown])
+            out["profile"] = dict(zip(shown, profiles.values(), strict=True))
+            notes = []
             if len(wanted) > MAX_DATA_COLUMNS:
-                out["profile_note"] = f"first {MAX_DATA_COLUMNS} of {len(wanted)} columns"
+                notes.append(f"first {MAX_DATA_COLUMNS} of {len(wanted)} columns")
+            if sampled is not None:
+                notes.append(
+                    f"profiled a random sample of {sampled:,} of {len(frame):,} rows: "
+                    "mean, std, distinct_in_sample, top_in_sample are of the sample; missing, "
+                    "min, max, true of every row"
+                )
+            if notes:
+                out["profile_note"] = "; ".join(notes)
         return out
 
     def _data(self, frame: Any, offset: int, rows: int, columns: list[str] | None) -> dict:

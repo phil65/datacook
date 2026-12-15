@@ -18,6 +18,7 @@ through unrelated rows would mean nothing). The generated code loops over the gr
         df[df["sensor"].isin([name])].plot.scatter(..., color=f"C{i}", label=name, ax=ax)
 """
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self
 
 from pydantic import Field, model_validator
@@ -148,8 +149,12 @@ class LinePlot(PlotKind):
     icon = "mdi.chart-line"
     primary = "y"
     zoomable = True
-    MAX_UNSORTED: ClassVar[int] = 200_000
-    """Unsorted x (no pixel buckets possible): at most this many points (every k-th row)."""
+    MAX_UNSORTED: ClassVar[int] = 20_000
+    """Unsorted x (no pixel buckets possible): at most this many points (every k-th row).
+
+    Each segment of such a line can cross the whole plot: pyqtgraph paints 20,000 in ~0.14 s,
+    200,000 took 0.4-0.6 s per repaint and zoom (`docs/design/large-data.md`).
+    """
 
     class Params(PlotParams):
         y: list[str] = Field(
@@ -186,6 +191,7 @@ class LinePlot(PlotKind):
         layers = []
         methods = set()
         shown = 0
+        strided = _Strided()
         for column in params.y:
             y, _kind = source.values(column)
             if raw:  # the GPU renderer draws every row: no copies, the memoized columns
@@ -196,6 +202,7 @@ class LinePlot(PlotKind):
                 red = reduce.stride(x, y, cls.MAX_UNSORTED)
             methods.add(red.method)
             shown += len(red.x)
+            strided.add(red)
             layers.append(XYLayer(column, red.x, red.y, "line"))
         return PlotData(
             tuple(layers),
@@ -205,7 +212,7 @@ class LinePlot(PlotKind):
             x_bounds=_expand(x_bounds),
             y_bounds=_expand(_union([source.range(c) for c in params.y])),
             rows=source.rows,
-            note=_RAW_NOTE() if raw else _line_note(methods),
+            note=_RAW_NOTE() if raw else _line_note(methods, strided),
             points=shown,
             exact=raw,
         )
@@ -240,6 +247,7 @@ class LinePlot(PlotKind):
         layers = []
         methods: set[str] = set()
         shown = 0
+        strided = _Strided()
         width = max(view.width, 1)
         group_rows = source.group_rows(params.color, params.groups)
         raw = _raw(source.rows - len(group_rows.other), view)
@@ -261,8 +269,9 @@ class LinePlot(PlotKind):
                 red = reduce.stride(xs, ys, cls.MAX_UNSORTED // len(groups.labels))
             methods.add(red.method)
             shown += len(red.x)
+            strided.add(red)
             layers.append(XYLayer(label, red.x, red.y, "line"))
-        notes = [_line_note(methods)] if any(methods) else []
+        notes = [_line_note(methods, strided)] if any(methods) else []
         if raw:
             notes = [_RAW_NOTE()]
         if len(group_rows.other):
@@ -316,10 +325,25 @@ def _RAW_NOTE() -> str:  # noqa: N802
     return str(_("every row, drawn by the GPU"))
 
 
-def _line_note(methods: set[str]) -> str:
+@dataclass(slots=True)
+class _Strided:
+    """Points drawn / rows behind them of the lines reduced to every k-th row."""
+
+    shown: int = 0
+    rows: int = 0
+
+    def add(self, red: reduce.Reduced) -> None:
+        if red.method == "stride":
+            self.shown += len(red.x)
+            self.rows += red.source_rows
+
+
+def _line_note(methods: set[str], strided: _Strided) -> str:
     note = {
         "minmax": str(_("min / max per pixel")),
-        "stride": str(_("x not sorted: every k-th row")),
+        "stride": str(
+            _("x is not sorted: {shown:,} of {rows:,} rows drawn, sort by x for the full line")
+        ).format(shown=strided.shown, rows=strided.rows),
     }
     return ", ".join(note[m] for m in sorted(methods) if m)
 
