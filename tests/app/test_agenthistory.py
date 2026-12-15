@@ -218,6 +218,25 @@ def test_agent_that_cannot_resume(
     assert len(store.load(f"folder:{tmp_path}")) == 2
 
 
+def test_v1_agent_that_says_it_cannot_resume(
+    make_window, qtbot, tmp_path: pathlib.Path, history_folder: pathlib.Path
+) -> None:
+    v1 = json.dumps({"load": False, "resume": False, "list": False, "close": False})
+    settings = store_settings(tmp_path, FAKE_AGENT_V1_COMPAT=v1)
+    window = make_window(settings)
+    dock = chat_dock(window)
+    with_data(window, tmp_path)
+    send(dock, "hello")
+    wait_idle(qtbot, dock)
+    store = agenthistory.HistoryStore(history_folder)
+    assert store.no_resume("custom:fake")  # known from `initialize`, no resume tried
+    assert not dock.controller.listed  # no `session/list` sent
+    dock.new_button.click()
+    (conversation,) = dock.controller.conversations()
+    assert not dock.controller.can_continue(conversation)
+    assert menu_entries(dock)[0] == "Show (the agent doesn't remember it)"
+
+
 def test_conversation_of_another_agent_is_shown_read_only(
     make_window, qtbot, tmp_path: pathlib.Path
 ) -> None:

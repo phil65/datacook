@@ -264,7 +264,6 @@ class ChatAdapter:
         state = update.state
         if state == "idle":
             self.chat.set_state("idle")
-            self.chat.set_placeholder_text(placeholder())
             if is_set(update.usage) and update.usage is not None:
                 self.turn_tokens = update.usage.total_tokens
                 self.footer()
@@ -285,8 +284,6 @@ class ChatAdapter:
                     self.view.add_message("system", str(_("The agent refused to continue.")))
         elif state in ("running", "requires_action"):
             self.chat.set_state(state)  # requires_action: prettyqt's "Waiting for your answer"
-            if state == "running":
-                self.chat.set_placeholder_text(placeholder())
 
     def tool_call(self, update: Any) -> None:
         entry = self.entry("tool", update.tool_call_id)
@@ -599,7 +596,6 @@ class AgentController(QtCore.QObject):
         self._cancel_timer.stop()
         self._end_turn()
         self.chat.set_state("idle")
-        self.chat.set_placeholder_text(placeholder())
         self.status_changed.emit()
 
     def _stopped(self, text: str) -> None:
@@ -616,7 +612,6 @@ class AgentController(QtCore.QObject):
         self._cancel_timer.stop()
         self._end_turn()
         self.chat.set_state("idle")
-        self.chat.set_placeholder_text(placeholder())
         self.view.add_message("system", text)
         self.status_changed.emit()
 
@@ -682,9 +677,12 @@ class AgentController(QtCore.QObject):
                 self.listed.clear()
                 if agent := self.app.state.settings.agent:
                     self.history.agent_seen(agent, event.version)
+                    if event.can_resume is False:  # a v1 agent says so up front
+                        self.history.set_no_resume(agent, event.version)
                 self.view.set_role_name("assistant", event.agent)
                 self._open_session()
-                self.client.list_sessions(self.cwd())
+                if event.can_list is not False:
+                    self.client.list_sessions(self.cwd())
             case acpclient.SessionsListed():
                 if event.session_ids:  # empty: none, or not supported (v1): unknown
                     old = self.listed.get(event.cwd, frozenset())
@@ -841,7 +839,6 @@ class AgentController(QtCore.QObject):
         self.pending.clear()
         self._end_turn()
         self.chat.set_state("idle")
-        self.chat.set_placeholder_text(placeholder())
         self._cancel_timer.stop()
         if was == "starting":
             return  # it never started: `Failed` said why
@@ -953,7 +950,6 @@ class AgentController(QtCore.QObject):
         if entry.startswith("permission:"):
             self.client.answer(entry.removeprefix("permission:"), option_id)
             self.chat.set_state("running")
-            self.chat.set_placeholder_text(placeholder())
 
     # --- agent batches: Keep / Undo -------------------------------------------------------------
     def batch_committed(self, applied: Sequence[Edit], command: QtGui.QUndoCommand) -> None:
@@ -1194,7 +1190,6 @@ class AgentController(QtCore.QObject):
             self.chat.set_title(conversation.title)
         if not self.can_continue(conversation):
             self.separator(_("Earlier conversation, the agent doesn't remember it"))
-            self.chat.set_placeholder_text(placeholder())
             self.status_changed.emit()
             return
         # the record goes on; the next session is a `session/resume` of it
@@ -1486,7 +1481,7 @@ class AgentChat(QtWidgets.QWidget):
             str(_("Stop the agent (it starts again with your next message)"))
         )
         self.chat.retranslate()  # prettyqt's own texts (roles, statuses, "Copy", ...)
-        self.chat.set_placeholder_text(placeholder())
+        self.chat.set_placeholder_text(placeholder(), base=True)  # stays across states
         self.view.set_role_name("system", "DataCook")
         self.refresh()
 
