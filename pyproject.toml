@@ -187,7 +187,7 @@ ipynb = "datacook.engine.formats:WriteJupyter"
 [project.optional-dependencies]
 agents = [
   "aclientp[fastmcp]>=0.16.2",
-  "prettyqt[markdown]>=1.74.0",
+  "prettyqt[markdown]>=1.75.0",
 ]
 console = [
   "ipykernel>=7.4.0",
