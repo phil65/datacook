@@ -56,8 +56,9 @@ ported, its open part is in the list below. The old op catalogue (95 method clas
   "Group and aggregate" and "Resample" ops (WP4.4), no browser.
 - **O5 Editing inside the views (as recorded steps).** Edit a cell; rename a column or change
   its type inline (Columns list); drag to reorder columns / categories; context menus on the
-  data view (delete rows, delete cells -> NaN, set row as header, keep rows with this value,
-  show a JSON cell as a tree) and on the column list (column ops on the selection); clicking
+  data view (delete rows, delete cells -> NaN, set row as header, show a JSON cell as a tree;
+  keep rows with this value and other filters from a cell's value: ported 2026-12-15, the
+  cell menu) and on the column list (column ops on the selection); clicking
   a column in the Columns dock scrolls the data view to it. The new docks are read-only;
   ops come from the Steps menu / palette, the Operations dock's tree and the
   "Transform '<column>'" menu of the column header and of the Columns list (2026-12-12;
@@ -223,7 +224,7 @@ ported, its open part is in the list below. The old op catalogue (95 method clas
 | Sort by header click (recorded as a sort step) | `models/pandasmodel.py` | ported: display-only sort + "Add as sort step" (header menu) |
 | Edit cells (recorded as a step) | `models/pandasmodel.py` | open (O5) |
 | Copy selection (Ctrl+C) | `actions/rowactions.py` | ported: cutepandas `DataFrameViewer.copy` (Ctrl+C) |
-| Keep rows with this value (Ctrl+E, isin) | `actions/rowactions.py` | open (O5): the op exists ("Filter by values", `ops/rows.py`), the context menu does not |
+| Keep rows with this value (Ctrl+E, isin) | `actions/rowactions.py` | ported 2026-12-15: the data view's cell menu (`docks/dataview.py`, entries from `app/cellactions.py`): keep / remove rows with this value or the selected values ("Filter by values"), compare with it ("Filter by comparison": as minimum / maximum, `>`, `<`), between the selection's min and max, on / from / until a day ("Filter by range"), missing rows, fill missing values with it; text: contains / starts with, replace; categories: rename. Values of any type (dates, times, durations) as typed params (`ops/scalars.py`). No Ctrl+E (that is Edit step) |
 | Delete rows (Shift+Del), delete cells (-> NaN), set row as header (Ctrl+H) | `actions/rowactions.py` | open (O5) |
 | Show a JSON cell as a tree | `actions/rowactions.py` | open (O5) |
 | Index list: name, type, monotonic; rename, change type, to_datetime | `gui/trees/indextree.py`, `models/indexmodel.py` | ported partly: the time column ("Use as time column", `engine/timecol.py`) and to_datetime ("Convert to date / time"); key columns planned (§2) |

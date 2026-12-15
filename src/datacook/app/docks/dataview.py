@@ -30,15 +30,18 @@ View > "Colour numbers by value" and in the column header menu.
 from typing import TYPE_CHECKING, Any, cast
 
 from cutepandas.pandaswidgets import DataFrameViewer
+from prettyqt import iconprovider
 from prettyqt.custom_widgets import InfoBar, MessageOverlay
 from prettyqt.qt import QtCore, QtGui, QtWidgets
 
+from datacook.app import cellactions
 from datacook.app.docks.nodetree import node_label
 from datacook.app.docks.params import edit_key
 from datacook.app.slots import SlotState
 from datacook.app.state import SortSpec
 from datacook.app.uimodules import DockSpec
 from datacook.app.widgets.startscreen import StartScreen
+from datacook.engine import frames
 from datacook.engine.ops import rows
 from datacook.engine.trust import CodeBlocked
 from datacook.i18n import _
@@ -63,6 +66,8 @@ PREFETCH_PAGE = 512
 """Rows prefetched beyond the visible ones."""
 PREFETCH_COLS = 2
 """Extra columns prefetched beyond the visible ones."""
+MAX_SELECTED = 1000
+"""Selected cells of one column the cell menu reads (more: only the clicked cell counts)."""
 
 
 class SlotPage(QtWidgets.QWidget):
@@ -97,6 +102,8 @@ class SlotPage(QtWidgets.QWidget):
         header = self.viewer.table_columns
         header.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
         header.customContextMenuRequested.connect(self._on_header_menu)
+        table.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
+        table.customContextMenuRequested.connect(self._on_cell_menu)
 
     @property
     def model(self) -> DataFrameModel:
@@ -165,6 +172,39 @@ class SlotPage(QtWidgets.QWidget):
     def _on_current_cell(self, current: QtCore.QModelIndex, _previous: object) -> None:
         if current.isValid() and (name := self.column_name(current.column())) is not None:
             self.data_view.app.state.column = name
+
+    def _on_cell_menu(self, pos: QtCore.QPoint) -> None:
+        table = self.viewer.table_data
+        index = table.indexAt(pos)
+        if not index.isValid() or self is not self.data_view.page:
+            return
+        menu = self.data_view.cell_menu(index.row(), index.column())
+        if menu is not None:
+            menu.exec(table.viewport().mapToGlobal(pos))
+            menu.deleteLater()
+
+    def selected_rows(self, row: int, column: int) -> list[int] | None:
+        """Model rows of the selected cells in `column` if the cell (row, column) is one.
+
+        None: more than `MAX_SELECTED` of them (read from the selection ranges, not one
+        index per cell: a selected column of a large table stays cheap).
+        """
+        selection = self.viewer.table_data.selectionModel()
+        if selection is None or not selection.isSelected(self.model.index(row, column)):
+            return [row]
+        rows: list[int] = []
+        for part in _ranges(selection):
+            if part.left() <= column <= part.right():
+                if len(rows) + part.height() > MAX_SELECTED:
+                    return None
+                rows.extend(range(part.top(), part.bottom() + 1))
+        return sorted(set(rows))
+
+    def selected_cell_count(self) -> int:
+        selection = self.viewer.table_data.selectionModel()
+        if selection is None:
+            return 0
+        return sum(part.width() * part.height() for part in _ranges(selection))
 
     def _on_header_menu(self, pos: QtCore.QPoint) -> None:
         header = self.viewer.table_columns
@@ -291,6 +331,113 @@ class DataView(QtWidgets.QWidget):
             menu.addSeparator()
             menu.addMenu(actions.column_menu(column, menu))
         return menu
+
+    # --- cell menu ---------------------------------------------------------------------
+    def steps_allowed(self) -> bool:
+        """Cell actions may add steps: the current step's computed table is shown."""
+        page = self.page
+        current = self.app.state.current
+        return (
+            page.key == "node"
+            and current is not None
+            and current in self.app.session
+            and page.slot.node_id == current
+            and page.slot.state == SlotState.READY
+        )
+
+    def cell_info(self, row: int, column: int) -> cellactions.CellInfo | None:
+        """The clicked cell (model row / column of the shown page) for the step actions.
+
+        None if no step can be added (preview, no table) or the column cannot be named in a
+        step (not a string, or a duplicate name). Reads only the clicked / selected cells and
+        Arrow's null count (no column scan).
+        """
+        page = self.page
+        frame = page.slot.frame
+        if frame is None or not self.steps_allowed():
+            return None
+        if not (0 <= row < page.model.rowCount() and 0 <= column < frame.shape[1]):
+            return None
+        name = frames.column_label(frame, column)
+        if name is None:
+            return None
+        value = frames.cell(frame, page.model.source_row(row), column)
+        selected_rows = page.selected_rows(row, column)
+        selected: list[object] = []
+        if selected_rows is not None and len(selected_rows) > 1:
+            positions = [page.model.source_row(r) for r in selected_rows]
+            selected = frames.cells(frame, positions, column)
+        return cellactions.CellInfo(
+            column=name,
+            kind=frames.kind_of_dtype(frames.dtype_name(frame, column)),
+            value=value,
+            selected=selected,
+            missing_count=frames.known_null_count(frame, column),
+        )
+
+    def cell_menu(self, row: int, column: int) -> QtWidgets.QMenu | None:
+        """Context menu of a cell of the shown table (model row / column).
+
+        Current step: quick filters and edits from the cell's value (`app.cellactions`), then
+        Copy and "Transform '<column>'". Preview: Copy only.
+        """
+        page = self.page
+        frame = page.slot.frame
+        if frame is None or not (0 <= row < page.model.rowCount() and 0 <= column < frame.shape[1]):
+            return None
+        menu = QtWidgets.QMenu(self)
+        menu.setObjectName("cell-menu")
+        menu.setToolTipsVisible(True)
+        info = self.cell_info(row, column)
+        op_actions = getattr(self.window(), "op_actions", None)
+        if info is not None:
+            for entry in cellactions.cell_actions(info):
+                if entry is None:
+                    menu.addSeparator()
+                elif entry.record is not None or op_actions is not None:
+                    action = menu.addAction(_icon(entry.icon), entry.text)
+                    action.setObjectName(f"cell-{entry.key}")
+                    action.triggered.connect(
+                        lambda _checked=False, e=entry: self.run_cell_action(e)
+                    )
+            if menu.actions():
+                menu.addSeparator()
+        value = frames.cell(frame, page.model.source_row(row), column)
+        copy = menu.addAction(_icon("mdi.content-copy"), str(_("Copy value")))
+        copy.setObjectName("cell-copy")
+        copy.setEnabled(not frames.is_missing(value))
+        copy.triggered.connect(lambda: _set_clipboard(str(value)))
+        if page.selected_cell_count() > 1:
+            copy_all = menu.addAction(str(_("Copy selection")))
+            copy_all.setObjectName("cell-copy-selection")
+            copy_all.setShortcut(QtGui.QKeySequence.StandardKey.Copy)
+            copy_all.triggered.connect(page.viewer.table_data.copy)
+        label = frame.columns[column]
+        if info is not None and op_actions is not None:
+            menu.addSeparator()
+            menu.addMenu(op_actions.column_menu(str(label), menu))
+        return menu
+
+    def run_cell_action(self, entry: cellactions.CellAction) -> str | None:
+        """Add the entry's step after the current one (selected), or start its op form.
+
+        Returns the new step's id (None: a form was opened, or it failed).
+        """
+        current = self.app.state.current
+        if current is None or current not in self.app.session:
+            return None
+        if entry.record is None:
+            op_actions = getattr(self.window(), "op_actions", None)
+            if op_actions is not None and entry.op_id is not None:
+                op_actions.start(entry.op_id, dict(entry.prefill))
+            return None
+        try:
+            nid = self.app.commands.add_node(entry.record, [current], name=entry.name)
+        except Exception as e:  # noqa: BLE001 - shown as a message
+            self.app.notify(str(_("Could not add the step: {error}")).format(error=e), "error")
+            return None
+        self.app.state.current = nid
+        return nid
 
     # --- display / overlay -------------------------------------------------------------
     def _on_display_changed(self, display: Display) -> None:
@@ -519,6 +666,24 @@ class DataView(QtWidgets.QWidget):
         for page in self.pages.values():
             self._update_overlay(page)
         self._update_bars()
+
+
+def _ranges(selection: QtCore.QItemSelectionModel) -> list[QtCore.QItemSelectionRange]:
+    """The rectangles of a selection (not one index per cell)."""
+    ranges = selection.selection()
+    return [ranges.at(i) for i in range(ranges.count())]
+
+
+def _icon(name: str) -> QtGui.QIcon:
+    try:
+        return iconprovider.get_icon(name)
+    except Exception:  # noqa: BLE001 - an unknown icon name must not break a menu
+        return QtGui.QIcon()
+
+
+def _set_clipboard(text: str) -> None:
+    if (clipboard := QtGui.QGuiApplication.clipboard()) is not None:
+        clipboard.setText(text)
 
 
 def create(app: AppController, _window: MainWindow) -> QtWidgets.QWidget:

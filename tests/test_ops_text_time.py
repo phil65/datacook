@@ -40,6 +40,7 @@ def test_apply_equals_generated_code(case: str, variant: str) -> None:
     data = VARIANTS[variant]()
     text = op.to_code(params, ["df"], "df")
     namespace = {"pd": pd, "df": data}
+    exec("\n".join(op.imports_for(params)), namespace)
     exec(text, namespace)
     expected = op.apply(params, data)
     pd.testing.assert_frame_equal(namespace["df"], expected)

@@ -1,6 +1,12 @@
-"""Row ops: filter, sort, head / tail, slice, top-k, sample, drop duplicates, reset index."""
+"""Row ops: filters, sort, head / tail, slice, top-k, sample, drop duplicates, reset index.
+
+Filters: by an expression (`query`), by values (`isin`), by comparing with a value or a range
+(typed values: `ops.scalars`).
+"""
 
 import ast
+import operator
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 
 import pydantic
@@ -10,12 +16,12 @@ lazy import pandas as pd
 lazy import pyarrow as pa
 
 from datacook.engine import categories, frames
-from datacook.engine.ops import base, expressions
+from datacook.engine.ops import base, expressions, scalars
 from datacook.i18n import N_, _
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from datacook.engine.frames import Frame
 
@@ -486,7 +492,63 @@ class SliceRows(base.Op):
         return base.Match(cls.Params(start=start, stop=stop, step=step), (frame,), output)
 
 
-type Scalar = bool | int | float | str
+class _TypedValues(base.Params):
+    """Params with typed values (`ops.scalars`): plain literals or dates / times / durations."""
+
+    @pydantic.model_validator(mode="before")
+    @classmethod
+    def _normalize(cls, data: Any) -> Any:
+        """Dates, times and durations in their canonical text (the code reads back the same)."""
+        if not isinstance(data, dict) or data.get("value_type", "value") == "value":
+            return data
+        value_type = data["value_type"]
+        fields = [f for f in _VALUE_FIELDS if f in data]
+        updates: dict[str, Any] = {}
+        for name in fields:
+            value = data[name]
+            if isinstance(value, list):
+                updates[name] = scalars.normalize_all(value, value_type)
+            else:
+                updates[name] = scalars.normalize(value, value_type)
+        return {**data, **updates}
+
+
+_VALUE_FIELDS = ("values", "value", "left", "right")
+"""Param names holding typed values (`_TypedValues`)."""
+
+
+def _column_field() -> Any:
+    return Field(title=N_("Column"), json_schema_extra={"widget": "column"})
+
+
+def _filtered(frame: Frame, mask: pd.Series) -> Frame:
+    """`frame[mask]` (missing values in the mask count as False)."""
+    result = frames.mask_rows(frame, mask)
+    return frame[mask] if result is None else result
+
+
+def _frame_mask(value: ast.expr, bound: Mapping[str, Any]) -> tuple[str, ast.expr] | None:
+    """`(frame, mask)` of `frame[mask]` on a bound frame variable."""
+    if not (
+        isinstance(value, ast.Subscript)
+        and isinstance(value.value, ast.Name)
+        and value.value.id in bound
+    ):
+        return None
+    return value.value.id, value.slice
+
+
+def _column_of(node: ast.expr, frame: str) -> str | None:
+    """`"x"` of `frame["x"]`, else None."""
+    if not (
+        isinstance(node, ast.Subscript)
+        and isinstance(node.value, ast.Name)
+        and node.value.id == frame
+        and isinstance(node.slice, ast.Constant)
+        and isinstance(node.slice.value, str)
+    ):
+        return None
+    return node.slice.value
 
 
 class FilterIsIn(base.Op):
@@ -496,22 +558,25 @@ class FilterIsIn(base.Op):
     category = categories.FILTER
     icon = "mdi.filter-variant-plus"
 
-    class Params(base.Params):
-        column: str = Field(title=N_("Column"), json_schema_extra={"widget": "column"})
-        values: list[Scalar] = Field(title=N_("Values"), min_length=1)
+    class Params(_TypedValues):
+        column: str = _column_field()
+        values: list[scalars.Scalar] = Field(title=N_("Values"), min_length=1)
         invert: bool = Field(False, title=N_("Keep the other rows"))
+        value_type: scalars.ValueType = scalars.value_type_field()
+
+    @classmethod
+    def imports_for(cls, params: Params) -> tuple[str, ...]:
+        return (*cls.imports, *scalars.imports(params.value_type))
 
     @classmethod
     def _mask(cls, params: Params, frame: Frame) -> pd.Series:
-        mask = frame[params.column].isin(params.values)
+        values = [scalars.python_value(v, params.value_type) for v in params.values]
+        mask = frame[params.column].isin(values)
         return ~mask if params.invert else mask
 
     @classmethod
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
-        frame = inputs[0]
-        mask = cls._mask(params, frame)
-        result = frames.mask_rows(frame, mask)
-        return frame[mask] if result is None else result
+        return _filtered(inputs[0], cls._mask(params, inputs[0]))
 
     @classmethod
     def apply_head(cls, params: Params, n: int, *inputs: Frame) -> Frame | None:
@@ -521,24 +586,20 @@ class FilterIsIn(base.Op):
     @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
         frame = inputs[0]
-        mask = f"{frame}[{base.literal(params.column)}].isin({base.literal(params.values)})"
+        values = ", ".join(scalars.code(v, params.value_type) for v in params.values)
+        mask = f"{frame}[{base.literal(params.column)}].isin([{values}])"
         return f"{output} = {frame}[{'~' if params.invert else ''}{mask}]"
 
     @classmethod
-    def from_code(  # noqa: PLR0911
-        cls, stmt: ast.stmt, bound: Mapping[str, Any]
-    ) -> base.Match | None:
+    def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
         assign = base.assignment(stmt)
         if assign is None:
             return None
         output, value = assign
-        if not (
-            isinstance(value, ast.Subscript)
-            and isinstance(value.value, ast.Name)
-            and (frame := value.value.id) in bound
-        ):
+        found = _frame_mask(value, bound)
+        if found is None:
             return None
-        mask = value.slice
+        frame, mask = found
         invert = isinstance(mask, ast.UnaryOp) and isinstance(mask.op, ast.Invert)
         if isinstance(mask, ast.UnaryOp):
             if not invert:
@@ -548,21 +609,227 @@ class FilterIsIn(base.Op):
             isinstance(mask, ast.Call)
             and isinstance(mask.func, ast.Attribute)
             and mask.func.attr == "isin"
-            and isinstance(sub := mask.func.value, ast.Subscript)
-            and isinstance(sub.value, ast.Name)
-            and sub.value.id == frame
+            and (column := _column_of(mask.func.value, frame)) is not None
             and len(mask.args) == 1
+            and isinstance(mask.args[0], (ast.List, ast.Tuple))
             and not mask.keywords
         ):
             return None
         try:
-            column = base.literal_value(sub.slice)
-            values = base.literal_value(mask.args[0])
+            values, value_type = scalars.from_nodes(mask.args[0].elts)
         except ValueError:
             return None
-        if not isinstance(column, str):
+        params = cls.Params(column=column, values=values, invert=invert, value_type=value_type)
+        return base.Match(params, (frame,), output)
+
+
+type Comparison = Literal["==", "!=", "<", "<=", ">", ">="]
+
+COMPARISONS: Mapping[Comparison, Callable[[Any, Any], Any]] = MappingProxyType({
+    "==": operator.eq,
+    "!=": operator.ne,
+    "<": operator.lt,
+    "<=": operator.le,
+    ">": operator.gt,
+    ">=": operator.ge,
+})
+_AST_COMPARISONS: Mapping[type[ast.cmpop], Comparison] = MappingProxyType({
+    ast.Eq: "==",
+    ast.NotEq: "!=",
+    ast.Lt: "<",
+    ast.LtE: "<=",
+    ast.Gt: ">",
+    ast.GtE: ">=",
+})
+COMPARISON_SIGNS: Mapping[Comparison, str] = MappingProxyType({
+    "==": "=",
+    "!=": "≠",
+    "<": "<",
+    "<=": "≤",
+    ">": ">",
+    ">=": "≥",
+})
+"""How the comparisons read (form labels, step names)."""
+
+
+class FilterCompare(base.Op):
+    """`df[df["price"] >= 12.5]`: rows whose value compares with one value.
+
+    Missing values as in pandas: in Arrow columns a comparison with them is missing, so their
+    rows are dropped (also for `!=`; "Filter by values" with "Keep the other rows" keeps
+    them); in NumPy and category columns `!=` is true for them.
+    """
+
+    id = "filter_compare"
+    title = _("Filter by comparison")
+    description = _(
+        "Keep the rows whose value in a column is equal to, different from, less or greater "
+        "than a value (numbers, text, dates, times, durations)."
+    )
+    category = categories.FILTER
+    icon = "mdi.code-greater-than-or-equal"
+
+    class Params(_TypedValues):
+        column: str = _column_field()
+        comparison: Comparison = Field(
+            "==",
+            title=N_("Comparison"),
+            json_schema_extra={"mapping": dict(COMPARISON_SIGNS)},
+        )
+        value: scalars.Scalar = Field(title=N_("Value"))
+        value_type: scalars.ValueType = scalars.value_type_field()
+
+    @classmethod
+    def imports_for(cls, params: Params) -> tuple[str, ...]:
+        return (*cls.imports, *scalars.imports(params.value_type))
+
+    @classmethod
+    def _mask(cls, params: Params, frame: Frame) -> pd.Series:
+        value = scalars.python_value(params.value, params.value_type)
+        return COMPARISONS[params.comparison](frame[params.column], value)
+
+    @classmethod
+    def apply(cls, params: Params, *inputs: Frame) -> Frame:
+        return _filtered(inputs[0], cls._mask(params, inputs[0]))
+
+    @classmethod
+    def apply_head(cls, params: Params, n: int, *inputs: Frame) -> Frame | None:
+        frame = inputs[0]
+        return frames.mask_head(frame, cls._mask(params, frame), n)
+
+    @classmethod
+    def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
+        frame = inputs[0]
+        column = f"{frame}[{base.literal(params.column)}]"
+        value = scalars.code(params.value, params.value_type)
+        return f"{output} = {frame}[{column} {params.comparison} {value}]"
+
+    @classmethod
+    def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
+        assign = base.assignment(stmt)
+        if assign is None:
             return None
-        params = cls.Params(column=column, values=values, invert=invert)
+        output, value = assign
+        found = _frame_mask(value, bound)
+        if found is None:
+            return None
+        frame, mask = found
+        if not (
+            isinstance(mask, ast.Compare)
+            and len(mask.ops) == 1
+            and type(mask.ops[0]) in _AST_COMPARISONS
+            and (column := _column_of(mask.left, frame)) is not None
+        ):
+            return None
+        try:
+            typed, value_type = scalars.from_node(mask.comparators[0])
+        except ValueError:
+            return None
+        params = cls.Params(
+            column=column,
+            comparison=_AST_COMPARISONS[type(mask.ops[0])],
+            value=typed,
+            value_type=value_type,
+        )
+        return base.Match(params, (frame,), output)
+
+
+type Inclusive = Literal["both", "neither", "left", "right"]
+
+
+class FilterBetween(base.Op):
+    """`df[df["price"].between(3, 12.5)]`: rows whose value lies in a range."""
+
+    id = "filter_between"
+    title = _("Filter by range")
+    description = _(
+        "Keep the rows whose value in a column lies between two values "
+        "(numbers, text, dates, times, durations)."
+    )
+    category = categories.FILTER
+    icon = "mdi.arrow-expand-horizontal"
+
+    class Params(_TypedValues):
+        column: str = _column_field()
+        left: scalars.Scalar = Field(title=N_("From"))
+        right: scalars.Scalar = Field(title=N_("To"))
+        inclusive: Inclusive = Field(
+            "both",
+            title=N_("Include"),
+            json_schema_extra={
+                "mapping": {
+                    "both": N_("both ends"),
+                    "left": N_("only the start"),
+                    "right": N_("only the end"),
+                    "neither": N_("neither end"),
+                },
+            },
+        )
+        value_type: scalars.ValueType = scalars.value_type_field()
+
+    @classmethod
+    def imports_for(cls, params: Params) -> tuple[str, ...]:
+        return (*cls.imports, *scalars.imports(params.value_type))
+
+    @classmethod
+    def _mask(cls, params: Params, frame: Frame) -> pd.Series:
+        left, right = (
+            scalars.python_value(v, params.value_type) for v in (params.left, params.right)
+        )
+        return frame[params.column].between(left, right, inclusive=params.inclusive)
+
+    @classmethod
+    def apply(cls, params: Params, *inputs: Frame) -> Frame:
+        return _filtered(inputs[0], cls._mask(params, inputs[0]))
+
+    @classmethod
+    def apply_head(cls, params: Params, n: int, *inputs: Frame) -> Frame | None:
+        frame = inputs[0]
+        return frames.mask_head(frame, cls._mask(params, frame), n)
+
+    @classmethod
+    def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
+        frame = inputs[0]
+        args = [scalars.code(v, params.value_type) for v in (params.left, params.right)]
+        kwargs = {} if params.inclusive == "both" else {"inclusive": params.inclusive}
+        func = f"{frame}[{base.literal(params.column)}].between"
+        mask = base.format_call(func, args, kwargs, len(output) + len(frame) + 4)
+        return f"{output} = {frame}[{mask}]"
+
+    @classmethod
+    def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
+        assign = base.assignment(stmt)
+        if assign is None:
+            return None
+        output, value = assign
+        found = _frame_mask(value, bound)
+        if found is None:
+            return None
+        frame, mask = found
+        if not (
+            isinstance(mask, ast.Call)
+            and isinstance(mask.func, ast.Attribute)
+            and mask.func.attr == "between"
+            and (column := _column_of(mask.func.value, frame)) is not None
+            and len(mask.args) == 2  # noqa: PLR2004
+        ):
+            return None
+        options: dict[str, Any] = {}
+        for kw in mask.keywords:
+            if kw.arg != "inclusive" or not isinstance(kw.value, ast.Constant):
+                return None
+            options["inclusive"] = kw.value.value
+        try:
+            values, value_type = scalars.from_nodes(mask.args)
+        except ValueError:
+            return None
+        params = cls.Params(
+            column=column,
+            left=values[0],
+            right=values[1],
+            value_type=value_type,
+            **options,
+        )
         return base.Match(params, (frame,), output)
 
 

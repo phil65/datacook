@@ -10,7 +10,7 @@ can be replayed, branched or exported as a Python script.
 standalone binaries on GitHub releases. The rebuild of the old app (plan: owner's OSS workspace,
 `DATACOOK_PLAN.md`, "Status and next steps" at its top) is done: a Qt-free engine (tree of typed
 op records, code generated from them and parsed back, frames materialized on demand) with a Qt
-app on top (prettyqt + cutepandas). 105 ops, recipes, plots, IPython console, an MCP server
+app on top (prettyqt + cutepandas). 107 ops, recipes, plots, IPython console, an MCP server
 (headless and in the app, WP6.2), the in-app agent dock (WP6.3: any ACP agent, DataCook's tools
 over MCP-over-ACP). Open: the open groups of the feature inventory (O4 group browser, O5 editing in
 views, O10-O12 autosave / settings / window layout).
@@ -42,6 +42,9 @@ feature without a row saying where it went or which owner decision dropped it. O
     ops; `sources` are readers (`n_inputs = 0`, `extensions`, `format_id`, default
     `dtype_backend="pyarrow"`). Missing-value policy (null vs NaN): `ops/missing.py`
     docstring.
+  - `ops/scalars.py`: typed values in params (`value_type`: plain literal or the text of a
+    date / time / duration; code `pd.Timestamp("...")`, `datetime.date(y, m, d)`, ...; values
+    from cells via `from_python`): "Filter by values / comparison / range" (`ops/rows.py`).
   - `ops/{strings,dates,timeseries}.py`: text, date / time and time series ops. Column-wise
     ops derive from `ops/series.py`: `ColumnOp` is the one per-column base (columns from
     `columns` or a single `column`, one `df.assign(...)` per step, results replace the
@@ -115,7 +118,7 @@ feature without a row saying where it went or which owner decision dropped it. O
   / `PreviewController` (the "current" / "preview" `ViewSlot`s, `slots.py`). Docks register
   through `uimodules.py` (`DOCKS` / `install()` in their own module, nothing shared to
   edit); `mainwindow.py` is the shell. Qt-free: `protocols`, `settings`, `trust`, `pins`,
-  `eventqueue`, `jobs`, `testing` (`FakeSession`). Memory invariant: views hold full frames
+  `eventqueue`, `jobs`, `cellactions` (the data view's cell menu entries), `testing` (`FakeSession`). Memory invariant: views hold full frames
   only of pinned nodes (`app.held_ids() <= app.pins.pinned_ids()`). Docks in `docks/`
   (`tables`, `nodetree`, `dataview`, `params`, `schema`, `code`, `messages`, `recipes`, `plots`: pyqtgraph from
   the extra `plots` or fastplotlib on the GPU from `gpuplots` (`widgets/plotbackends.py`), `console`: IPython in its own process, extra `console`), widgets in

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: 1.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 10:28+0100\n"
+"POT-Creation-Date: 2026-12-15 11:04+0100\n"
 "PO-Revision-Date: 2026-11-25 12:00+0100\n"
 "Last-Translator: Philipp Temminghoff <philipptemminghoff@gmail.com>\n"
 "Language-Team: Philipp Temminghoff <philipptemminghoff@gmail.com>\n"
@@ -247,7 +247,7 @@ msgstr "Agent hat einen Schritt geändert"
 msgid "Agent changed {count} steps"
 msgstr "Agent hat {count} Schritte geändert"
 
-#: datacook/app/agentchat.py:804 datacook/engine/ops/rows.py:259
+#: datacook/app/agentchat.py:804 datacook/engine/ops/rows.py:265
 msgid "Keep"
 msgstr "Behalten"
 
@@ -475,23 +475,167 @@ msgstr "Agenten (Claude Code, …) Schritte in diesem Projekt erstellen lassen"
 msgid "Agents"
 msgstr "Agenten"
 
-#: datacook/app/application.py:120
+#: datacook/app/application.py:128
 msgid "Language"
 msgstr "Sprache"
 
-#: datacook/app/application.py:121
+#: datacook/app/application.py:129
 msgid "System default"
 msgstr "Systemstandard"
 
-#: datacook/app/application.py:157
+#: datacook/app/application.py:165
 #, python-brace-format
 msgid "{path} is a folder: open the files in it instead"
 msgstr "{path} ist ein Ordner: bitte die Dateien darin öffnen"
 
-#: datacook/app/application.py:169
+#: datacook/app/application.py:177
 #, python-brace-format
 msgid "Only one project can be open: opening {path}"
 msgstr "Es kann nur ein Projekt offen sein: {path} wird geöffnet"
+
+#: datacook/app/cellactions.py:123
+#, python-brace-format
+msgid "Keep rows where {column} is missing"
+msgstr "Zeilen behalten, in denen {column} fehlt"
+
+#: datacook/app/cellactions.py:126
+#, python-brace-format
+msgid "{column} is missing"
+msgstr "{column} fehlt"
+
+#: datacook/app/cellactions.py:130
+#, python-brace-format
+msgid "Remove rows where {column} is missing"
+msgstr "Zeilen entfernen, in denen {column} fehlt"
+
+#: datacook/app/cellactions.py:133
+#, python-brace-format
+msgid "{column} is not missing"
+msgstr "{column} fehlt nicht"
+
+#: datacook/app/cellactions.py:157
+#, python-brace-format
+msgid "Keep rows with these {n} values"
+msgstr "Zeilen mit diesen {n} Werten behalten"
+
+#: datacook/app/cellactions.py:160
+#, python-brace-format
+msgid "{column} is one of {values}"
+msgstr "{column} ist einer von {values}"
+
+#: datacook/app/cellactions.py:164
+#, python-brace-format
+msgid "Remove rows with these {n} values"
+msgstr "Zeilen mit diesen {n} Werten entfernen"
+
+#: datacook/app/cellactions.py:167
+#, python-brace-format
+msgid "{column} is none of {values}"
+msgstr "{column} ist keiner von {values}"
+
+#: datacook/app/cellactions.py:175
+msgid "Keep rows with this category"
+msgstr "Zeilen mit dieser Kategorie behalten"
+
+#: datacook/app/cellactions.py:175
+#
+msgid "Keep rows with this value"
+msgstr "Zeilen mit diesem Wert behalten"
+
+#: datacook/app/cellactions.py:183
+#
+msgid "Remove rows with this category"
+msgstr "Zeilen mit dieser Kategorie entfernen"
+
+#: datacook/app/cellactions.py:185
+#
+msgid "Remove rows with this value"
+msgstr "Zeilen mit diesem Wert entfernen"
+
+#: datacook/app/cellactions.py:227
+#, python-brace-format
+msgid "Keep rows where {column} is between {low} and {high}"
+msgstr "Zeilen behalten, in denen {column} zwischen {low} und {high} liegt"
+
+#: datacook/app/cellactions.py:240
+#, python-brace-format
+msgid "Keep rows where {column} ≥ {value} (as minimum)"
+msgstr "Zeilen behalten, in denen {column} ≥ {value} (als Minimum)"
+
+#: datacook/app/cellactions.py:241
+#, python-brace-format
+msgid "Keep rows where {column} ≤ {value} (as maximum)"
+msgstr "Zeilen behalten, in denen {column} ≤ {value} (als Maximum)"
+
+#: datacook/app/cellactions.py:242
+#, python-brace-format
+msgid "Keep rows where {column} > {value}"
+msgstr "Zeilen behalten, in denen {column} > {value}"
+
+#: datacook/app/cellactions.py:243
+#, python-brace-format
+msgid "Keep rows where {column} < {value}"
+msgstr "Zeilen behalten, in denen {column} < {value}"
+
+#: datacook/app/cellactions.py:275
+#, python-brace-format
+msgid "Keep rows on {day}"
+msgstr "Zeilen vom {day} behalten"
+
+#: datacook/app/cellactions.py:280
+#, python-brace-format
+msgid "{column} on {day}"
+msgstr "{column} am {day}"
+
+#: datacook/app/cellactions.py:284
+#, python-brace-format
+msgid "Keep rows from {day} on"
+msgstr "Zeilen ab dem {day} behalten"
+
+#: datacook/app/cellactions.py:289
+#, python-brace-format
+msgid "{column} from {day}"
+msgstr "{column} ab {day}"
+
+#: datacook/app/cellactions.py:293
+#, python-brace-format
+msgid "Keep rows until {day} (inclusive)"
+msgstr "Zeilen bis einschließlich {day} behalten"
+
+#: datacook/app/cellactions.py:298
+#, python-brace-format
+msgid "{column} until {day}"
+msgstr "{column} bis {day}"
+
+#: datacook/app/cellactions.py:314
+#, python-brace-format
+msgid "Keep rows where {column} contains…"
+msgstr "Zeilen behalten, in denen {column} … enthält"
+
+#: datacook/app/cellactions.py:321
+#, python-brace-format
+msgid "Keep rows where {column} starts with…"
+msgstr "Zeilen behalten, in denen {column} mit … beginnt"
+
+#: datacook/app/cellactions.py:332
+#
+msgid "Rename category…"
+msgstr "Kategorie umbenennen…"
+
+#: datacook/app/cellactions.py:342
+#
+msgid "Replace this value…"
+msgstr "Diesen Wert ersetzen…"
+
+#: datacook/app/cellactions.py:361
+#, python-brace-format
+msgid "Fill missing values in {column} with {value}"
+msgstr "Fehlende Werte in {column} mit {value} füllen"
+
+#: datacook/app/cellactions.py:366
+#, python-brace-format
+msgid "{column}: missing → {value}"
+msgstr "{column}: fehlend → {value}"
 
 #: datacook/app/controllers/command.py:63
 msgid "Add step"
@@ -864,144 +1008,159 @@ msgstr "Konsole"
 msgid "Send to console"
 msgstr "An Konsole senden"
 
-#: datacook/app/docks/dataview.py:260
+#: datacook/app/docks/dataview.py:300
 #, python-brace-format
 msgid "Could not add the sort step: {error}"
 msgstr "Sortierschritt konnte nicht hinzugefügt werden: {error}"
 
-#: datacook/app/docks/dataview.py:268
+#: datacook/app/docks/dataview.py:308
 msgid "Sort ascending (display only)"
 msgstr "Aufsteigend sortieren (nur Anzeige)"
 
-#: datacook/app/docks/dataview.py:270
+#: datacook/app/docks/dataview.py:310
 msgid "Sort descending (display only)"
 msgstr "Absteigend sortieren (nur Anzeige)"
 
-#: datacook/app/docks/dataview.py:272
+#: datacook/app/docks/dataview.py:312
 msgid "Clear display sort"
 msgstr "Anzeigesortierung aufheben"
 
-#: datacook/app/docks/dataview.py:279 datacook/app/docks/dataview.py:517
+#: datacook/app/docks/dataview.py:319 datacook/app/docks/dataview.py:674
 msgid "Add as sort step"
 msgstr "Als Sortierschritt hinzufügen"
 
-#: datacook/app/docks/dataview.py:284 datacook/app/docks/dataview.py:551
+#: datacook/app/docks/dataview.py:324 datacook/app/docks/dataview.py:726
 msgid "Colour numbers by value"
 msgstr "Zahlen nach Wert einfärben"
 
-#: datacook/app/docks/dataview.py:334
+#: datacook/app/docks/dataview.py:410
+#
+msgid "Copy value"
+msgstr "Wert kopieren"
+
+#: datacook/app/docks/dataview.py:415
+#
+msgid "Copy selection"
+msgstr "Auswahl kopieren"
+
+#: datacook/app/docks/dataview.py:447
+#, python-brace-format
+msgid "Could not add the step: {error}"
+msgstr "Der Schritt konnte nicht hinzugefügt werden: {error}"
+
+#: datacook/app/docks/dataview.py:491
 msgid "No step selected"
 msgstr "Kein Schritt ausgewählt"
 
-#: datacook/app/docks/dataview.py:335
+#: datacook/app/docks/dataview.py:492
 msgid "Open a data file or select a step in the tree."
 msgstr "Eine Datendatei öffnen oder einen Schritt im Baum auswählen."
 
-#: datacook/app/docks/dataview.py:338
+#: datacook/app/docks/dataview.py:495
 msgid "No preview"
 msgstr "Keine Vorschau"
 
-#: datacook/app/docks/dataview.py:340
+#: datacook/app/docks/dataview.py:497
 msgid "Computing…"
 msgstr "Wird berechnet…"
 
-#: datacook/app/docks/dataview.py:342
+#: datacook/app/docks/dataview.py:499
 msgid "Recomputing…"
 msgstr "Wird neu berechnet…"
 
-#: datacook/app/docks/dataview.py:345
+#: datacook/app/docks/dataview.py:502
 msgid "Not in memory"
 msgstr "Nicht im Speicher"
 
-#: datacook/app/docks/dataview.py:347
+#: datacook/app/docks/dataview.py:504
 msgid "Recompute"
 msgstr "Neu berechnen"
 
-#: datacook/app/docks/dataview.py:359
+#: datacook/app/docks/dataview.py:516
 msgid "Failed"
 msgstr "Fehlgeschlagen"
 
-#: datacook/app/docks/dataview.py:359
+#: datacook/app/docks/dataview.py:516
 #, python-brace-format
 msgid "Step {name} failed"
 msgstr "Schritt {name} fehlgeschlagen"
 
-#: datacook/app/docks/dataview.py:363 datacook/app/docks/dataview.py:379
+#: datacook/app/docks/dataview.py:520 datacook/app/docks/dataview.py:536
 msgid "Go to step"
 msgstr "Zum Schritt"
 
-#: datacook/app/docks/dataview.py:364 datacook/app/widgets/agentsetup.py:306
+#: datacook/app/docks/dataview.py:521 datacook/app/widgets/agentsetup.py:306
 msgid "Retry"
 msgstr "Erneut versuchen"
 
-#: datacook/app/docks/dataview.py:370
+#: datacook/app/docks/dataview.py:527
 msgid "This step runs code from the file. Check the code before it runs."
 msgstr ""
 "Dieser Schritt führt Code aus der Datei aus. Den Code prüfen, bevor er läuft."
 
-#: datacook/app/docks/dataview.py:373
+#: datacook/app/docks/dataview.py:530
 #, python-brace-format
 msgid "Step {name} runs code from the file. Check the code before it runs."
 msgstr ""
 "Schritt {name} führt Code aus der Datei aus. Den Code prüfen, bevor er läuft."
 
-#: datacook/app/docks/dataview.py:376
+#: datacook/app/docks/dataview.py:533
 msgid "Check code…"
 msgstr "Code prüfen…"
 
-#: datacook/app/docks/dataview.py:380 datacook/app/docks/nodetree.py:56
+#: datacook/app/docks/dataview.py:537 datacook/app/docks/nodetree.py:56
 msgid "Code not run yet"
 msgstr "Code noch nicht ausgeführt"
 
-#: datacook/app/docks/dataview.py:390
+#: datacook/app/docks/dataview.py:547
 msgid "Last known shape: {rows:,} rows × {columns} columns"
 msgstr "Zuletzt bekannte Größe: {rows:,} Zeilen × {columns} Spalten"
 
-#: datacook/app/docks/dataview.py:419
+#: datacook/app/docks/dataview.py:576
 msgid "Preview — not applied yet"
 msgstr "Vorschau — noch nicht angewendet"
 
-#: datacook/app/docks/dataview.py:424
+#: datacook/app/docks/dataview.py:581
 #, python-brace-format
 msgid "first {rows} rows"
 msgstr "erste {rows} Zeilen"
 
-#: datacook/app/docks/dataview.py:435
+#: datacook/app/docks/dataview.py:592
 msgid "Sorting…"
 msgstr "Wird sortiert…"
 
-#: datacook/app/docks/dataview.py:439
+#: datacook/app/docks/dataview.py:596
 #, python-brace-format
 msgid "Sorted by {column} {arrow} (display only)"
 msgstr "Sortiert nach {column} {arrow} (nur Anzeige)"
 
-#: datacook/app/docks/dataview.py:494
+#: datacook/app/docks/dataview.py:651
 #, python-brace-format
 msgid "Sorting failed: {error}"
 msgstr "Sortieren fehlgeschlagen: {error}"
 
-#: datacook/app/docks/dataview.py:513 datacook/app/docks/params.py:341
+#: datacook/app/docks/dataview.py:670 datacook/app/docks/params.py:341
 msgid "Apply"
 msgstr "Anwenden"
 
-#: datacook/app/docks/dataview.py:514 datacook/app/docks/params.py:342
+#: datacook/app/docks/dataview.py:671 datacook/app/docks/params.py:342
 msgid "Apply the step (Enter)"
 msgstr "Schritt anwenden (Eingabe)"
 
-#: datacook/app/docks/dataview.py:515 datacook/app/docks/params.py:263
+#: datacook/app/docks/dataview.py:672 datacook/app/docks/params.py:263
 #: datacook/app/docks/params.py:343
 msgid "Discard"
 msgstr "Verwerfen"
 
-#: datacook/app/docks/dataview.py:516 datacook/app/docks/params.py:344
+#: datacook/app/docks/dataview.py:673 datacook/app/docks/params.py:344
 msgid "Discard the changes (Esc)"
 msgstr "Änderungen verwerfen (Esc)"
 
-#: datacook/app/docks/dataview.py:518 datacook/app/docks/messages.py:327
+#: datacook/app/docks/dataview.py:675 datacook/app/docks/messages.py:327
 msgid "Clear"
 msgstr "Leeren"
 
-#: datacook/app/docks/dataview.py:560
+#: datacook/app/docks/dataview.py:735
 msgid "Data"
 msgstr "Daten"
 
@@ -1512,8 +1671,8 @@ msgid "Nulls"
 msgstr "Fehlwerte"
 
 #: datacook/app/docks/schema.py:59 datacook/engine/categories.py:18
-#: datacook/engine/ops/rows.py:197 datacook/engine/ops/rows.py:212
-#: datacook/engine/ops/rows.py:424 datacook/engine/ops/timeseries.py:624
+#: datacook/engine/ops/rows.py:203 datacook/engine/ops/rows.py:218
+#: datacook/engine/ops/rows.py:430 datacook/engine/ops/timeseries.py:624
 #: datacook/engine/ops/timeseries.py:638 datacook/engine/ops/timeseries.py:651
 #: datacook/engine/plots/kinds.py:694
 msgid "Rows"
@@ -1541,6 +1700,7 @@ msgstr "Std.-Abw."
 
 #: datacook/app/docks/schema.py:65 datacook/app/widgets/columnchooser.py:281
 #: datacook/app/widgets/columnchooser.py:369 datacook/engine/ops/missing.py:53
+#: datacook/engine/ops/rows.py:680
 msgid "Value"
 msgstr "Wert"
 
@@ -1569,8 +1729,8 @@ msgstr "Eine Spalte auswählen, um ihre Statistik zu sehen."
 #: datacook/engine/ops/columns.py:33 datacook/engine/ops/columns.py:74
 #: datacook/engine/ops/columns.py:109 datacook/engine/ops/combine.py:192
 #: datacook/engine/ops/estimators.py:78 datacook/engine/ops/missing.py:39
-#: datacook/engine/ops/missing.py:255 datacook/engine/ops/rows.py:92
-#: datacook/engine/ops/rows.py:257 datacook/engine/ops/rows.py:426
+#: datacook/engine/ops/missing.py:255 datacook/engine/ops/rows.py:98
+#: datacook/engine/ops/rows.py:263 datacook/engine/ops/rows.py:432
 #: datacook/engine/ops/series.py:251 datacook/engine/ops/sources.py:740
 #: datacook/engine/ops/sources.py:792 datacook/engine/ops/sources.py:1585
 #: datacook/engine/ops/timeseries.py:669 datacook/engine/ops/values.py:144
@@ -1908,7 +2068,7 @@ msgstr "(Noch) keine Spalte der Eingabe"
 #: datacook/app/widgets/columnchooser.py:281
 #: datacook/app/widgets/columnchooser.py:369
 #: datacook/engine/ops/categorical.py:22 datacook/engine/ops/combine.py:264
-#: datacook/engine/ops/dates.py:114 datacook/engine/ops/rows.py:500
+#: datacook/engine/ops/dates.py:114 datacook/engine/ops/rows.py:522
 #: datacook/engine/ops/strings.py:196 datacook/engine/ops/strings.py:369
 #: datacook/engine/ops/strings.py:423 datacook/engine/ops/timeseries.py:417
 #: datacook/engine/plots/kinds.py:471
@@ -2371,7 +2531,7 @@ msgstr "Maschinelles Lernen"
 msgid "Text"
 msgstr "Text"
 
-#: datacook/engine/categories.py:28
+#: datacook/engine/categories.py:28 datacook/engine/ops/scalars.py:59
 msgid "Date and time"
 msgstr "Datum und Zeit"
 
@@ -2849,7 +3009,7 @@ msgstr "Spalten sortieren"
 msgid "Order the columns by name."
 msgstr "Die Spalten nach Namen sortieren."
 
-#: datacook/engine/ops/columns.py:203 datacook/engine/ops/rows.py:94
+#: datacook/engine/ops/columns.py:203 datacook/engine/ops/rows.py:100
 #: datacook/engine/ops/stats.py:253 datacook/engine/ops/stats.py:370
 msgid "Ascending"
 msgstr "Aufsteigend"
@@ -3226,7 +3386,7 @@ msgstr "z. B. 1s, 15min, 1h, 1D"
 msgid "Transformer"
 msgstr "Transformierer"
 
-#: datacook/engine/ops/estimators.py:93 datacook/engine/ops/rows.py:97
+#: datacook/engine/ops/estimators.py:93 datacook/engine/ops/rows.py:103
 msgid "Algorithm"
 msgstr "Algorithmus"
 
@@ -3438,8 +3598,8 @@ msgstr "Zeilen entfernen, die fehlende Werte enthalten."
 msgid "Drop if"
 msgstr "Entfernen wenn"
 
-#: datacook/engine/ops/missing.py:257 datacook/engine/ops/rows.py:99
-#: datacook/engine/ops/rows.py:260 datacook/engine/ops/rows.py:571
+#: datacook/engine/ops/missing.py:257 datacook/engine/ops/rows.py:105
+#: datacook/engine/ops/rows.py:266 datacook/engine/ops/rows.py:839
 msgid "Reset index"
 msgstr "Index zurücksetzen"
 
@@ -3599,44 +3759,44 @@ msgstr ""
 msgid "Empty: the row numbers."
 msgstr "Leer: die Zeilennummern."
 
-#: datacook/engine/ops/rows.py:25
+#: datacook/engine/ops/rows.py:31
 msgid "Filter rows"
 msgstr "Zeilen filtern"
 
-#: datacook/engine/ops/rows.py:26
+#: datacook/engine/ops/rows.py:32
 msgid "Keep the rows for which an expression is true (pandas query syntax)."
 msgstr ""
 "Die Zeilen behalten, für die ein Ausdruck wahr ist (pandas-query-Syntax)."
 
-#: datacook/engine/ops/rows.py:34
+#: datacook/engine/ops/rows.py:40
 msgid "Expression"
 msgstr "Ausdruck"
 
-#: datacook/engine/ops/rows.py:84
+#: datacook/engine/ops/rows.py:90
 msgid "Sort rows"
 msgstr "Zeilen sortieren"
 
-#: datacook/engine/ops/rows.py:85
+#: datacook/engine/ops/rows.py:91
 msgid "Sort rows by one or more columns."
 msgstr "Zeilen nach einer oder mehreren Spalten sortieren."
 
-#: datacook/engine/ops/rows.py:95 datacook/engine/ops/stats.py:369
+#: datacook/engine/ops/rows.py:101 datacook/engine/ops/stats.py:369
 msgid "Missing values"
 msgstr "Fehlende Werte"
 
-#: datacook/engine/ops/rows.py:189
+#: datacook/engine/ops/rows.py:195
 msgid "First rows"
 msgstr "Erste Zeilen"
 
-#: datacook/engine/ops/rows.py:190
+#: datacook/engine/ops/rows.py:196
 msgid "Keep the first n rows."
 msgstr "Die ersten n Zeilen behalten."
 
-#: datacook/engine/ops/rows.py:202
+#: datacook/engine/ops/rows.py:208
 msgid "Random sample"
 msgstr "Zufallsstichprobe"
 
-#: datacook/engine/ops/rows.py:204
+#: datacook/engine/ops/rows.py:210
 msgid ""
 "Random rows (a fixed seed keeps the result stable when the node is "
 "recomputed)."
@@ -3644,62 +3804,62 @@ msgstr ""
 "Zufällige Zeilen (ein fester Startwert hält das Ergebnis bei Neuberechnung "
 "stabil)."
 
-#: datacook/engine/ops/rows.py:213
+#: datacook/engine/ops/rows.py:219
 msgid "Fraction"
 msgstr "Anteil"
 
-#: datacook/engine/ops/rows.py:214
+#: datacook/engine/ops/rows.py:220
 msgid "With replacement"
 msgstr "Mit Zurücklegen"
 
-#: datacook/engine/ops/rows.py:215
+#: datacook/engine/ops/rows.py:221
 msgid "Seed"
 msgstr "Startwert"
 
-#: datacook/engine/ops/rows.py:249
+#: datacook/engine/ops/rows.py:255
 msgid "Drop duplicates"
 msgstr "Doppelte Einträge entfernen"
 
-#: datacook/engine/ops/rows.py:250
+#: datacook/engine/ops/rows.py:256
 msgid "Remove duplicate rows (optionally compared on a subset of columns)."
 msgstr ""
 "Doppelte Zeilen entfernen (optional nur über einige Spalten verglichen)."
 
-#: datacook/engine/ops/rows.py:407
+#: datacook/engine/ops/rows.py:413
 msgid "Last rows"
 msgstr "Letzte Zeilen"
 
-#: datacook/engine/ops/rows.py:408
+#: datacook/engine/ops/rows.py:414
 msgid "Keep the last n rows."
 msgstr "Die letzten n Zeilen behalten."
 
-#: datacook/engine/ops/rows.py:416
+#: datacook/engine/ops/rows.py:422
 msgid "Largest values"
 msgstr "Größte Werte"
 
-#: datacook/engine/ops/rows.py:417
+#: datacook/engine/ops/rows.py:423
 msgid "Keep the n rows with the largest values in the given columns."
 msgstr ""
 "Die n Zeilen mit den größten Werten in den angegebenen Spalten behalten."
 
-#: datacook/engine/ops/rows.py:428 datacook/engine/ops/stats.py:367
+#: datacook/engine/ops/rows.py:434 datacook/engine/ops/stats.py:367
 msgid "Ties"
 msgstr "Gleichstände"
 
-#: datacook/engine/ops/rows.py:434
+#: datacook/engine/ops/rows.py:440
 msgid "Smallest values"
 msgstr "Kleinste Werte"
 
-#: datacook/engine/ops/rows.py:435
+#: datacook/engine/ops/rows.py:441
 msgid "Keep the n rows with the smallest values in the given columns."
 msgstr ""
 "Die n Zeilen mit den kleinsten Werten in den angegebenen Spalten behalten."
 
-#: datacook/engine/ops/rows.py:442
+#: datacook/engine/ops/rows.py:448
 msgid "Slice rows"
 msgstr "Zeilenbereich"
 
-#: datacook/engine/ops/rows.py:444
+#: datacook/engine/ops/rows.py:450
 msgid ""
 "Keep rows by position: from start (inclusive) to stop (exclusive), every n-"
 "th row."
@@ -3707,47 +3867,156 @@ msgstr ""
 "Zeilen nach Position behalten: von Start (einschließlich) bis Ende "
 "(ausschließlich), jede n-te Zeile."
 
-#: datacook/engine/ops/rows.py:450 datacook/engine/ops/strings.py:92
+#: datacook/engine/ops/rows.py:456 datacook/engine/ops/strings.py:92
 msgid "Start"
 msgstr "Start"
 
-#: datacook/engine/ops/rows.py:451 datacook/engine/ops/strings.py:93
+#: datacook/engine/ops/rows.py:457 datacook/engine/ops/strings.py:93
 msgid "Stop"
 msgstr "Ende"
 
-#: datacook/engine/ops/rows.py:452
+#: datacook/engine/ops/rows.py:458
 msgid "Every n-th row"
 msgstr "Jede n-te Zeile"
 
-#: datacook/engine/ops/rows.py:494
+#: datacook/engine/ops/rows.py:557
 msgid "Filter by values"
 msgstr "Nach Werten filtern"
 
-#: datacook/engine/ops/rows.py:495
+#: datacook/engine/ops/rows.py:558
 msgid "Keep the rows whose value in a column is one of the given values."
 msgstr ""
 "Die Zeilen behalten, deren Wert in einer Spalte einer der angegebenen Werte "
 "ist."
 
-#: datacook/engine/ops/rows.py:501 datacook/engine/ops/values.py:223
+#: datacook/engine/ops/rows.py:564 datacook/engine/ops/values.py:223
 #: datacook/engine/plots/kinds.py:156 datacook/engine/plots/kinds.py:594
 msgid "Values"
 msgstr "Werte"
 
-#: datacook/engine/ops/rows.py:502 datacook/engine/ops/strings.py:197
+#: datacook/engine/ops/rows.py:565 datacook/engine/ops/strings.py:197
 msgid "Keep the other rows"
 msgstr "Die übrigen Zeilen behalten"
 
-#: datacook/engine/ops/rows.py:572
+#: datacook/engine/ops/rows.py:665
+#
+msgid "Filter by comparison"
+msgstr "Nach Vergleich filtern"
+
+#: datacook/engine/ops/rows.py:667
+msgid ""
+"Keep the rows whose value in a column is equal to, different from, less or "
+"greater than a value (numbers, text, dates, times, durations)."
+msgstr "Die Zeilen behalten, deren Wert in einer Spalte gleich, ungleich, kleiner oder größer als ein Wert ist (Zahlen, Text, Datumsangaben, Uhrzeiten, Dauern)."
+
+#: datacook/engine/ops/rows.py:677
+#
+msgid "Comparison"
+msgstr "Vergleich"
+
+#: datacook/engine/ops/rows.py:745
+#
+msgid "Filter by range"
+msgstr "Nach Bereich filtern"
+
+#: datacook/engine/ops/rows.py:747
+#
+msgid ""
+"Keep the rows whose value in a column lies between two values (numbers, "
+"text, dates, times, durations)."
+msgstr "Die Zeilen behalten, deren Wert in einer Spalte zwischen zwei Werten liegt (Zahlen, Text, Datumsangaben, Uhrzeiten, Dauern)."
+
+#: datacook/engine/ops/rows.py:755
+#
+msgid "From"
+msgstr "Von"
+
+#: datacook/engine/ops/rows.py:756
+#
+msgid "To"
+msgstr "Bis"
+
+#: datacook/engine/ops/rows.py:759 datacook/engine/ops/stats.py:144
+msgid "Include"
+msgstr "Inkludieren"
+
+#: datacook/engine/ops/rows.py:762
+#
+msgid "both ends"
+msgstr "beide Enden"
+
+#: datacook/engine/ops/rows.py:763
+#
+msgid "only the start"
+msgstr "nur den Anfang"
+
+#: datacook/engine/ops/rows.py:764
+#
+msgid "only the end"
+msgstr "nur das Ende"
+
+#: datacook/engine/ops/rows.py:765
+#
+msgid "neither end"
+msgstr "keines der Enden"
+
+#: datacook/engine/ops/rows.py:840
 msgid ""
 "Number the rows 0, 1, 2, ...; the old index becomes columns or is dropped."
 msgstr ""
 "Die Zeilen mit 0, 1, 2, ... nummerieren; der alte Index wird zu Spalten oder "
 "entfernt."
 
-#: datacook/engine/ops/rows.py:578
+#: datacook/engine/ops/rows.py:846
 msgid "Drop the old index"
 msgstr "Alten Index entfernen"
+
+#: datacook/engine/ops/scalars.py:39
+#
+msgid "Enter a date and time, e.g. 2024-03-01 12:00."
+msgstr "Datum und Uhrzeit eingeben, z. B. 2024-03-01 12:00."
+
+#: datacook/engine/ops/scalars.py:40
+#
+msgid "Enter a date, e.g. 2024-03-01."
+msgstr "Ein Datum eingeben, z. B. 2024-03-01."
+
+#: datacook/engine/ops/scalars.py:41
+msgid "Enter a time of day, e.g. 12:30."
+msgstr "Eine Uhrzeit eingeben, z. B. 12:30."
+
+#: datacook/engine/ops/scalars.py:42
+msgid "Enter a duration, e.g. 1 days 02:00:00."
+msgstr "Eine Dauer eingeben, z. B. 1 days 02:00:00."
+
+#: datacook/engine/ops/scalars.py:51
+#
+msgid "Type of the values"
+msgstr "Typ der Werte"
+
+#: datacook/engine/ops/scalars.py:53
+msgid ""
+"Dates, times and durations are written as text, e.g. 2024-03-01 12:00, 12:30 "
+"or 1 days 02:00:00."
+msgstr "Datumsangaben, Uhrzeiten und Dauern werden als Text geschrieben, z. B. 2024-03-01 12:00, 12:30 oder 1 days 02:00:00."
+
+#: datacook/engine/ops/scalars.py:58
+msgid "As written (number, text, true / false)"
+msgstr "Wie geschrieben (Zahl, Text, true / false)"
+
+#: datacook/engine/ops/scalars.py:60
+msgid "Date"
+msgstr "Datum"
+
+#: datacook/engine/ops/scalars.py:61
+#
+msgid "Time of day"
+msgstr "Uhrzeit"
+
+#: datacook/engine/ops/scalars.py:62
+#
+msgid "Duration"
+msgstr "Dauer"
 
 #: datacook/engine/ops/sources.py:64 datacook/engine/ops/sources.py:69
 msgid "Whitespace (\\s+)"
@@ -4346,10 +4615,6 @@ msgid ""
 msgstr ""
 "Anzahl, Mittelwert, Standardabweichung, Minimum, Quartile und Maximum jeder "
 "Spalte (Textspalten: Anzahl, eindeutige Werte, häufigster Wert)."
-
-#: datacook/engine/ops/stats.py:144
-msgid "Include"
-msgstr "Inkludieren"
 
 #: datacook/engine/ops/stats.py:145
 msgid "Empty: numeric columns only (if any); all: every column."
@@ -5319,9 +5584,6 @@ msgstr ""
 #~ msgid "Remove category and assign NaN instead"
 #~ msgstr "Kategorien entfernen (Werte werden zu NaN)"
 
-#~ msgid "Remove category"
-#~ msgstr "Kategorie entfernen"
-
 #~ msgid "Set as ordered"
 #~ msgstr "Mit Reihenfolge"
 
@@ -5360,9 +5622,6 @@ msgstr ""
 
 #~ msgid "Sum"
 #~ msgstr "Summe"
-
-#~ msgid "Correlation"
-#~ msgstr "Korrelation"
 
 #~ msgid "Variance"
 #~ msgstr "Varianz"
@@ -5678,9 +5937,6 @@ msgstr ""
 #~ msgid "Filter range from dataset"
 #~ msgstr "Bereich aus Datensatz herausfiltern"
 
-#~ msgid "Filter range"
-#~ msgstr "Bereich herausfiltern"
-
 #~ msgid "Inner"
 #~ msgstr "Innen"
 
@@ -5797,9 +6053,6 @@ msgstr ""
 #~ msgid "Limit NaN filling"
 #~ msgstr "NaN-Füllen limitieren"
 
-#~ msgid "Replace with fixed value"
-#~ msgstr "Mit fixem Wert ersetzen"
-
 #~ msgid "Mode"
 #~ msgstr "Modus"
 
@@ -5811,9 +6064,6 @@ msgstr ""
 
 #~ msgid "Dense"
 #~ msgstr "Dicht"
-
-#~ msgid "Top"
-#~ msgstr "Oben"
 
 #~ msgid "Bottom"
 #~ msgstr "Unten"
@@ -5918,9 +6168,6 @@ msgstr ""
 #~ msgid "Normalize results"
 #~ msgstr "Ergebnis normalisieren"
 
-#~ msgid "Date"
-#~ msgstr "Datum"
-
 #~ msgid "Year"
 #~ msgstr "Jahr"
 
@@ -6011,9 +6258,6 @@ msgstr ""
 #~ msgid "Manual parsing"
 #~ msgstr "Manuelles Parsing"
 
-#~ msgid "Time format"
-#~ msgstr "Zeitformat"
-
 #~ msgid "Infer time format"
 #~ msgstr "Zeitformat automatisch ableiten"
 
@@ -6032,9 +6276,6 @@ msgstr ""
 
 #~ msgid "No running jobs"
 #~ msgstr "Keine aktive Jobs"
-
-#~ msgid "From file"
-#~ msgstr "Von Datei"
 
 #, fuzzy
 #~ msgid "Supported filetypes"
@@ -6279,14 +6520,6 @@ msgstr ""
 #, fuzzy
 #~ msgid "Weekly"
 #~ msgstr "Wochentag"
-
-#, fuzzy
-#~ msgid "Month end"
-#~ msgstr "Monat"
-
-#, fuzzy
-#~ msgid "Month start"
-#~ msgstr "Monat"
 
 #, fuzzy
 #~ msgid "Quarter end"
