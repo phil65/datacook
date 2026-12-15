@@ -100,7 +100,7 @@ def test_registry_launch(monkeypatch: pytest.MonkeyPatch) -> None:
     launch = asyncio.run(agentconfig.registry_launch("py"))
     assert launch == Launch(
         name="Py agent",
-        command=("uvx", "--python", "3.13", "py-agent", "acp"),
+        command=("uvx", "py-agent", "acp"),
         env={"MODE": "acp"},
         install_hint="uv (uvx)",
     )
@@ -112,82 +112,40 @@ def test_registry_launch(monkeypatch: pytest.MonkeyPatch) -> None:
         asyncio.run(agentconfig.registry_launch("node"))
 
 
-CREDENTIALS = (
-    "ANTHROPIC_API_KEY",
-    "ANTHROPIC_AUTH_TOKEN",
-    "OPENAI_API_KEY",
-    "GEMINI_API_KEY",
-    "GOOGLE_API_KEY",
-    "OPENROUTER_API_KEY",
-    "MISTRAL_API_KEY",
-    "XAI_API_KEY",
-    "GROQ_API_KEY",
-    "DEEPSEEK_API_KEY",
-    "API_KEY",
-    "openai_apikey",
-)
-
-
-def test_credential_names() -> None:
-    for name in CREDENTIALS:
-        assert agentconfig.is_api_key(name), name
-    kept = ("CLAUDE_CODE_OAUTH_TOKEN", "GITHUB_TOKEN", "HF_TOKEN", "AWS_SECRET_ACCESS_KEY")
-    for name in (*kept, "PATH", "MY_API_KEYS", "KEYAPI_KEYX"):
-        assert not agentconfig.is_api_key(name), name
-    assert agentconfig.is_login_token("CLAUDE_CODE_OAUTH_TOKEN")
-    assert not agentconfig.is_login_token("GITHUB_TOKEN")
+def test_parse_names() -> None:
     assert agentconfig.parse_names(" A, B;C  A\n") == ("A", "B", "C")
 
 
-def test_agent_environ_drops_empty_credentials() -> None:
-    environ = {
-        "ANTHROPIC_API_KEY": "",
-        "OPENAI_API_KEY": "  ",
-        "GEMINI_API_KEY": "g",
-        "CLAUDE_CODE_OAUTH_TOKEN": "",
-        "GITHUB_TOKEN": "",
-        "EMPTY": "",
-        "PATH": "/bin",
-    }
-    env = agentconfig.agent_environ(environ)
-    assert env == {"GEMINI_API_KEY": "g", "GITHUB_TOKEN": "", "EMPTY": "", "PATH": "/bin"}
-
-
-def test_agent_environ_own_login_and_drop() -> None:
+@needs_aclientp
+def test_launch_environ_applies_the_policy() -> None:
     environ = {
         "ANTHROPIC_API_KEY": "a",
-        "ANTHROPIC_AUTH_TOKEN": "t",
-        "OPENAI_API_KEY": "o",
+        "OPENAI_API_KEY": "",
+        "ANTHROPIC_BASE_URL": "https://gateway",
         "CLAUDE_CODE_OAUTH_TOKEN": "login",
-        "GITHUB_TOKEN": "gh",
+        "NODE_AUTH_TOKEN": "npm",
         "MY_VAR": "m",
-        "Path": "/bin",
+        "KEEP": "k",
     }
-    own = agentconfig.AgentEnvPolicy(own_login=True)
-    assert agentconfig.agent_environ(environ, None, own) == {
-        "CLAUDE_CODE_OAUTH_TOKEN": "login",
-        "GITHUB_TOKEN": "gh",
-        "MY_VAR": "m",
-        "Path": "/bin",
-    }
-    # the agent's own env wins over every rule
-    explicit = {"OPENAI_API_KEY": "mine", "EMPTY_API_KEY": ""}
-    policy = agentconfig.AgentEnvPolicy(own_login=True, drop=("MY_VAR", "PATH"))
-    env = agentconfig.agent_environ(environ, explicit, policy, ignore_case=False)
-    assert env["OPENAI_API_KEY"] == "mine"
-    assert env["EMPTY_API_KEY"] == ""
-    assert "MY_VAR" not in env
-    assert env["Path"] == "/bin"  # POSIX: names are case-sensitive
-    env = agentconfig.agent_environ(environ, explicit, policy, ignore_case=True)
-    assert "Path" not in env  # Windows: they are not
-    only_drop = agentconfig.AgentEnvPolicy(drop=("OPENAI_API_KEY",))
-    env = agentconfig.agent_environ(environ, None, only_drop)
-    assert "OPENAI_API_KEY" not in env
+    plain = Launch(name="x", command=("a",))
+    env = plain.environ(environ)
+    assert "OPENAI_API_KEY" not in env  # empty credentials never go through
     assert env["ANTHROPIC_API_KEY"] == "a"
+    own = {"X_API_KEY": "explicit", "MODE": "acp"}
+    assert Launch(name="x", command=("a",), env=own).environ(environ)["X_API_KEY"] == "explicit"
+    policy = agentconfig.AgentEnvPolicy(own_login=True, drop=("MY_VAR",))
+    launch = Launch(name="x", command=("a",), env=own, env_policy=policy)
+    assert launch.environ(environ) == {
+        "CLAUDE_CODE_OAUTH_TOKEN": "login",
+        "NODE_AUTH_TOKEN": "npm",
+        "KEEP": "k",
+        "MODE": "acp",  # the agent's own env, without its credentials
+    }
 
 
+@needs_aclientp
 def test_launch_carries_the_env_policy(monkeypatch: pytest.MonkeyPatch) -> None:
-    local = CustomAgent(name="L", command=("a",), env={"X_API_KEY": "explicit"})
+    local = CustomAgent(name="L", command=("a",), env={"X_MODE": "explicit"})
     remote = CustomAgent(name="R", url="wss://x")
     policy = agentconfig.AgentEnvPolicy(own_login=True, drop=("DC_TEST_DROP",))
     settings = AppSettings(
@@ -206,7 +164,7 @@ def test_launch_carries_the_env_policy(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "DC_TEST_DROP" not in env
     assert "DC_TEST_API_KEY" not in env
     assert env["DC_TEST_KEEP"] == "2"
-    assert env["X_API_KEY"] == "explicit"
+    assert env["X_MODE"] == "explicit"
     assert agentconfig.env_policy(loaded, "custom:r") == agentconfig.AgentEnvPolicy()
     assert agentconfig.is_local(loaded, "custom:l")
     assert not agentconfig.is_local(loaded, "custom:r")

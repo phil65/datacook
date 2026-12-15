@@ -313,9 +313,12 @@ class AgentSetupDialog(QtWidgets.QDialog):
         self.own_login.setToolTip(
             str(
                 _(
-                    "Variables ending in _API_KEY or _AUTH_TOKEN are not passed to the agent, "
-                    "so it uses its own login (e.g. your subscription). Login tokens such as "
-                    "CLAUDE_CODE_OAUTH_TOKEN are kept. Empty API keys are never passed."
+                    "API keys and tokens (names ending in _API_KEY, _AUTH_TOKEN, "
+                    "_ACCESS_TOKEN, ...), model provider endpoints (ANTHROPIC_BASE_URL, ...) "
+                    "and provider switches (CLAUDE_CODE_USE_BEDROCK, ...) are not passed to "
+                    "the agent, so it uses its own login (e.g. your subscription) with its "
+                    "vendor. Login tokens such as CLAUDE_CODE_OAUTH_TOKEN are kept. Empty API "
+                    "keys are never passed."
                 )
             )
         )

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: 1.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 08:10+0100\n"
+"POT-Creation-Date: 2026-12-15 08:41+0100\n"
 "PO-Revision-Date: 2026-11-25 12:00+0100\n"
 "Last-Translator: Philipp Temminghoff <philipptemminghoff@gmail.com>\n"
 "Language-Team: Philipp Temminghoff <philipptemminghoff@gmail.com>\n"
@@ -393,11 +393,11 @@ msgstr "Claude Code:"
 msgid "Other agents (MCP config, streamable HTTP):"
 msgstr "Andere Agenten (MCP-Konfiguration, Streamable HTTP):"
 
-#: datacook/app/agentserver.py:470 datacook/app/widgets/agentsetup.py:326
+#: datacook/app/agentserver.py:470 datacook/app/widgets/agentsetup.py:329
 msgid "Agents may run code"
 msgstr "Agenten dürfen Code ausführen"
 
-#: datacook/app/agentserver.py:474 datacook/app/widgets/agentsetup.py:330
+#: datacook/app/agentserver.py:474 datacook/app/widgets/agentsetup.py:333
 msgid ""
 "Custom code steps and the console run Python on this computer. Code steps of "
 "project files you have not approved stay blocked either way."
@@ -1702,46 +1702,45 @@ msgstr "Eigene Anmeldung des Agenten nutzen (keine API-Schlüssel übergeben)"
 
 #: datacook/app/widgets/agentsetup.py:316
 msgid ""
-"Variables ending in _API_KEY or _AUTH_TOKEN are not passed to the agent, so "
-"it uses its own login (e.g. your subscription). Login tokens such as "
-"CLAUDE_CODE_OAUTH_TOKEN are kept. Empty API keys are never passed."
-msgstr ""
-"Variablen, die auf _API_KEY oder _AUTH_TOKEN enden, werden dem Agenten nicht "
-"übergeben, damit er seine eigene Anmeldung nutzt (z. B. dein Abo). Anmelde-"
-"Tokens wie CLAUDE_CODE_OAUTH_TOKEN bleiben erhalten. Leere API-Schlüssel "
-"werden nie übergeben."
+"API keys and tokens (names ending in _API_KEY, _AUTH_TOKEN, "
+"_ACCESS_TOKEN, ...), model provider endpoints (ANTHROPIC_BASE_URL, ...) and "
+"provider switches (CLAUDE_CODE_USE_BEDROCK, ...) are not passed to the "
+"agent, so it uses its own login (e.g. your subscription) with its vendor. "
+"Login tokens such as CLAUDE_CODE_OAUTH_TOKEN are kept. Empty API keys are "
+"never passed."
+msgstr "API-Schlüssel und Tokens (Namen, die auf _API_KEY, _AUTH_TOKEN, _ACCESS_TOKEN, … enden), Endpunkte von Modellanbietern (ANTHROPIC_BASE_URL, …) und Anbieter-Schalter (CLAUDE_CODE_USE_BEDROCK, …) werden dem Agenten nicht übergeben, damit er seine eigene Anmeldung (z. B. dein Abo) beim Anbieter nutzt. Anmelde-Tokens wie CLAUDE_CODE_OAUTH_TOKEN bleiben erhalten. Leere API-Schlüssel werden nie übergeben."
 
-#: datacook/app/widgets/agentsetup.py:322
+#: datacook/app/widgets/agentsetup.py:325
 msgid "Don't pass these variables:"
 msgstr "Diese Variablen nicht übergeben:"
 
-#: datacook/app/widgets/agentsetup.py:324
+#: datacook/app/widgets/agentsetup.py:327
 msgid "Names of environment variables, separated by commas or spaces"
 msgstr "Namen von Umgebungsvariablen, durch Kommas oder Leerzeichen getrennt"
 
-#: datacook/app/widgets/agentsetup.py:337
+#: datacook/app/widgets/agentsetup.py:340
 msgid "Use this agent"
 msgstr "Diesen Agenten verwenden"
 
-#: datacook/app/widgets/agentsetup.py:340
+#: datacook/app/widgets/agentsetup.py:343
 msgid "Cancel"
 msgstr "Abbrechen"
 
-#: datacook/app/widgets/agentsetup.py:392
+#: datacook/app/widgets/agentsetup.py:395
 msgid "Loading the ACP registry…"
 msgstr "ACP-Registry wird geladen…"
 
-#: datacook/app/widgets/agentsetup.py:394
+#: datacook/app/widgets/agentsetup.py:397
 #, python-brace-format
 msgid "The ACP registry could not be loaded: {error}"
 msgstr "Die ACP-Registry konnte nicht geladen werden: {error}"
 
-#: datacook/app/widgets/agentsetup.py:526
+#: datacook/app/widgets/agentsetup.py:530
 msgid "A remote agent runs elsewhere: it gets no environment from DataCook."
 msgstr ""
 "Ein entfernter Agent läuft woanders: er bekommt keine Umgebung von DataCook."
 
-#: datacook/app/widgets/agentsetup.py:559
+#: datacook/app/widgets/agentsetup.py:563
 msgid ""
 "Agents from the ACP registry start with npx (Node.js), uvx (uv) or as a "
 "program DataCook downloads once. Your own agents: Custom…"
@@ -1749,31 +1748,31 @@ msgstr ""
 "Agenten aus der ACP-Registry starten mit npx (Node.js), uvx (uv) oder als "
 "Programm, das DataCook einmal herunterlädt. Eigene Agenten: Eigener…"
 
-#: datacook/app/widgets/agentsetup.py:569
+#: datacook/app/widgets/agentsetup.py:573
 #, python-brace-format
 msgid "Connects to {url}"
 msgstr "Verbindet mit {url}"
 
-#: datacook/app/widgets/agentsetup.py:569
+#: datacook/app/widgets/agentsetup.py:573
 #, python-brace-format
 msgid "Runs {command}"
 msgstr "Führt {command} aus"
 
-#: datacook/app/widgets/agentsetup.py:577
+#: datacook/app/widgets/agentsetup.py:581
 #, python-brace-format
 msgid "Runs with npx ({package}): needs Node.js."
 msgstr "Läuft mit npx ({package}): braucht Node.js."
 
-#: datacook/app/widgets/agentsetup.py:578
+#: datacook/app/widgets/agentsetup.py:582
 #, python-brace-format
 msgid "Runs with uvx ({package}): needs uv."
 msgstr "Läuft mit uvx ({package}): braucht uv."
 
-#: datacook/app/widgets/agentsetup.py:579
+#: datacook/app/widgets/agentsetup.py:583
 msgid "DataCook downloads it once (cached)."
 msgstr "DataCook lädt ihn einmal herunter (zwischengespeichert)."
 
-#: datacook/app/widgets/agentsetup.py:580
+#: datacook/app/widgets/agentsetup.py:584
 msgid "Not available for this computer."
 msgstr "Für diesen Computer nicht verfügbar."
 

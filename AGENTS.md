@@ -161,8 +161,9 @@ feature without a row saying where it went or which owner decision dropped it. O
   cancel, login), events as dataclasses relayed to the GUI thread by a queued signal.
   `app/agentconfig.py` (Qt-free): the choice (`AppSettings.agent` = `registry:<id>` /
   `custom:<id>`, `custom_agents`), ACP registry (`aclientp.registry`), `${VAR}` expansion,
-  the local agent's environment (`agent_environ`: empty credential variables dropped; per agent
-  `AppSettings.agent_env` = `AgentEnvPolicy`: own login = no API keys, names to drop).
+  the local agent's environment (`Launch.environ`: aclientp's `agent_environment`, empty credential
+  variables dropped; per agent `AppSettings.agent_env` = `AgentEnvPolicy`: own login = no API keys
+  or endpoint overrides, names to drop).
   `app/widgets/agentsetup.py`: setup dialog (registry + your agents, "Custom…").
   Tests: `tests/app/test_agentchat.py` with a scripted ACP v2 agent subprocess
   (`tests/app/fake_acp_agent.py`), `tests/test_agentconfig.py` (registry mocked).

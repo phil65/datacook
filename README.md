@@ -170,9 +170,12 @@ dialog or File > Serve to agents…).
 An agent on your computer gets your environment (API keys, `PATH`, ...), except empty API
 keys (an empty `ANTHROPIC_API_KEY` would make Claude's agent try it instead of your
 subscription). Per agent, the setup dialog can leave out more: **Use the agent's own login**
-drops every variable ending in `_API_KEY` or `_AUTH_TOKEN` (login tokens such as
-`CLAUDE_CODE_OAUTH_TOKEN` stay), and **Don't pass these variables** drops the names you list.
-The agent's own configured environment is always set.
+drops API keys and tokens (`*_API_KEY`, `*_AUTH_TOKEN`, `*_ACCESS_TOKEN`, ...), model
+provider endpoints (`ANTHROPIC_BASE_URL`, ...) and provider switches
+(`CLAUDE_CODE_USE_BEDROCK`, ...), also from the agent's configured environment, so the agent
+logs in with its vendor (login tokens such as `CLAUDE_CODE_OAUTH_TOKEN`, npm tokens and
+`GITHUB_TOKEN` stay); **Don't pass these variables** drops the names you list. The rules are
+aclientp's (`aclientp.environment`).
 
 DataCook is also an MCP server: an agent (Claude Code, Codex, any MCP client) builds the
 analysis with DataCook's ops, and you see the steps and the pandas code they make. The agent
