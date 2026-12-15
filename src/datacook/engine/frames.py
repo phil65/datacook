@@ -462,8 +462,11 @@ def category_codes(frame: Frame, column: str, top: int) -> tuple[list[str], np.n
         codes = pd.Index(values).get_indexer(series)
     # groupby's own key order (`Index.argsort` raises on mixed types such as str and int,
     # `groupby` sorts them: numbers first); only the heatmap uses the ranks
+    # (an arrow dictionary column, e.g. a Categorical read from Parquet: groupby keeps the
+    # dictionary's other values as NaN rows even with observed=True)
     positions = pd.Series(np.arange(len(values)), index=values)
-    order = positions.groupby(level=0, sort=True, observed=True).first().to_numpy()
+    first = positions.groupby(level=0, sort=True, observed=True).first().dropna()
+    order = first.to_numpy(dtype=np.int64)
     ranks = np.empty(len(values), dtype=np.int32)
     ranks[order] = np.arange(len(values))
     return [str(v) for v in values], np.asarray(codes, dtype=np.int16), ranks
