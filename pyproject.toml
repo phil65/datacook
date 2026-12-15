@@ -210,6 +210,7 @@ dev = [
   "devtools",
   "pyreadline3",
   "pytest",
+  "pytest-asyncio>=1.5.0",  # the MCP tests (fastmcp client)
   "pytest-cov",
   "pytest-qt",
   # Only add below (Copier)
