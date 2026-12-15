@@ -35,9 +35,9 @@ lazy import re
 
 from datacook.i18n import _
 lazy import datacook
-lazy from datacook.engine import node as node_mod
+lazy from datacook.engine import node as node_mod, trust
 lazy from datacook.engine.formats import FormatRegistry
-lazy from datacook.engine.ops import OpRecord, default_ops, record_from_json
+lazy from datacook.engine.ops import OpRecord, default_ops
 lazy from datacook.engine.ops.base import column_refs, string_values
 
 
@@ -90,6 +90,9 @@ class Recipe:
     created: str = field(default_factory=_now)
     datacook: str = field(default_factory=_version)
     """DataCook version that wrote the recipe."""
+    converted: tuple[int, ...] = field(default=(), compare=False)
+    """Indexes of steps whose filter / formula was loaded as custom code
+    (`trust.record_from_file`; not saved: the saved step is custom code)."""
 
     @property
     def is_import(self) -> bool:
@@ -167,15 +170,18 @@ def from_dict(data: Any, registry: Registry[type[Op]] | None = None) -> Recipe:
     if not isinstance(raw_steps, list):
         raise RecipeError(str(_("Not a DataCook recipe")))
     steps = []
+    converted = []
     for i, entry in enumerate(raw_steps):
         if not isinstance(entry, dict):
             msg = _("Step {index}: {error}")
             raise RecipeError(str(msg).format(index=i + 1, error="invalid step entry"))
         try:
-            record = record_from_json(entry, registry)
+            record, as_code = trust.record_from_file(entry, registry)
         except (KeyError, TypeError, ValueError) as e:
             msg = _("Step {index}: {error}")
             raise RecipeError(str(msg).format(index=i + 1, error=e)) from e
+        if as_code:
+            converted.append(i)
         raw_inputs = entry.get("inputs", [INPUT])
         if not isinstance(raw_inputs, list):
             msg = _("Step {index}: {error}")
@@ -198,6 +204,7 @@ def from_dict(data: Any, registry: Registry[type[Op]] | None = None) -> Recipe:
         required_columns=tuple(req_cols),
         created=str(data.get("created") or ""),
         datacook=str(data.get("datacook") or ""),
+        converted=tuple(converted),
     )
     recipe.validate(registry)
     return recipe

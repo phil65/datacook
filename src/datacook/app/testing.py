@@ -90,6 +90,7 @@ class FakeSession:
         self._cache: dict[str, tuple[int, Frame]] = {}
         self._summaries: dict[str, tuple[int, FrameSummary]] = {}
         self._errors: dict[str, tuple[int, BaseException]] = {}
+        self._blocked: dict[str, OpRecord] = {}
         self._pins: collections.Counter[str] = collections.Counter()
         self._callbacks: tuple[Callable[[Event], Any], ...] = ()
         self.budget = 2**30
@@ -492,6 +493,40 @@ class FakeSession:
                 self._emit(event)
         request.future.set_exception(exc)
         return True
+
+    # --- code from files -----------------------------------------------------------------
+    def block_code(self, node_ids: Iterable[str]) -> None:
+        """Like the engine; requests are not refused (resolve them in the test)."""
+        with self._lock:
+            for nid in node_ids:
+                if (node := self._nodes.get(nid)) is not None:
+                    self._blocked[nid] = node.record
+
+    def unblock_code(self, node_ids: Iterable[str] | None = None) -> tuple[str, ...]:
+        with self._lock:
+            ids = list(self._blocked) if node_ids is None else list(node_ids)
+            released = [nid for nid in ids if self._is_blocked(nid)]
+            for nid in ids:
+                self._blocked.pop(nid, None)
+            invalidated = list(
+                dict.fromkeys(i for nid in released for i in (nid, *self._descendants(nid)))
+            )
+            for nid in invalidated:
+                self._nodes[nid] = self._nodes[nid].evolve(generation=self._next_generation())
+                self._cache.pop(nid, None)
+                self._summaries.pop(nid, None)
+                self._errors.pop(nid, None)
+            generation = self._generation
+        if invalidated:
+            self._emit(Event(EventKind.INVALIDATED, tuple(invalidated), generation))
+        return tuple(released)
+
+    def blocked_ids(self) -> tuple[str, ...]:
+        with self._lock:
+            return tuple(nid for nid in self._nodes if self._is_blocked(nid))
+
+    def _is_blocked(self, node_id: str) -> bool:
+        return node_id in self._blocked and node_id in self._nodes
 
     # --- code --------------------------------------------------------------------------
     def render_code(self, node_ids: Iterable[str] | None = None, *, plots: bool = False) -> Script:

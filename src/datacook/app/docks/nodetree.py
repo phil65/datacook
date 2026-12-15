@@ -21,6 +21,7 @@ from datacook.app.uimodules import DockSpec
 from datacook.engine.tables import op_title
 from datacook.i18n import _
 lazy from datacook.engine.restructure import StepError
+lazy from datacook.engine.trust import CodeBlocked
 
 
 if TYPE_CHECKING:
@@ -42,6 +43,8 @@ PENDING_COLOR = "#e07b00"
 
 
 class NodeStatus(enum.StrEnum):
+    CODE_BLOCKED = "code not run"
+    """Code from a file that did not run yet (`Session.block_code`), or a step after it."""
     ERROR = "error"
     COMPUTING = "computing"
     PINNED = "pinned"
@@ -50,6 +53,7 @@ class NodeStatus(enum.StrEnum):
 
 
 STATUS_TEXT = {
+    NodeStatus.CODE_BLOCKED: _("Code not run yet"),
     NodeStatus.ERROR: _("Error"),
     NodeStatus.COMPUTING: _("Computing"),
     NodeStatus.PINNED: _("Pinned (in use)"),
@@ -58,6 +62,7 @@ STATUS_TEXT = {
 }
 
 STATUS_COLORS = {
+    NodeStatus.CODE_BLOCKED: "#cb4b16",
     NodeStatus.ERROR: "#dc322f",
     NodeStatus.COMPUTING: "#e6a000",
     NodeStatus.PINNED: "#268bd2",
@@ -98,7 +103,10 @@ def format_shape(summary: FrameSummary | None) -> str:
 
 
 def node_status(app: AppController, nid: str) -> NodeStatus:
-    if app.session.error(nid) is not None:
+    error = app.session.error(nid)
+    if isinstance(error, CodeBlocked) or nid in app.session.blocked_ids():
+        return NodeStatus.CODE_BLOCKED
+    if error is not None:
         return NodeStatus.ERROR
     if nid in app.jobs.running_ids():
         return NodeStatus.COMPUTING
@@ -120,7 +128,16 @@ def status_lines(app: AppController, nid: str) -> list[str]:
     """Tooltip lines below the title: status, error (own or upstream), comment."""
     status = node_status(app, nid)
     lines = [str(STATUS_TEXT[status])]
-    if status == NodeStatus.ERROR:
+    if status == NodeStatus.CODE_BLOCKED:
+        if nid not in app.session.blocked_ids():
+            failing = next(
+                (n.id for n in app.session.ancestors(nid) if n.id in app.session.blocked_ids()),
+                None,
+            )
+            if failing is not None:
+                text = _("Step {name} runs code from the file that did not run yet")
+                lines.append(str(text).format(name=node_label(app.session, failing)))
+    elif status == NodeStatus.ERROR:
         lines.append(str(app.session.error(nid)))
     elif (upstream := _upstream_error(app.session, nid)) is not None:
         lines.append(str(_("Upstream error in step {name}")).format(name=upstream))
@@ -148,8 +165,28 @@ def pending_icon() -> QtGui.QIcon:
     return _ICONS[PENDING]
 
 
+def _lock_icon(color: str) -> QtGui.QIcon:
+    """A small padlock: code that waits for the user's approval."""
+    pixmap = QtGui.QPixmap(12, 12)
+    pixmap.fill(QtCore.Qt.GlobalColor.transparent)
+    painter = QtGui.QPainter(pixmap)
+    painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+    painter.setPen(QtGui.QPen(QtGui.QColor(color), 1.5))
+    painter.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+    painter.drawArc(QtCore.QRectF(3.5, 1.0, 5.0, 7.0), 0, 180 * 16)  # shackle
+    painter.drawLine(QtCore.QPointF(3.5, 4.5), QtCore.QPointF(3.5, 6.0))
+    painter.drawLine(QtCore.QPointF(8.5, 4.5), QtCore.QPointF(8.5, 6.0))
+    painter.setPen(QtCore.Qt.PenStyle.NoPen)
+    painter.setBrush(QtGui.QColor(color))
+    painter.drawRoundedRect(QtCore.QRectF(2.0, 5.5, 8.0, 6.0), 1.0, 1.0)  # body
+    painter.end()
+    return QtGui.QIcon(pixmap)
+
+
 def status_icon(status: NodeStatus) -> QtGui.QIcon:
-    """A coloured dot (no icon font needed); cached per status."""
+    """A coloured dot (a padlock for code not run yet; no icon font needed); cached."""
+    if status == NodeStatus.CODE_BLOCKED and status not in _ICONS:
+        _ICONS[status] = _lock_icon(STATUS_COLORS[status])
     if status not in _ICONS:
         pixmap = QtGui.QPixmap(12, 12)
         pixmap.fill(QtCore.Qt.GlobalColor.transparent)

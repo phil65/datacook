@@ -23,7 +23,7 @@ import json
 import pathlib
 import sys
 import tempfile
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 
 if TYPE_CHECKING:
@@ -57,6 +57,7 @@ ALL_SCENARIOS = (
     "ops-edit",
     "ops-column-menu",
     "columns-menu",
+    "code-trust",
 )
 EMPTY_SCENARIOS = ("empty", "start", "drop")
 """Scenarios that start without the demo project (start screen)."""
@@ -164,6 +165,79 @@ def _raise_dock(window: MainWindow, dock_id: str) -> None:
     if dock is not None:
         dock.show()
         dock.raise_()
+
+
+CODE_STEPS = (
+    (
+        "Drop test orders",
+        '# orders from the test shop have ids above 900000\ndf = df[df["order_id"] < 900_000]',
+    ),
+    (
+        "Fix region names",
+        (
+            "import re\n\n\ndef clean(name):\n"
+            '    return re.sub(r"\\s+", " ", str(name)).strip().title()\n\n\n'
+            'df["region"] = df["region"].map(clean)'
+        ),
+    ),
+)
+"""Custom code steps the `code-trust` scenario adds to the demo project file."""
+
+
+def _code_trust_scenario(
+    qapp: QtWidgets.QApplication,
+    window: MainWindow,
+    demo_dir: pathlib.Path,
+    out_dir: pathlib.Path,
+    captures: list[CaptureInfo],
+    warnings: list[LayoutWarning],
+    dump_tree: bool,
+) -> None:
+    """A project file with custom code: the trust dialog, then "open without running"."""
+    from prettyqt.debugging import capture, inspect_tree, pump
+
+    from datacook.app.docks.recipes import RecipeController
+    from datacook.app.widgets.codetrust import CodeTrustDialog
+    from datacook.engine import project
+
+    app = window.app
+    data = project.to_dict(app.session)  # the demo project opened before
+    parent = _find_node(window, "Without returns") or data["nodes"][-1]["id"]
+    for i, (name, code) in enumerate(CODE_STEPS):
+        node = {"id": f"code{i}", "op": "custom_code", "params": {"code": code}}
+        data["nodes"].append({**node, "parents": [parent], "name": name, "comment": None})
+        parent = node["id"]
+    path = demo_dir / "shared.datacook"
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+    def show_dialog(steps: Any, source: str, allow_hold: bool) -> str:
+        dialog = CodeTrustDialog(steps, source, allow_hold=allow_hold, parent=window)
+        dialog.show()
+        pump(qapp, 80)
+        captures.append(
+            capture(
+                dialog, out_dir / "code-trust_dialog.png", scenario="code-trust", target="dialog"
+            )
+        )
+        if dump_tree:
+            lines, found = inspect_tree(dialog)
+            print("\n=== Widget tree: code-trust (CodeTrustDialog) ===")
+            print("\n".join(lines))
+            warnings.extend(found)
+        dialog.close()
+        dialog.deleteLater()
+        return "hold"
+
+    assert window.project is not None
+    window.project.ask_code_trust = show_dialog  # ty: ignore[unresolved-attribute]
+    app.commands.set_clean()
+    window.project.open(path)
+    wait_settled(qapp, window)
+    assert isinstance(window.recipes, RecipeController)
+    window.recipes.create("code0", subtree=True, name="Clean shared orders")
+    _raise_dock(window, "recipes")
+    app.state.current = "code1"
+    wait_settled(qapp, window)
 
 
 def _make_window(
@@ -505,6 +579,11 @@ def _run_scenario(
                     app=qapp,
                 )
                 wait_settled(qapp, window)
+
+            elif scenario == "code-trust":
+                _code_trust_scenario(
+                    qapp, window, demo_dir, out_dir, captures, all_warnings, dump_tree
+                )
 
             elif scenario == "reader":
                 op = window.app.session.registry.get("read_csv")

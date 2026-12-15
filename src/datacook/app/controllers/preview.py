@@ -24,6 +24,7 @@ from prettyqt.qt import QtCore
 from datacook.app.slots import SlotState, ViewSlot
 from datacook.app.state import PreviewSpec
 from datacook.engine import Cancelled, OpRecord
+from datacook.engine.trust import CodeBlocked
 from datacook.i18n import _
 
 
@@ -209,6 +210,12 @@ class PreviewController(QtCore.QObject):
             self.slot.set_loading(None)
         else:
             self.slot.set_message(str(_("updating…")))
+        if spec.mode == "edit" and spec.target in self.session.blocked_ids():
+            # editing a step whose code from a file did not run yet: no preview of the code
+            msg = f"{spec.op_id}: the code of this step from a file was not run yet"
+            self.slot.set_error(None, CodeBlocked(msg))
+            self.state.display = "preview"
+            return
         record = OpRecord(spec.op_id, params)
         rows = self.state.settings.preview_rows
         self.jobs.request_evaluate(SLOT, record, spec.inputs, self._on_done, head=rows)

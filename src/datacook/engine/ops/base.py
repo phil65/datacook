@@ -74,6 +74,10 @@ class Op:
     column_menu: ClassVar[bool] = True
     """Offer the op for one column (the app's column menu); False if one column makes no
     sense (correlations, combining columns)."""
+    expression_param: ClassVar[str | None] = None
+    """The param holding a pandas expression that `ops.expressions` checks (`query` /
+    `eval`); a file's step whose expression fails the check loads as custom code
+    (`engine.trust.record_from_file`)."""
 
     # --- execution -------------------------------------------------------------------
     @classmethod
@@ -96,6 +100,15 @@ class Op:
         SQLite query): the values are those of the full read; types a reader infers from the
         data (CSV, JSON, SQLite) come from the rows read, and errors further on in the file
         show when the node is computed.
+        """
+        return None
+
+    @classmethod
+    def user_code(cls, params: Any) -> str | None:
+        """Python code from `params` that the step runs; None: only the op's own code.
+
+        `engine.trust` lists it before steps from a file run (`CustomCode`: its code). An op
+        that runs code or expressions it does not check itself must return them.
         """
         return None
 
@@ -508,8 +521,18 @@ class CallOp(Op):
         return getattr(obj, name)
 
     @classmethod
+    def apply_kwargs(cls, params: Any) -> dict[str, Any]:
+        """Keywords `apply` passes but the generated code leaves out.
+
+        Only for keywords that cannot change the result for valid params, e.g. an empty
+        variable scope for `query` / `eval` (their expressions cannot use variables anyway).
+        """
+        return {}
+
+    @classmethod
     def apply(cls, params: Any, *inputs: Frame) -> Frame:
         args, kwargs = cls.call_args(params)
+        kwargs |= cls.apply_kwargs(params)
         frame_args = inputs[1:] if cls.method is not None else inputs
         result = cls.finish(params, cls._callable(inputs)(*frame_args, *args, **kwargs))
         if not frames.is_frame(result):

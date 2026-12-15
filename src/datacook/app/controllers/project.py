@@ -16,10 +16,17 @@
 
 - **Close**: `close_requested()` (asked by the main window) offers Save / Discard / Cancel
   when the project has unsaved changes.
+- **Code from files** (`engine.trust`, `app.trust`): a project with custom code the user
+  has not approved (`AppSettings.trusted_code`) asks first (`ask_code_trust`: the code;
+  Run code / Open without running / Cancel). Without running, its code steps are blocked in
+  the session (`Session.block_code`): they and the steps after them show "Code not run
+  yet" until `run_blocked_code()` (`app.code_review_requested`: the data view's "Check
+  code…") runs them. Saving a
+  project without blocked steps approves its code.
 
 Every dialog is a replaceable hook (`ask_open_path`, `ask_save_path`, `confirm_discard`,
-`ask_save_changes`, `exec_dialog`, `ask_writer_params`), so tests drive the controller
-without modal dialogs.
+`ask_save_changes`, `exec_dialog`, `ask_writer_params`, `ask_code_trust`), so tests drive
+the controller without modal dialogs.
 """
 
 import pathlib
@@ -30,11 +37,14 @@ lazy import uuid
 from prettyqt.qt import QtCore, QtGui, QtWidgets
 
 from datacook import i18n
+from datacook.app import trust as app_trust
 from datacook.i18n import _
+lazy from datacook.app.docks.nodetree import node_label
+lazy from datacook.app.widgets.codetrust import ask_code_trust
 lazy from datacook.app.widgets.paramsform import ParamsForm
 lazy from datacook.app.widgets.readerdialog import ReaderDialog
 lazy from datacook.app.widgets.sampledialog import SampleDatasetDialog
-lazy from datacook.engine import project
+lazy from datacook.engine import project, trust
 lazy from datacook.engine.formats import COMPRESSION_EXTENSIONS, FormatRegistry
 lazy from datacook.engine.ops.sources import ReadVegaDataset
 lazy from datacook.engine.session import Session
@@ -46,6 +56,7 @@ if TYPE_CHECKING:
 
     from datacook.app.controllers import AppController
     from datacook.app.mainwindow import MainWindow
+    from datacook.app.widgets.codetrust import TrustChoice
     from datacook.engine import Params
     from datacook.engine.formats import Writer
 
@@ -83,6 +94,10 @@ class ProjectController(QtCore.QObject):
         self.ask_save_path: Callable[[str, str], str | None] = self._ask_save_path
         self.exec_dialog: Callable[[QtWidgets.QDialog], bool] = self._exec_dialog
         self.ask_writer_params: Callable[[type[Writer]], Params | None] = self._ask_writer_params
+        self.ask_code_trust: Callable[[list[trust.CodeStep], str, bool], TrustChoice] = (
+            self._ask_code_trust
+        )
+        app.code_review_requested.connect(self.run_blocked_code)
 
     def parent_widget(self) -> QtWidgets.QWidget | None:
         """The main window (not stored: no Python reference cycle with it)."""
@@ -149,27 +164,21 @@ class ProjectController(QtCore.QObject):
         if self.dirty and not self.confirm_discard():
             return False
         path = pathlib.Path(path)
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as e:
-            self.app.notify(
-                str(_("Cannot open {path}: {error}")).format(path=path, error=e), "error"
-            )
+        if (checked := self._check_file(path)) is None:
             return False
+        data, code, converted = checked
         errors = (project.ProjectError, KeyError, TypeError, ValueError)
-        try:
-            # check the whole file first: a failure must not touch the open project
-            with Session(registry=self.app.session.registry) as scratch:
-                project.from_dict(scratch, data)
-        except errors as e:
-            self.app.notify(
-                str(_("Cannot open {path}: {error}")).format(path=path, error=e), "error"
-            )
-            return False
+        choice: TrustChoice = "run"
+        if not app_trust.is_trusted(self.app.state.settings, code):
+            choice = self.ask_code_trust(code, path.name, True)
+            if choice == "cancel":
+                return False
         self.app.new_project()
         try:
             # project files carry their node ids; opening is not an undoable step
             project.from_dict(cast("Session", self.app.session), data)
+            if choice == "hold":  # before anything is selected (and so computed)
+                self.app.session.block_code(step.key for step in code)
         except errors as e:
             self.app.new_project()
             self._set_path(None)  # Save must not overwrite the old file with an empty project
@@ -179,12 +188,63 @@ class ProjectController(QtCore.QObject):
             return False
         self.app.commands.clear()
         self.app.commands.set_clean()
+        if choice == "run" and code:
+            self._remember(code)
         nodes = self.app.session.nodes()
         if nodes:
             self.app.state.current = nodes[-1].id
         self._set_path(path)
         self._add_recent(path)
         self.app.notify(str(_("Opened {path}")).format(path=path.name))
+        if converted:
+            names = ", ".join(node_label(self.app.session, nid) for nid in converted)
+            msg = _(
+                "These filters or formulas do more than calculate with columns and were "
+                "turned into code steps: {names}"
+            )
+            self.app.notify(str(msg).format(names=names), "warning", converted[0])
+        if choice == "hold":
+            msg = _("The code in this project did not run. Select a code step to check and run it.")
+            self.app.notify(msg, "warning")
+        return True
+
+    def _check_file(self, path: pathlib.Path) -> tuple[Any, list[trust.CodeStep], list[str]] | None:
+        """The file's JSON, code steps and steps loaded as code, if it loads.
+
+        The open project stays as it is (a scratch session checks the file).
+        """
+        registry = self.app.session.registry
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            with Session(registry=registry) as scratch:
+                converted = project.from_dict(scratch, data)
+                return data, trust.session_code_steps(scratch.nodes(), registry), converted
+        except (OSError, project.ProjectError, KeyError, TypeError, ValueError) as e:
+            self.app.notify(
+                str(_("Cannot open {path}: {error}")).format(path=path, error=e), "error"
+            )
+            return None
+
+    def _remember(self, *step_lists: list[trust.CodeStep]) -> None:
+        settings = self.app.state.settings
+        self.app.state.update_settings(trusted_code=app_trust.remembered(settings, *step_lists))
+
+    def blocked_code(self) -> list[trust.CodeStep]:
+        """The code steps of the open project that did not run yet."""
+        session = self.app.session
+        return trust.session_code_steps(session.nodes(), session.registry, session.blocked_ids())
+
+    def run_blocked_code(self) -> bool:
+        """Show the code that did not run yet; run it if the user agrees."""
+        code = self.blocked_code()
+        if not code:
+            return False
+        name = self.path.name if self.path else str(_("this project"))
+        if self.ask_code_trust(code, name, False) != "run":
+            return False
+        self._remember(code)
+        # only what was shown: a deleted or edited step stays blocked for its undo
+        self.app.session.unblock_code(step.key for step in code)
         return True
 
     def save(self) -> bool:
@@ -212,6 +272,10 @@ class ProjectController(QtCore.QObject):
             )
             return False
         self.app.commands.set_clean()
+        if not self.app.session.blocked_ids():  # code the user ran or wrote: approved
+            self._remember(
+                trust.session_code_steps(self.app.session.nodes(), self.app.session.registry)
+            )
         self._set_path(path)
         self._add_recent(path)
         self.app.notify(str(_("Saved {path}")).format(path=path.name))
@@ -434,6 +498,11 @@ class ProjectController(QtCore.QObject):
     @staticmethod
     def _exec_dialog(dialog: QtWidgets.QDialog) -> bool:
         return dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted
+
+    def _ask_code_trust(
+        self, steps: list[trust.CodeStep], source: str, allow_hold: bool
+    ) -> TrustChoice:
+        return ask_code_trust(self.parent_widget(), steps, source, allow_hold=allow_hold)
 
     def _ask_writer_params(self, writer: type[Writer]) -> Params | None:
         if not writer.Params.model_fields:

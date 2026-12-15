@@ -14,7 +14,7 @@ import json
 import pathlib
 from typing import TYPE_CHECKING, Any
 
-from datacook.engine.ops import record_from_json
+from datacook.engine import trust
 from datacook.engine.plots import PlotRecord
 
 
@@ -44,7 +44,12 @@ def to_dict(session: Session) -> dict[str, Any]:
     return {"format": FORMAT, "version": VERSION, "nodes": nodes}
 
 
-def from_dict(session: Session, data: Any) -> None:
+def from_dict(session: Session, data: Any) -> list[str]:
+    """Add the project's nodes; returns the ids of steps loaded as custom code.
+
+    A filter or formula whose expression does more than compute on the table becomes a
+    "Custom code" step with the same call (`trust.record_from_file`).
+    """
     if not isinstance(data, dict) or data.get("format") != FORMAT:
         raise ProjectError("not a DataCook project")
     version = data.get("version")
@@ -54,11 +59,12 @@ def from_dict(session: Session, data: Any) -> None:
     nodes = data.get("nodes")
     if not isinstance(nodes, list):
         raise ProjectError("invalid project: 'nodes' must be a list")
+    converted: list[str] = []
     for entry in nodes:
         if not isinstance(entry, dict):
             raise ProjectError("invalid project: each node entry must be an object")
         try:
-            record = record_from_json(entry, session.registry)
+            record, as_code = trust.record_from_file(entry, session.registry)
         except (KeyError, TypeError, ValueError) as e:
             msg = f"node {entry.get('id')!r}: {e}"
             raise ProjectError(msg) from e
@@ -82,6 +88,9 @@ def from_dict(session: Session, data: Any) -> None:
             node_id=entry["id"],
             plots=plot_records,
         )
+        if as_code:
+            converted.append(entry["id"])
+    return converted
 
 
 def dumps(session: Session) -> str:
@@ -92,6 +101,6 @@ def save(session: Session, path: str | pathlib.Path) -> None:
     pathlib.Path(path).write_text(dumps(session) + "\n", encoding="utf-8")
 
 
-def load(session: Session, path: str | pathlib.Path) -> None:
-    """Add the project's nodes to `session` (usually an empty one)."""
-    from_dict(session, json.loads(pathlib.Path(path).read_text(encoding="utf-8")))
+def load(session: Session, path: str | pathlib.Path) -> list[str]:
+    """Add the project's nodes to `session` (usually an empty one); see `from_dict`."""
+    return from_dict(session, json.loads(pathlib.Path(path).read_text(encoding="utf-8")))

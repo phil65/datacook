@@ -46,6 +46,8 @@ class AppController(QtCore.QObject):
     """(Message) from `notify()`; node errors come from `bridge.node_error`."""
     closing = QtCore.Signal()
     """`close()` began: docks stop what they run themselves (the console's process)."""
+    code_review_requested = QtCore.Signal()
+    """"Check code…": show the code from a file that did not run yet (project controller)."""
 
     def __init__(
         self,
@@ -114,6 +116,7 @@ class AppController(QtCore.QObject):
         for root in self.session.roots():
             if root.id in self.session:
                 self.session.remove(root.id)
+        self.session.unblock_code()  # blocked ids of the old project (kept for undo)
         self.commands.clear()
         self.commands.set_clean()
         # Deliver the removals now: a project load right after re-adds the same ids, and a
