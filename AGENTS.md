@@ -10,10 +10,11 @@ can be replayed, branched or exported as a Python script.
 standalone binaries on GitHub releases. The rebuild of the old app (plan: owner's OSS workspace,
 `DATACOOK_PLAN.md`, "Status and next steps" at its top) is done: a Qt-free engine (tree of typed
 op records, code generated from them and parsed back, frames materialized on demand) with a Qt
-app on top (prettyqt + cutepandas). 107 ops, recipes, plots, IPython console, an MCP server
+app on top (prettyqt + cutepandas). 110 ops, recipes, plots, IPython console, an MCP server
 (headless and in the app, WP6.2), the in-app agent dock (WP6.3: any ACP agent, DataCook's tools
-over MCP-over-ACP). Open: the open groups of the feature inventory (O4 group browser, O5 editing in
-views, O10-O12 autosave / settings / window layout).
+over MCP-over-ACP), the Groups dock (O4: group table, keep / extract groups, filter groups,
+calculate per group; `docs/design/group-browser.md`). Open: the open groups of the feature
+inventory (O5 editing in views, O10-O12 autosave / settings / window layout).
 
 `datacook [project.datacook | data file]` (GUI script, or `python -m datacook.app`) starts the
 app; `datacook-app mcp [project | data file]` (console script, `python -m datacook.mcp`) serves
@@ -45,6 +46,9 @@ feature without a row saying where it went or which owner decision dropped it. O
   - `ops/scalars.py`: typed values in params (`value_type`: plain literal or the text of a
     date / time / duration; code `pd.Timestamp("...")`, `datetime.date(y, m, d)`, ...; values
     from cells via `from_python`): "Filter by values / comparison / range" (`ops/rows.py`).
+  - `ops/groups.py`: group ops that keep the rows (`get_groups`, `filter_groups`,
+    `group_transform`; keys = columns and / or a time window, `pd.Grouper`) and the Groups
+    dock's table (`summarize`). Design: `docs/design/group-browser.md`.
   - `ops/{strings,dates,timeseries}.py`: text, date / time and time series ops. Column-wise
     ops derive from `ops/series.py`: `ColumnOp` is the one per-column base (columns from
     `columns` or a single `column`, one `df.assign(...)` per step, results replace the
@@ -120,7 +124,7 @@ feature without a row saying where it went or which owner decision dropped it. O
   edit); `mainwindow.py` is the shell. Qt-free: `protocols`, `settings`, `trust`, `pins`,
   `eventqueue`, `jobs`, `cellactions` (the data view's cell menu entries), `testing` (`FakeSession`). Memory invariant: views hold full frames
   only of pinned nodes (`app.held_ids() <= app.pins.pinned_ids()`). Docks in `docks/`
-  (`tables`, `nodetree`, `dataview`, `params`, `schema`, `code`, `messages`, `recipes`, `plots`: pyqtgraph from
+  (`tables`, `nodetree`, `dataview`, `params`, `schema`, `code`, `messages`, `recipes`, `groups` (O4; steps from chosen groups: Qt-free `app/groupsteps.py`), `plots`: pyqtgraph from
   the extra `plots` or fastplotlib on the GPU from `gpuplots` (`widgets/plotbackends.py`), `console`: IPython in its own process, extra `console`), widgets in
   `widgets/`, `actions.py` (Steps menu, command palette and the "Transform '<column>'" menu of the column header and the Columns list, from the op registry; `OpActions.start` is the one way to start an op), the "Operations" dock `docks/params.py` (browse: prettyqt's `FilterTree`, groups from `widgets/opbrowser.py`; edit: the params form), `controllers/project.py`
   (File menu, project files, reader dialog, exports, unsaved-changes prompt). The app runs on
@@ -219,6 +223,7 @@ feature without a row saying where it went or which owner decision dropped it. O
 | Recipes, delete a middle step | `engine/recipes.py`, `engine/restructure.py`, `app/docks/recipes.py`, `tests/test_recipes.py`, `tests/app/test_recipes.py` |
 | MCP server / agent tools | `src/datacook/mcp/`, `app/agentserver.py`, `app/agentconsole.py`, `kernel.py`, `tests/test_mcp*.py`, `tests/app/test_agent*.py` |
 | Agent dock (ACP client, chat, Keep / Undo, history) | `app/agentchat.py`, `app/acpclient.py`, `app/agentconfig.py`, `app/agenthistory.py`, `app/widgets/agentsetup.py`, `tests/app/test_agentchat.py`, `tests/app/test_agenthistory.py` (fake agent: `tests/app/fake_acp_agent.py`) |
+| Group ops, Groups dock | `engine/ops/groups.py`, `app/docks/groups.py`, `app/groupsteps.py`, `tests/test_ops_groups.py`, `tests/app/test_groups_dock.py`, screenshots: `tools/ui_inspect.py --scenario groups` / `groups-time` |
 | Generated code / code parser | `codegen.py`, `parser.py`, `tests/test_codegen.py` |
 | Notebooks (marimo / Jupyter export, import) | `engine/notebooks.py`, `tests/test_notebooks.py` (marimo itself via `uvx marimo@<MARIMO_VERSION>` check + export script; IPython kernel run with the `console` extra) |
 | Old ops / readers to port | `legacy/methods/`, `legacy/plugins/`, status in `docs/feature-inventory.md` |

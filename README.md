@@ -121,12 +121,15 @@ puts them back; the layout is restored on the next start):
 | Code (bottom) | the generated script; the selected step's lines are highlighted |
 | Messages (bottom, tab) | errors of failing steps (click: go to the step), loads, exports, log |
 | Plot (bottom, tab) | plots of the selected step (line, scatter, histogram, box, heatmap; extra `plots`), saved with the step; "Renderer": pyqtgraph or fastplotlib on the GPU (extra `gpuplots`) |
+| Groups (bottom, tab) | the groups of the selected step by key columns and / or time windows (1h, 1D, …): rows, start, end, duration and statistics of a column per group; keep / drop / extract the selected groups as steps, apply a recipe per group, filter groups or calculate per group (mean, rank, cumulative sum, …) |
 | Console (bottom, tab) | IPython in its own process (extra `console`): "Send step" gives the table as `df`, "Add as step" turns console code into a step |
 | Status bar | memory: frame cache / budget and process memory (RSS); click for the cached steps and "Free memory" |
 
 ![Editing a step: the form with a live preview of the result](https://raw.githubusercontent.com/phil65/datacook/main/docs/img/edit-step.png)
 
 ![Recipes: a saved line of steps, run on a step or on files](https://raw.githubusercontent.com/phil65/datacook/main/docs/img/recipes.png)
+
+![Groups: per region and month, with start, end, duration and statistics](https://raw.githubusercontent.com/phil65/datacook/main/docs/img/groups.png)
 
 **Memory model.** Only the selected step and its inputs are *pinned* (kept in memory while
 shown); every other computed table stays in the LRU cache until the budget (25 % of RAM by

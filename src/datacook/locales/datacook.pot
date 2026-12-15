@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: DataCook\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 11:27+0100\n"
+"POT-Creation-Date: 2026-12-15 14:06+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,55 +17,55 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: datacook/app/actions.py:74 datacook/app/controllers/project.py:323
+#: datacook/app/actions.py:75 datacook/app/controllers/project.py:323
 #: datacook/app/controllers/project.py:344
 #: datacook/app/controllers/project.py:476
 msgid "{title} needs the extra {extra!r}"
 msgstr ""
 
-#: datacook/app/actions.py:79
+#: datacook/app/actions.py:80
 msgid "Select a step first: the new step is added after it."
 msgstr ""
 
-#: datacook/app/actions.py:81
+#: datacook/app/actions.py:82
 #, python-brace-format
 msgid "{title} needs a second table."
 msgstr ""
 
-#: datacook/app/actions.py:83
+#: datacook/app/actions.py:84
 msgid "Ops with more than two inputs are not supported yet."
 msgstr ""
 
-#: datacook/app/actions.py:192
+#: datacook/app/actions.py:193
 msgid "needs the extra {extra!r}"
 msgstr ""
 
-#: datacook/app/actions.py:199
+#: datacook/app/actions.py:200
 msgid "Command palette…"
 msgstr ""
 
-#: datacook/app/actions.py:200
+#: datacook/app/actions.py:201
 msgid "Edit step…"
 msgstr ""
 
-#: datacook/app/actions.py:201
+#: datacook/app/actions.py:202
 msgid "Discard preview"
 msgstr ""
 
-#: datacook/app/actions.py:202 datacook/app/docks/params.py:348
+#: datacook/app/actions.py:203 datacook/app/docks/params.py:348
 msgid "Search operations…"
 msgstr ""
 
-#: datacook/app/actions.py:253
+#: datacook/app/actions.py:254
 #, python-brace-format
 msgid "Transform '{column}'"
 msgstr ""
 
-#: datacook/app/actions.py:307
+#: datacook/app/actions.py:308
 msgid "Second table (right side):"
 msgstr ""
 
-#: datacook/app/actions.py:312
+#: datacook/app/actions.py:313
 msgid "Tables to add after the current one:"
 msgstr ""
 
@@ -139,7 +139,7 @@ msgid "Edit"
 msgstr ""
 
 #: datacook/app/agentchat.py:96 datacook/app/docks/plots.py:851
-#: datacook/app/docks/recipes.py:561
+#: datacook/app/docks/recipes.py:571
 msgid "Delete"
 msgstr ""
 
@@ -197,7 +197,7 @@ msgstr ""
 msgid "✓ {option}"
 msgstr ""
 
-#: datacook/app/agentchat.py:110 datacook/app/agentchat.py:332
+#: datacook/app/agentchat.py:110 datacook/app/agentchat.py:329
 msgid "Plan"
 msgstr ""
 
@@ -256,337 +256,337 @@ msgstr ""
 msgid "Copy"
 msgstr ""
 
-#: datacook/app/agentchat.py:276
+#: datacook/app/agentchat.py:275
 #, python-brace-format
 msgid "The agent stopped with an error: {error}"
 msgstr ""
 
-#: datacook/app/agentchat.py:281
+#: datacook/app/agentchat.py:280
 msgid "Stopped."
 msgstr ""
 
-#: datacook/app/agentchat.py:283
+#: datacook/app/agentchat.py:282
 msgid "The agent reached its limit."
 msgstr ""
 
-#: datacook/app/agentchat.py:285
+#: datacook/app/agentchat.py:284
 msgid "The agent refused to continue."
 msgstr ""
 
-#: datacook/app/agentchat.py:296 datacook/app/agentchat.py:1242
+#: datacook/app/agentchat.py:293 datacook/app/agentchat.py:1237
 msgid "Tool call"
 msgstr ""
 
-#: datacook/app/agentchat.py:345
+#: datacook/app/agentchat.py:342
 #, python-brace-format
 msgid "Context {used} / {size}"
 msgstr ""
 
-#: datacook/app/agentchat.py:349
+#: datacook/app/agentchat.py:346
 #, python-brace-format
 msgid "Last turn {tokens} tokens"
 msgstr ""
 
-#: datacook/app/agentchat.py:549
+#: datacook/app/agentchat.py:546
 msgid "Choose an agent first (the agent button above)."
 msgstr ""
 
-#: datacook/app/agentchat.py:631 datacook/app/agentchat.py:1247
+#: datacook/app/agentchat.py:626 datacook/app/agentchat.py:1242
 msgid "Chat closed"
 msgstr ""
 
-#: datacook/app/agentchat.py:642
+#: datacook/app/agentchat.py:637
 msgid "The agent was stopped."
 msgstr ""
 
-#: datacook/app/agentchat.py:708
+#: datacook/app/agentchat.py:706
 msgid "Continued: the agent remembers this conversation"
 msgstr ""
 
-#: datacook/app/agentchat.py:720
+#: datacook/app/agentchat.py:718
 #, python-brace-format
 msgid ""
 "{agent} cannot use DataCook's tools (it takes neither MCP-over-ACP nor HTTP "
 "MCP servers): it can only chat, not change the project."
 msgstr ""
 
-#: datacook/app/agentchat.py:735
+#: datacook/app/agentchat.py:733
 msgid "Logged in."
 msgstr ""
 
-#: datacook/app/agentchat.py:812
+#: datacook/app/agentchat.py:810
 #, python-brace-format
 msgid "{agent} did not start"
 msgstr ""
 
-#: datacook/app/agentchat.py:816
+#: datacook/app/agentchat.py:814
 #, python-brace-format
 msgid "{agent} could not start a chat"
 msgstr ""
 
-#: datacook/app/agentchat.py:821
+#: datacook/app/agentchat.py:819
 #, python-brace-format
 msgid "Login failed: {error}"
 msgstr ""
 
-#: datacook/app/agentchat.py:825
+#: datacook/app/agentchat.py:823
 #, python-brace-format
 msgid "The agent did not take it: {error}"
 msgstr ""
 
-#: datacook/app/agentchat.py:848
+#: datacook/app/agentchat.py:845
 #, python-brace-format
 msgid "{agent} stopped"
 msgstr ""
 
-#: datacook/app/agentchat.py:851
+#: datacook/app/agentchat.py:848
 #, python-brace-format
 msgid "Exit code {code}."
 msgstr ""
 
-#: datacook/app/agentchat.py:859
+#: datacook/app/agentchat.py:856
 msgid "Chat with an AI agent"
 msgstr ""
 
-#: datacook/app/agentchat.py:862
+#: datacook/app/agentchat.py:859
 msgid ""
 "An agent works on this project with DataCook's tools: you see every step it "
 "adds and keep or undo it. Choose an agent from the ACP registry, or add your "
 "own."
 msgstr ""
 
-#: datacook/app/agentchat.py:869 datacook/app/agentchat.py:896
-#: datacook/app/agentchat.py:1496
+#: datacook/app/agentchat.py:866 datacook/app/agentchat.py:893
+#: datacook/app/agentchat.py:1491
 msgid "Choose agent…"
 msgstr ""
 
-#: datacook/app/agentchat.py:874
+#: datacook/app/agentchat.py:871
 msgid "Describe this table"
 msgstr ""
 
-#: datacook/app/agentchat.py:875
+#: datacook/app/agentchat.py:872
 msgid "Sum a column per group"
 msgstr ""
 
-#: datacook/app/agentchat.py:876
+#: datacook/app/agentchat.py:873
 msgid "Find rows with missing values"
 msgstr ""
 
-#: datacook/app/agentchat.py:892
+#: datacook/app/agentchat.py:889
 msgid "Restarted"
 msgstr ""
 
-#: datacook/app/agentchat.py:895
+#: datacook/app/agentchat.py:892
 msgid "Start again"
 msgstr ""
 
-#: datacook/app/agentchat.py:905
+#: datacook/app/agentchat.py:902
 #, python-brace-format
 msgid "{method}: run `{command}` in a terminal."
 msgstr ""
 
-#: datacook/app/agentchat.py:910
+#: datacook/app/agentchat.py:907
 #, python-brace-format
 msgid "{agent} needs a login"
 msgstr ""
 
-#: datacook/app/agentchat.py:918
+#: datacook/app/agentchat.py:915
 msgid "Logging in…"
 msgstr ""
 
-#: datacook/app/agentchat.py:927
+#: datacook/app/agentchat.py:924
 msgid "Trying again…"
 msgstr ""
 
-#: datacook/app/agentchat.py:930
+#: datacook/app/agentchat.py:927
 msgid "Try again"
 msgstr ""
 
-#: datacook/app/agentchat.py:973 datacook/engine/ops/rows.py:265
+#: datacook/app/agentchat.py:969 datacook/engine/ops/rows.py:265
 msgid "Keep"
 msgstr ""
 
-#: datacook/app/agentchat.py:975 datacook/app/mainwindow.py:259
+#: datacook/app/agentchat.py:971 datacook/app/mainwindow.py:259
 msgid "Undo"
 msgstr ""
 
-#: datacook/app/agentchat.py:977
+#: datacook/app/agentchat.py:973
 msgid "Undo these changes (and later agent changes after them)"
 msgstr ""
 
-#: datacook/app/agentchat.py:997
+#: datacook/app/agentchat.py:993
 msgid "Agent added a step"
 msgstr ""
 
-#: datacook/app/agentchat.py:999
+#: datacook/app/agentchat.py:995
 #, python-brace-format
 msgid "Agent added {count} steps"
 msgstr ""
 
-#: datacook/app/agentchat.py:1004
+#: datacook/app/agentchat.py:1000
 msgid "Agent changed a step"
 msgstr ""
 
-#: datacook/app/agentchat.py:1006
+#: datacook/app/agentchat.py:1002
 #, python-brace-format
 msgid "Agent changed {count} steps"
 msgstr ""
 
-#: datacook/app/agentchat.py:1014
+#: datacook/app/agentchat.py:1010
 msgid "Kept"
 msgstr ""
 
-#: datacook/app/agentchat.py:1038
+#: datacook/app/agentchat.py:1034
 msgid "Changes made after it are in the way: undo them first (Edit > Undo)."
 msgstr ""
 
-#: datacook/app/agentchat.py:1059 datacook/app/agentchat.py:1299
+#: datacook/app/agentchat.py:1055 datacook/app/agentchat.py:1294
 msgid "Project closed"
 msgstr ""
 
-#: datacook/app/agentchat.py:1064
+#: datacook/app/agentchat.py:1060
 msgid "Redone (Edit > Redo)"
 msgstr ""
 
-#: datacook/app/agentchat.py:1070
+#: datacook/app/agentchat.py:1066
 msgid "Kept, then undone (Edit > Undo)"
 msgstr ""
 
-#: datacook/app/agentchat.py:1072
+#: datacook/app/agentchat.py:1068
 msgid "Undone"
 msgstr ""
 
-#: datacook/app/agentchat.py:1075
+#: datacook/app/agentchat.py:1071
 #, python-brace-format
 msgid "Partly undone (Edit > Undo): {count} of {total} changes"
 msgstr ""
 
-#: datacook/app/agentchat.py:1196 datacook/app/agentchat.py:1222
+#: datacook/app/agentchat.py:1192 datacook/app/agentchat.py:1217
 msgid "Earlier conversation, the agent doesn't remember it"
 msgstr ""
 
-#: datacook/app/agentchat.py:1286
+#: datacook/app/agentchat.py:1281
 #, python-brace-format
 msgid ""
 "Delete the {count} saved conversations of this project? The agent may keep "
 "its own copy of them."
 msgstr ""
 
-#: datacook/app/agentchat.py:1292
+#: datacook/app/agentchat.py:1287
 msgid "Clear history"
 msgstr ""
 
-#: datacook/app/agentchat.py:1305
+#: datacook/app/agentchat.py:1300
 msgid "Another project: your next message starts a new chat."
 msgstr ""
 
-#: datacook/app/agentchat.py:1334
+#: datacook/app/agentchat.py:1329
 msgid "No agent chosen: the agent was stopped."
 msgstr ""
 
-#: datacook/app/agentchat.py:1336
+#: datacook/app/agentchat.py:1331
 #, python-brace-format
 msgid "{agent}'s settings changed: it starts again with your next message."
 msgstr ""
 
-#: datacook/app/agentchat.py:1338
+#: datacook/app/agentchat.py:1333
 #, python-brace-format
 msgid "Switched to {agent}: it starts with your next message."
 msgstr ""
 
-#: datacook/app/agentchat.py:1346
+#: datacook/app/agentchat.py:1341
 msgid "The agent did not confirm the stop."
 msgstr ""
 
-#: datacook/app/agentchat.py:1351
+#: datacook/app/agentchat.py:1346
 msgid "starting…"
 msgstr ""
 
-#: datacook/app/agentchat.py:1353
+#: datacook/app/agentchat.py:1348
 msgid "connected"
 msgstr ""
 
-#: datacook/app/agentchat.py:1356
+#: datacook/app/agentchat.py:1351
 msgid "tools over MCP-over-ACP"
 msgstr ""
 
-#: datacook/app/agentchat.py:1357
+#: datacook/app/agentchat.py:1352
 msgid "tools over HTTP"
 msgstr ""
 
-#: datacook/app/agentchat.py:1358
+#: datacook/app/agentchat.py:1353
 msgid "no tools"
 msgstr ""
 
-#: datacook/app/agentchat.py:1360
+#: datacook/app/agentchat.py:1355
 msgid "stopped"
 msgstr ""
 
-#: datacook/app/agentchat.py:1369
+#: datacook/app/agentchat.py:1364
 msgid "Its last output:"
 msgstr ""
 
-#: datacook/app/agentchat.py:1373
+#: datacook/app/agentchat.py:1368
 msgid "Ask the agent about this table…"
 msgstr ""
 
-#: datacook/app/agentchat.py:1483
+#: datacook/app/agentchat.py:1478
 msgid "Earlier conversations of this project"
 msgstr ""
 
-#: datacook/app/agentchat.py:1484
+#: datacook/app/agentchat.py:1479
 msgid "New chat"
 msgstr ""
 
-#: datacook/app/agentchat.py:1486
+#: datacook/app/agentchat.py:1481
 msgid "Stop the agent (it starts again with your next message)"
 msgstr ""
 
-#: datacook/app/agentchat.py:1497
+#: datacook/app/agentchat.py:1492
 msgid "Agent: choose or set up"
 msgstr ""
 
-#: datacook/app/agentchat.py:1503
+#: datacook/app/agentchat.py:1498
 msgid "Uses the agent's own login (API keys are not passed)"
 msgstr ""
 
-#: datacook/app/agentchat.py:1517
+#: datacook/app/agentchat.py:1512
 #, python-brace-format
 msgid "Continue with {agent}"
 msgstr ""
 
-#: datacook/app/agentchat.py:1521
+#: datacook/app/agentchat.py:1516
 msgid "Show (the agent doesn't remember it)"
 msgstr ""
 
-#: datacook/app/agentchat.py:1525
+#: datacook/app/agentchat.py:1520
 msgid "No earlier conversations"
 msgstr ""
 
-#: datacook/app/agentchat.py:1528
+#: datacook/app/agentchat.py:1523
 msgid "Keep chat history"
 msgstr ""
 
-#: datacook/app/agentchat.py:1535
+#: datacook/app/agentchat.py:1530
 msgid ""
 "Keep this project's conversations on this computer (texts and tool names, no "
 "table data)"
 msgstr ""
 
-#: datacook/app/agentchat.py:1541
+#: datacook/app/agentchat.py:1536
 msgid "Clear history of this project…"
 msgstr ""
 
-#: datacook/app/agentchat.py:1555
+#: datacook/app/agentchat.py:1550
 msgid "(no message)"
 msgstr ""
 
-#: datacook/app/agentchat.py:1564
+#: datacook/app/agentchat.py:1559
 #, python-brace-format
 msgid "Continue this conversation with {agent}"
 msgstr ""
 
-#: datacook/app/agentchat.py:1566
+#: datacook/app/agentchat.py:1561
 #, python-brace-format
 msgid "Show this conversation with {agent} (read only)"
 msgstr ""
@@ -906,7 +906,7 @@ msgstr ""
 msgid "Opened {path}"
 msgstr ""
 
-#: datacook/app/controllers/project.py:209 datacook/app/docks/recipes.py:338
+#: datacook/app/controllers/project.py:209 datacook/app/docks/recipes.py:348
 #, python-brace-format
 msgid ""
 "These filters or formulas do more than calculate with columns and were "
@@ -940,7 +940,7 @@ msgstr ""
 msgid "needs"
 msgstr ""
 
-#: datacook/app/controllers/project.py:308 datacook/app/docks/recipes.py:264
+#: datacook/app/controllers/project.py:308 datacook/app/docks/recipes.py:274
 msgid "All data files"
 msgstr ""
 
@@ -1118,7 +1118,7 @@ msgid "Agent"
 msgstr ""
 
 #: datacook/app/docks/code.py:208 datacook/app/docks/schema.py:68
-#: datacook/engine/categories.py:30 datacook/engine/ops/code.py:98
+#: datacook/engine/categories.py:31 datacook/engine/ops/code.py:98
 msgid "Code"
 msgstr ""
 
@@ -1337,6 +1337,186 @@ msgstr ""
 
 #: datacook/app/docks/dataview.py:735
 msgid "Data"
+msgstr ""
+
+#: datacook/app/docks/groups.py:66 datacook/app/docks/schema.py:59
+#: datacook/engine/categories.py:18 datacook/engine/ops/rows.py:203
+#: datacook/engine/ops/rows.py:218 datacook/engine/ops/rows.py:430
+#: datacook/engine/ops/timeseries.py:624 datacook/engine/ops/timeseries.py:638
+#: datacook/engine/ops/timeseries.py:651 datacook/engine/plots/kinds.py:694
+msgid "Rows"
+msgstr ""
+
+#: datacook/app/docks/groups.py:67 datacook/engine/ops/rows.py:456
+#: datacook/engine/ops/strings.py:92
+msgid "Start"
+msgstr ""
+
+#: datacook/app/docks/groups.py:68
+msgid "End"
+msgstr ""
+
+#: datacook/app/docks/groups.py:69 datacook/engine/ops/scalars.py:62
+msgid "Duration"
+msgstr ""
+
+#: datacook/app/docks/groups.py:70
+msgid "count"
+msgstr ""
+
+#: datacook/app/docks/groups.py:71 datacook/engine/ops/groups.py:54
+msgid "mean"
+msgstr ""
+
+#: datacook/app/docks/groups.py:72
+msgid "std"
+msgstr ""
+
+#: datacook/app/docks/groups.py:73
+msgid "min"
+msgstr ""
+
+#: datacook/app/docks/groups.py:74
+msgid "max"
+msgstr ""
+
+#: datacook/app/docks/groups.py:75 datacook/engine/ops/groups.py:53
+msgid "sum"
+msgstr ""
+
+#: datacook/app/docks/groups.py:76
+msgid "distinct"
+msgstr ""
+
+#: datacook/app/docks/groups.py:301
+msgid "Choose columns"
+msgstr ""
+
+#: datacook/app/docks/groups.py:386
+msgid "Select a step that has been computed."
+msgstr ""
+
+#: datacook/app/docks/groups.py:392
+msgid "Choose key columns (Group by) or a time column with a window."
+msgstr ""
+
+#: datacook/app/docks/groups.py:416
+msgid "Grouping…"
+msgstr ""
+
+#: datacook/app/docks/groups.py:436
+#, python-brace-format
+msgid "Cannot group: {error}"
+msgstr ""
+
+#: datacook/app/docks/groups.py:440
+msgid "{groups:,} groups · {rows:,} rows"
+msgstr ""
+
+#: datacook/app/docks/groups.py:444
+msgid "showing the first {shown:,} (in key order)"
+msgstr ""
+
+#: datacook/app/docks/groups.py:552
+#, python-brace-format
+msgid "Add {n} steps, one per group?"
+msgstr ""
+
+#: datacook/app/docks/groups.py:555
+msgid "Extract groups"
+msgstr ""
+
+#: datacook/app/docks/groups.py:557
+#, python-brace-format
+msgid "Added {n} steps, one per group."
+msgstr ""
+
+#: datacook/app/docks/groups.py:591
+msgid "No recipes in the library"
+msgstr ""
+
+#: datacook/app/docks/groups.py:638 datacook/app/docks/groups.py:695
+#: datacook/engine/categories.py:24 datacook/engine/ops/groups.py:389
+msgid "Groups"
+msgstr ""
+
+#: datacook/app/docks/groups.py:643
+msgid "Group by:"
+msgstr ""
+
+#: datacook/app/docks/groups.py:644
+msgid "Time column:"
+msgstr ""
+
+#: datacook/app/docks/groups.py:645
+msgid "Window:"
+msgstr ""
+
+#: datacook/app/docks/groups.py:647
+msgid "none"
+msgstr ""
+
+#: datacook/app/docks/groups.py:653
+msgid ""
+"Groups per time window of the time column: pick one or type a pandas "
+"frequency, e.g. 15min, 2h, 1D, 1W-MON, 1ME."
+msgstr ""
+
+#: datacook/app/docks/groups.py:659
+msgid "Start, end and duration of each group; with a window also a group key."
+msgstr ""
+
+#: datacook/app/docks/groups.py:661
+msgid "Statistics of:"
+msgstr ""
+
+#: datacook/app/docks/groups.py:662
+msgid "Keep selected"
+msgstr ""
+
+#: datacook/app/docks/groups.py:663
+msgid "A new step with only the rows of the selected groups."
+msgstr ""
+
+#: datacook/app/docks/groups.py:664
+msgid "Drop selected"
+msgstr ""
+
+#: datacook/app/docks/groups.py:665
+msgid "A new step without the rows of the selected groups."
+msgstr ""
+
+#: datacook/app/docks/groups.py:666
+msgid "Extract each"
+msgstr ""
+
+#: datacook/app/docks/groups.py:667
+msgid "One new step per selected group (separate tables)."
+msgstr ""
+
+#: datacook/app/docks/groups.py:668
+msgid "Apply recipe per group"
+msgstr ""
+
+#: datacook/app/docks/groups.py:670
+msgid "Extract each selected group, then apply a recipe to every new step."
+msgstr ""
+
+#: datacook/app/docks/groups.py:672
+msgid "Filter groups…"
+msgstr ""
+
+#: datacook/app/docks/groups.py:674
+msgid "Keep whole groups by a condition (size, mean of a column, duration, …)."
+msgstr ""
+
+#: datacook/app/docks/groups.py:676
+msgid "Calculate per group…"
+msgstr ""
+
+#: datacook/app/docks/groups.py:678
+msgid ""
+"New columns with a value per group or within each group (mean, rank, …)."
 msgstr ""
 
 #: datacook/app/docks/messages.py:42
@@ -1664,7 +1844,7 @@ msgstr ""
 msgid "DataCook recipe"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:113 datacook/app/docks/recipes.py:294
+#: datacook/app/docks/recipes.py:113 datacook/app/docks/recipes.py:304
 #: datacook/app/docks/schema.py:55 datacook/app/docks/tables.py:35
 #: datacook/app/widgets/agentsetup.py:104
 msgid "Name"
@@ -1678,146 +1858,146 @@ msgstr ""
 msgid "Recipe {name!r} saved ({n} steps)"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:168
+#: datacook/app/docks/recipes.py:176
 msgid "Select a step to apply the recipe to."
 msgstr ""
 
-#: datacook/app/docks/recipes.py:186
+#: datacook/app/docks/recipes.py:194
 #, python-brace-format
 msgid "Could not check the columns: {error}"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:192
+#: datacook/app/docks/recipes.py:200
 msgid "Computing the steps to check the recipe's columns…"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:217 datacook/app/docks/recipes.py:412
+#: datacook/app/docks/recipes.py:227 datacook/app/docks/recipes.py:422
 #: datacook/mcp/recipetools.py:287
 #, python-brace-format
 msgid "Apply recipe {name}"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:266
+#: datacook/app/docks/recipes.py:276
 msgid "Apply import recipe to files"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:294
+#: datacook/app/docks/recipes.py:304
 msgid "Rename recipe"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:306
+#: datacook/app/docks/recipes.py:316
 msgid "Description"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:306
+#: datacook/app/docks/recipes.py:316
 msgid "Recipe description"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:316
+#: datacook/app/docks/recipes.py:326
 #, python-brace-format
 msgid "Delete the recipes {names}?"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:329
+#: datacook/app/docks/recipes.py:339
 msgid "Import recipe"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:346
+#: datacook/app/docks/recipes.py:356
 msgid "Export recipe"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:393 datacook/app/docks/recipes.py:700
-#: datacook/app/docks/recipes.py:710 datacook/app/docks/recipes.py:739
+#: datacook/app/docks/recipes.py:403 datacook/app/docks/recipes.py:710
+#: datacook/app/docks/recipes.py:720 datacook/app/docks/recipes.py:749
 msgid "Recipes"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:431
+#: datacook/app/docks/recipes.py:441
 msgid "Apply to these steps:"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:460
+#: datacook/app/docks/recipes.py:470
 msgid "Import recipe (starts with a reader)"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:460
+#: datacook/app/docks/recipes.py:470
 msgid "Recipe"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:475
+#: datacook/app/docks/recipes.py:485
 msgid "Required columns"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:479
+#: datacook/app/docks/recipes.py:489
 msgid "Contains Python code. Check it before you apply the recipe."
 msgstr ""
 
-#: datacook/app/docks/recipes.py:491
+#: datacook/app/docks/recipes.py:501
 msgid "input"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:505
+#: datacook/app/docks/recipes.py:515
 msgid "Created"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:557
+#: datacook/app/docks/recipes.py:567
 msgid "Rename…"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:558
+#: datacook/app/docks/recipes.py:568
 msgid "Edit description…"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:559
+#: datacook/app/docks/recipes.py:569
 msgid "Merge selected recipes"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:560
+#: datacook/app/docks/recipes.py:570
 msgid "Export…"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:562 datacook/app/docks/recipes.py:726
+#: datacook/app/docks/recipes.py:572 datacook/app/docks/recipes.py:736
 msgid "Import recipe file…"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:579 datacook/app/docks/recipes.py:596
+#: datacook/app/docks/recipes.py:589 datacook/app/docks/recipes.py:606
 #, python-brace-format
 msgid "{n} steps"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:579 datacook/app/docks/recipes.py:596
+#: datacook/app/docks/recipes.py:589 datacook/app/docks/recipes.py:606
 #, python-brace-format
 msgid "{n} steps, import"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:635
+#: datacook/app/docks/recipes.py:645
 msgid "No recipes yet. Select a step and use Steps > Recipes > Save as recipe."
 msgstr ""
 
-#: datacook/app/docks/recipes.py:648
+#: datacook/app/docks/recipes.py:658
 msgid "Run"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:649
+#: datacook/app/docks/recipes.py:659
 msgid "Run on files…"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:652
+#: datacook/app/docks/recipes.py:662
 msgid "Apply to current step"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:653
+#: datacook/app/docks/recipes.py:663
 msgid "Apply to steps…"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:720
+#: datacook/app/docks/recipes.py:730
 msgid "Save steps up to here as recipe…"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:722
+#: datacook/app/docks/recipes.py:732
 msgid "Save step and following steps as recipe…"
 msgstr ""
 
-#: datacook/app/docks/recipes.py:729
+#: datacook/app/docks/recipes.py:739
 msgid "Recipe library"
 msgstr ""
 
@@ -1827,14 +2007,6 @@ msgstr ""
 
 #: datacook/app/docks/schema.py:57
 msgid "Nulls"
-msgstr ""
-
-#: datacook/app/docks/schema.py:59 datacook/engine/categories.py:18
-#: datacook/engine/ops/rows.py:203 datacook/engine/ops/rows.py:218
-#: datacook/engine/ops/rows.py:430 datacook/engine/ops/timeseries.py:624
-#: datacook/engine/ops/timeseries.py:638 datacook/engine/ops/timeseries.py:651
-#: datacook/engine/plots/kinds.py:694
-msgid "Rows"
 msgstr ""
 
 #: datacook/app/docks/schema.py:60
@@ -1858,8 +2030,8 @@ msgid "Std"
 msgstr ""
 
 #: datacook/app/docks/schema.py:65 datacook/app/widgets/columnchooser.py:281
-#: datacook/app/widgets/columnchooser.py:369 datacook/engine/ops/missing.py:53
-#: datacook/engine/ops/rows.py:680
+#: datacook/app/widgets/columnchooser.py:369 datacook/engine/ops/groups.py:723
+#: datacook/engine/ops/missing.py:53 datacook/engine/ops/rows.py:680
 msgid "Value"
 msgstr ""
 
@@ -1887,14 +2059,14 @@ msgstr ""
 #: datacook/app/docks/schema.py:382 datacook/engine/categories.py:17
 #: datacook/engine/ops/columns.py:33 datacook/engine/ops/columns.py:74
 #: datacook/engine/ops/columns.py:109 datacook/engine/ops/combine.py:192
-#: datacook/engine/ops/estimators.py:78 datacook/engine/ops/missing.py:39
-#: datacook/engine/ops/missing.py:255 datacook/engine/ops/rows.py:98
-#: datacook/engine/ops/rows.py:263 datacook/engine/ops/rows.py:432
-#: datacook/engine/ops/series.py:251 datacook/engine/ops/sources.py:740
-#: datacook/engine/ops/sources.py:792 datacook/engine/ops/sources.py:1585
-#: datacook/engine/ops/timeseries.py:669 datacook/engine/ops/values.py:144
-#: datacook/engine/ops/values.py:163 datacook/engine/ops/values.py:226
-#: datacook/engine/plots/kinds.py:693
+#: datacook/engine/ops/estimators.py:78 datacook/engine/ops/groups.py:879
+#: datacook/engine/ops/missing.py:39 datacook/engine/ops/missing.py:255
+#: datacook/engine/ops/rows.py:98 datacook/engine/ops/rows.py:263
+#: datacook/engine/ops/rows.py:432 datacook/engine/ops/series.py:251
+#: datacook/engine/ops/sources.py:740 datacook/engine/ops/sources.py:792
+#: datacook/engine/ops/sources.py:1585 datacook/engine/ops/timeseries.py:669
+#: datacook/engine/ops/values.py:144 datacook/engine/ops/values.py:163
+#: datacook/engine/ops/values.py:226 datacook/engine/plots/kinds.py:693
 msgid "Columns"
 msgstr ""
 
@@ -1929,6 +2101,65 @@ msgstr ""
 #: datacook/app/errortext.py:48
 #, python-brace-format
 msgid "Choose at least {count} columns."
+msgstr ""
+
+#: datacook/app/groupsteps.py:26
+msgid "1 minute"
+msgstr ""
+
+#: datacook/app/groupsteps.py:27
+msgid "10 minutes"
+msgstr ""
+
+#: datacook/app/groupsteps.py:28
+msgid "1 hour"
+msgstr ""
+
+#: datacook/app/groupsteps.py:29
+msgid "1 day"
+msgstr ""
+
+#: datacook/app/groupsteps.py:30
+msgid "1 week (to Sunday)"
+msgstr ""
+
+#: datacook/app/groupsteps.py:31
+msgid "Month"
+msgstr ""
+
+#: datacook/app/groupsteps.py:32
+msgid "Quarter"
+msgstr ""
+
+#: datacook/app/groupsteps.py:33
+msgid "Year"
+msgstr ""
+
+#: datacook/app/groupsteps.py:54
+msgid "A group with a missing or unusual key value cannot be chosen: {value!r}"
+msgstr ""
+
+#: datacook/app/groupsteps.py:78
+msgid "The values of {column!r} have different types: choose fewer groups."
+msgstr ""
+
+#: datacook/app/groupsteps.py:94 datacook/app/groupsteps.py:110
+msgid "Select one or more groups first."
+msgstr ""
+
+#: datacook/app/groupsteps.py:98
+#, python-brace-format
+msgid "Without {group}"
+msgstr ""
+
+#: datacook/app/groupsteps.py:100
+#, python-brace-format
+msgid "Without {n} groups"
+msgstr ""
+
+#: datacook/app/groupsteps.py:103
+#, python-brace-format
+msgid "{n} groups"
 msgstr ""
 
 #: datacook/app/mainwindow.py:43
@@ -2646,27 +2877,27 @@ msgstr ""
 msgid "Reshape"
 msgstr ""
 
-#: datacook/engine/categories.py:24
+#: datacook/engine/categories.py:25
 msgid "Combine"
 msgstr ""
 
-#: datacook/engine/categories.py:25
+#: datacook/engine/categories.py:26
 msgid "Statistics"
 msgstr ""
 
-#: datacook/engine/categories.py:26
+#: datacook/engine/categories.py:27
 msgid "Machine learning"
 msgstr ""
 
-#: datacook/engine/categories.py:27
+#: datacook/engine/categories.py:28
 msgid "Text"
 msgstr ""
 
-#: datacook/engine/categories.py:28 datacook/engine/ops/scalars.py:59
+#: datacook/engine/categories.py:29 datacook/engine/ops/scalars.py:59
 msgid "Date and time"
 msgstr ""
 
-#: datacook/engine/categories.py:29
+#: datacook/engine/categories.py:30
 msgid "Time series"
 msgstr ""
 
@@ -3296,8 +3527,9 @@ msgstr ""
 msgid "Sort the other axis"
 msgstr ""
 
-#: datacook/engine/ops/combine.py:265 datacook/engine/ops/reshape.py:81
-#: datacook/engine/ops/timeseries.py:488 datacook/engine/ops/timeseries.py:581
+#: datacook/engine/ops/combine.py:265 datacook/engine/ops/groups.py:883
+#: datacook/engine/ops/reshape.py:81 datacook/engine/ops/timeseries.py:488
+#: datacook/engine/ops/timeseries.py:581
 msgid "Function"
 msgstr ""
 
@@ -3322,7 +3554,7 @@ msgstr ""
 msgid "Group rows by key columns and aggregate other columns per group."
 msgstr ""
 
-#: datacook/engine/ops/combine.py:298
+#: datacook/engine/ops/combine.py:298 datacook/engine/ops/groups.py:139
 msgid "Group by"
 msgstr ""
 
@@ -3487,9 +3719,10 @@ msgstr ""
 msgid "Estimator"
 msgstr ""
 
-#: datacook/engine/ops/estimators.py:114 datacook/engine/ops/series.py:255
-#: datacook/engine/ops/stats.py:363 datacook/engine/ops/stats.py:392
-#: datacook/engine/ops/strings.py:121 datacook/engine/ops/strings.py:182
+#: datacook/engine/ops/estimators.py:114 datacook/engine/ops/groups.py:894
+#: datacook/engine/ops/series.py:255 datacook/engine/ops/stats.py:363
+#: datacook/engine/ops/stats.py:392 datacook/engine/ops/strings.py:121
+#: datacook/engine/ops/strings.py:182
 msgid "Suffix for new columns"
 msgstr ""
 
@@ -3600,6 +3833,205 @@ msgid ""
 "Fit a scikit-learn transformer, PCA or KMeans model on a second (training) "
 "table and apply it to the current table. Missing values in the selected "
 "columns of either table are rejected; fill or drop them first."
+msgstr ""
+
+#: datacook/engine/ops/groups.py:50
+msgid "number of rows"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:51
+msgid "count (values that are not missing)"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:52
+msgid "number of distinct values"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:55
+msgid "median"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:56
+msgid "minimum"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:57
+msgid "maximum"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:58
+msgid "standard deviation"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:59
+msgid "first value"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:60
+msgid "last value"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:61
+msgid "range (maximum - minimum; the duration of a time column)"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:66
+msgid "share of the group's sum"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:67
+msgid "z-score within the group"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:68
+msgid "rank within the group"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:69
+msgid "cumulative sum"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:70
+msgid "cumulative minimum"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:71
+msgid "cumulative maximum"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:72
+msgid "row number in the group (from 0)"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:73
+msgid "difference to an earlier row"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:74
+msgid "value of an earlier row"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:75
+msgid "relative change from an earlier row"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:143 datacook/engine/ops/timeseries.py:34
+msgid "Time column"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:144
+msgid "With a time window: one group per window (e.g. per day), like Resample."
+msgstr ""
+
+#: datacook/engine/ops/groups.py:147
+msgid "Time window"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:162
+#, python-brace-format
+msgid "Not a time window: {freq} (e.g. 10s, 1min, 1h, 1D, 1W, 1MS)"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:169
+msgid "A time column needs a time window and the other way round."
+msgstr ""
+
+#: datacook/engine/ops/groups.py:171
+msgid "Choose key columns or a time column with a time window."
+msgstr ""
+
+#: datacook/engine/ops/groups.py:173
+msgid "The time column cannot also be a key column."
+msgstr ""
+
+#: datacook/engine/ops/groups.py:378
+msgid "Keep groups"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:380
+msgid ""
+"Keep the rows of the groups with the given key values (or drop those "
+"groups): one or several groups of key columns and / or time windows as a "
+"table."
+msgstr ""
+
+#: datacook/engine/ops/groups.py:392
+msgid ""
+"The key values of each group: one value per key column (and the window's "
+"label for a time window, as the Groups dock lists it)."
+msgstr ""
+
+#: datacook/engine/ops/groups.py:398
+msgid "Types of the key values"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:400
+msgid ""
+"One per key (value, timestamp, date, time, timedelta); empty: as written."
+msgstr ""
+
+#: datacook/engine/ops/groups.py:404
+msgid "Drop these groups (keep the others)"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:431
+#, python-brace-format
+msgid "Each group needs one value per key ({n})."
+msgstr ""
+
+#: datacook/engine/ops/groups.py:434
+#, python-brace-format
+msgid "Give one type per key ({n})."
+msgstr ""
+
+#: datacook/engine/ops/groups.py:699
+msgid "Filter groups"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:701
+msgid ""
+"Keep whole groups whose size, or an aggregate of a column (mean, sum, "
+"range / duration, ...), compares with a value; e.g. groups with more than 10 "
+"rows."
+msgstr ""
+
+#: datacook/engine/ops/groups.py:710
+msgid "Aggregate"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:714
+msgid "Of column"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:721 datacook/engine/ops/rows.py:677
+msgid "Comparison"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:736
+msgid "Choose the column to aggregate."
+msgstr ""
+
+#: datacook/engine/ops/groups.py:868
+msgid "Calculate per group"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:870
+msgid ""
+"For each row a value of its group (mean, sum, range, ...) or within its "
+"group (share, z-score, rank, cumulative sum, difference to the previous "
+"row, ...), in new columns."
+msgstr ""
+
+#: datacook/engine/ops/groups.py:888
+msgid "Rows back"
+msgstr ""
+
+#: datacook/engine/ops/groups.py:889
+msgid "How many rows back (negative: ahead)."
+msgstr ""
+
+#: datacook/engine/ops/groups.py:895
+msgid "Empty: _<function>, e.g. price_mean."
 msgstr ""
 
 #: datacook/engine/ops/missing.py:35 datacook/engine/ops/stats.py:38
@@ -3923,10 +4355,6 @@ msgid ""
 "th row."
 msgstr ""
 
-#: datacook/engine/ops/rows.py:456 datacook/engine/ops/strings.py:92
-msgid "Start"
-msgstr ""
-
 #: datacook/engine/ops/rows.py:458
 msgid "Every n-th row"
 msgstr ""
@@ -3956,10 +4384,6 @@ msgstr ""
 msgid ""
 "Keep the rows whose value in a column is equal to, different from, less or "
 "greater than a value (numbers, text, dates, times, durations)."
-msgstr ""
-
-#: datacook/engine/ops/rows.py:677
-msgid "Comparison"
 msgstr ""
 
 #: datacook/engine/ops/rows.py:745
@@ -4045,10 +4469,6 @@ msgstr ""
 
 #: datacook/engine/ops/scalars.py:61
 msgid "Time of day"
-msgstr ""
-
-#: datacook/engine/ops/scalars.py:62
-msgid "Duration"
 msgstr ""
 
 #: datacook/engine/ops/sources.py:64 datacook/engine/ops/sources.py:69
@@ -4957,10 +5377,6 @@ msgstr ""
 
 #: datacook/engine/ops/strings.py:425
 msgid "Maximum splits"
-msgstr ""
-
-#: datacook/engine/ops/timeseries.py:34
-msgid "Time column"
 msgstr ""
 
 #: datacook/engine/ops/timeseries.py:45

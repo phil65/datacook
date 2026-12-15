@@ -52,6 +52,7 @@ CATEGORY_ORDER = (
     categories.DATETIME,
     categories.TIMESERIES,
     categories.RESHAPE,
+    categories.GROUPS,
     categories.COMBINE,
     categories.STATS,
     categories.ML,

@@ -577,3 +577,30 @@ def test_mcp_package_is_qt_free() -> None:
         [sys.executable, "-c", code], capture_output=True, text=True, check=True
     ).stdout.strip()
     assert out == ""
+
+
+async def test_group_ops_are_tools_like_every_op(agent: Agent, csv: pathlib.Path) -> None:
+    """The O4 group ops need nothing of their own: found, described and run in a batch."""
+    found = await agent.call("find_ops", query="", category="groups")
+    assert {line.split(":")[0] for line in found["ops"]} == {
+        "get_groups",
+        "filter_groups",
+        "group_transform",
+    }
+    described = await agent.call("describe_op", op="filter_groups")
+    assert described["params"]["properties"]["by"]["x-columns"]
+    await agent.call("open", path=str(csv))
+    result = await agent.call(
+        "batch",
+        steps=[
+            {"op": "filter_groups", "params": {"by": ["region"], "comparison": ">", "value": 1}},
+            {
+                "op": "group_transform",
+                "params": {"by": ["region"], "columns": ["price"], "func": "share"},
+            },
+            {"op": "get_groups", "params": {"by": ["region"], "keys": [["North"]]}},
+        ],
+    )
+    assert result["steps"][1]["columns"] == {"added": {"price_share": "double"}}
+    code = (await agent.call("code"))["code"]
+    assert 'df.groupby(["region"])["price"].transform("sum")' in code

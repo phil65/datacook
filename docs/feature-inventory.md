@@ -40,8 +40,9 @@ ported, its open part is in the list below. The old op catalogue (95 method clas
 
 - **O1 Recipes.** Ported 2026-11-25 (`engine/recipes.py`, `app/docks/recipes.py`): create
   from a step path or subtree, library (rename / describe / delete / merge / import / export),
-  apply to one or several steps, import recipe on many files. Still open: apply a recipe to
-  every group of a group-by (with O4), create a recipe from typed code (with O3).
+  apply to one or several steps, import recipe on many files. Apply a recipe to every group:
+  the Groups dock's "Apply recipe per group" (O4). Still open: create a recipe from typed code
+  (with O3).
 - **O2 Batch import.** Several files or a whole folder at once; drag & drop files from the
   OS onto the dataset list. Drag & drop ported 2026-12-15 (files dropped on the main window:
   a project opens, data files get the reader dialog one after the other,
@@ -52,8 +53,10 @@ ported, its open part is in the list below. The old op catalogue (95 method clas
   a table of groups (size, start, end, duration) with: extract groups as datasets (Ctrl+E,
   Shift+E: without the key column, or as one dataset), per-group stats (describe, corr, cov),
   filter groups (by size, custom function, hide empty, extract ungrouped rows), transform,
-  apply a recipe per group, resample method choice. The new app has the
-  "Group and aggregate" and "Resample" ops (WP4.4), no browser.
+  apply a recipe per group, resample method choice. Ported 2026-12-15 as the Groups dock
+  (`app/docks/groups.py`) + group ops (`engine/ops/groups.py`: Keep groups, Filter groups,
+  Calculate per group); groups by key columns and / or time windows (the resample browser).
+  Design: `docs/design/group-browser.md`.
 - **O5 Editing inside the views (as recorded steps).** Edit a cell; rename a column or change
   its type inline (Columns list); drag to reorder columns / categories; context menus on the
   data view (delete rows, delete cells -> NaN, set row as header, show a JSON cell as a tree;
@@ -201,8 +204,8 @@ ported, its open part is in the list below. The old op catalogue (95 method clas
 | Set as index | `actions/featureactions.py` | ported for time: "Use as time column" (`ops/timeseries.py`; sorts, time series steps default to it: `engine/timecol.py`); key columns planned (§2, phase 4) |
 | Downcast (smallest dtypes) | `actions/featureactions.py` | ported: "Downcast numbers" (`pd.to_numeric(downcast=...)`, keeps arrow dtypes; `ops/columns.py`) |
 | Sort by column (orientation, NA position) | `actions/featureactions.py` | ported: "Sort rows" (`ops/rows.py`) |
-| Group by (Ctrl+G) -> groups browser | `actions/featureactions.py`, `gui/trees/groupedtree.py` | ported partly: "Group and aggregate" (`ops/combine.py`); browser open (O4) |
-| Resample (Ctrl+R) -> resample browser | `actions/featureactions.py`, `gui/trees/resampledtree.py` | ported as ops "Resample" (aggregations per interval, optionally per group) and "Upsample" (`ops/timeseries.py`); browser open (O4) |
+| Group by (Ctrl+G) -> groups browser | `actions/featureactions.py`, `gui/trees/groupedtree.py` | ported: "Group and aggregate" (`ops/combine.py`); browser = Groups dock (`app/docks/groups.py`, O4) |
+| Resample (Ctrl+R) -> resample browser | `actions/featureactions.py`, `gui/trees/resampledtree.py` | ported as ops "Resample" (aggregations per interval, optionally per group) and "Upsample" (`ops/timeseries.py`); browser = Groups dock with a time window (O4) |
 | Tolerance bands | `actions/featureactions.py` | ported: "Tolerance bands" (`ops/timeseries.py`) |
 | Drop duplicates (subset, keep) | `actions/featureactions.py` | ported: "Drop duplicates" |
 | Shift, trim (clip), replace values, difference | `actions/sliceactions.py` | ported: "Clip values", "Replace values" (`ops/values.py`); "Shift values", "Difference", "Relative change" (`ops/timeseries.py`) |
@@ -218,7 +221,7 @@ ported, its open part is in the list below. The old op catalogue (95 method clas
 | Categories of a categorical column | `gui/trees/categorytree.py`, `models/categorymodel.py` | ported: category table in the Columns dock |
 | Rename (F2), add, remove (Del), reorder (drag / sort), ordered toggle, remove unused | `models/categorymodel.py`, `actions/categoryactions.py` | ported as ops (`ops/categorical.py`: rename, add, remove, reorder, set, as ordered / unordered, remove unused); inline editing open (O5) |
 | Rename categories by function (code) | `gui/trees/categorytree.py` | ported as: "Rename categories" (old -> new mapping, `ops/categorical.py`); a function only as "Custom code" |
-| Group by category -> groups browser | `gui/trees/categorytree.py` | open (O4) |
+| Group by category -> groups browser | `gui/trees/categorytree.py` | ported: Groups dock, a category column as key (O4) |
 | Data table: virtual model, dtype icons, tooltips, value colouring | `gui/tablecontainer.py`, `models/pandasmodel.py`, `gui/delegates/tablecolordelegate.py` | ported: data view (`docks/dataview.py`, cutepandas `DataFrameViewer`, `settings.color_values`) |
 | Index columns shown beside the data | `gui/tableindexwidget.py`, `models/pandasindexmodel.py` | planned (§2: no index, key columns) |
 | Sort by header click (recorded as a sort step) | `models/pandasmodel.py` | ported: display-only sort + "Add as sort step" (header menu) |
@@ -229,7 +232,7 @@ ported, its open part is in the list below. The old op catalogue (95 method clas
 | Show a JSON cell as a tree | `actions/rowactions.py` | open (O5) |
 | Index list: name, type, monotonic; rename, change type, to_datetime | `gui/trees/indextree.py`, `models/indexmodel.py` | ported partly: the time column ("Use as time column", `engine/timecol.py`) and to_datetime ("Convert to date / time"); key columns planned (§2) |
 | Index: reorder levels / set index by drag | `models/indexmodel.py` | planned (§2, phase 4) |
-| Index: remove, reset, sort, group by, resample | `actions/indexactions.py` | planned (§2); resample ported (op "Resample", `ops/timeseries.py`); group browser open (O4) |
+| Index: remove, reset, sort, group by, resample | `actions/indexactions.py` | planned (§2); resample ported (op "Resample", `ops/timeseries.py`); group browser ported (Groups dock, O4) |
 | Index: filter range (span slider dialog) | `actions/indexactions.py`, `gui/dialogs/filterdialog.py` | ported partly: "Slice rows" (by position, `ops/rows.py`); by index value with the key / time column (§2, WP4.4); span slider open (O5) |
 | Index: split by gaps / time gaps | `actions/indexactions.py` | ported on a column: "Number segments between gaps" (`ops/timeseries.py`) |
 | History dock: per-dataset op tree with rows / columns per step | `gui/trees/historytree.py`, `models/historymodel.py` | ported: Steps tree (one tree for all datasets, shape per step) |
@@ -245,12 +248,12 @@ ported, its open part is in the list below. The old op catalogue (95 method clas
 
 | Feature | Old | Status |
 |---|---|---|
-| Groups table (size, start, end, duration), sortable | `gui/trees/groupedtree.py`, `models/basegroupbymodel.py`, `models/processstatsmodel.py` | open (O4) |
-| Extract groups as datasets (Ctrl+E), without key (Shift+E), as one dataset | `actions/groupbyactions.py` | open (O4) |
-| Per-group descriptive stats (Ctrl+S), correlations, covariances | `actions/groupbyactions.py`, `gui/trees/groupedtree.py` | open (O4) |
-| Filter groups (by size, custom function), hide empty, extract ungrouped rows | `gui/trees/groupedtree.py` | open (O4) |
-| Group transform (new column), apply recipe to groups | `gui/trees/groupedtree.py` | open (O4, O1) |
-| Resample browser: method choice, transform, apply recipe | `gui/trees/resampledtree.py` | open (O4) |
+| Groups table (size, start, end, duration), sortable | `gui/trees/groupedtree.py`, `models/basegroupbymodel.py`, `models/processstatsmodel.py` | ported: Groups dock table (`engine/ops/groups.summarize`, display-only sort; at most 10,000 groups listed) |
+| Extract groups as datasets (Ctrl+E), without key (Shift+E), as one dataset | `actions/groupbyactions.py` | ported: "Extract each" (one step per group), "Keep selected" (one dataset; op `get_groups`); without the key column: a Drop columns step after it |
+| Per-group descriptive stats (Ctrl+S), correlations, covariances | `actions/groupbyactions.py`, `gui/trees/groupedtree.py` | ported partly: statistics of one column per group in the table (count, mean, std, min, max, sum / distinct); correlations / covariances per group: extract, then the Statistics ops (backlog) |
+| Filter groups (by size, custom function), hide empty, extract ungrouped rows | `gui/trees/groupedtree.py` | ported: op "Filter groups" (size or an aggregate of a column compared with a value; no custom function), "Drop selected"; empty time windows are never listed; rows with a missing key: in no group |
+| Group transform (new column), apply recipe to groups | `gui/trees/groupedtree.py` | ported: op "Calculate per group" (`group_transform`), "Apply recipe per group" |
+| Resample browser: method choice, transform, apply recipe | `gui/trees/resampledtree.py` | ported: Groups dock with a time window (windows kept / dropped exactly by `get_groups`); aggregation per interval = op "Resample" |
 | Signal analysis (score matrix of processes) | `actions/groupbyactions.py` | dropped (§0 processvalues) |
 
 ## 7. Recipes, estimators, files, projects pages
@@ -301,7 +304,7 @@ apply == generated code == parsed code per op (`tests/test_ops.py`).
 | Category: rename, add, remove, reorder, set ordered / unordered, remove unused (7) | `methods/pandas/categorymethods.py` | ported: `ops/categorical.py` (+ "Set categories"); legacy module deleted |
 | Datetime: strftime, month name, day name (3) | `methods/pandas/datetimemethods.py` | ported: "Date / time to text", "Extract date / time parts" (parts `month_name` / `day_name`, locale) (`ops/dates.py`); new: time zones (set / convert), round, convert to date / time; legacy module deleted |
 | Estimator: set params, fit, fit-transform, transform, predict, fit-predict (6) | `methods/pandas/estimatormethods.py` | ported: `FitTransform` ("Scale / transform columns"), `PCA` ("Principal components (PCA)"), `Cluster` ("Cluster rows", KMeans / DBSCAN) and `ApplyModel` ("Apply model trained on another table": fit on training table, transform / predict on target table; no model nodes) (`ops/estimators.py`, `sklearn` extra) |
-| Group-by: filter, get group, transform (3) | `methods/pandas/groupbymethods.py` | planned (WP4.6) |
+| Group-by: filter, get group, transform (3) | `methods/pandas/groupbymethods.py` | ported (O4): `filter_groups`, `get_groups`, `group_transform` (`ops/groups.py`) |
 | Index: astype, rename, set names (3) | `methods/pandas/indexmethods.py` | planned (§2, phase 4) |
 | `MergeMethod` (DataFrame.merge) | `methods/pandas/mergemethods.py` | ported: "Merge" |
 | `CorrWithMethod` | same | ported: "Correlation with another table" (`ops/stats.py`); legacy module deleted |

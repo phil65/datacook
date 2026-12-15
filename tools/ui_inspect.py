@@ -66,6 +66,8 @@ ALL_SCENARIOS = (
     "agent-history",
     "plots-backends",
     "forms",
+    "groups",
+    "groups-time",
 )
 EMPTY_SCENARIOS = ("empty", "start", "drop")
 """Scenarios that start without the demo project (start screen)."""
@@ -893,6 +895,33 @@ def _run_scenario(
                     ops.start("cluster")
                 _raise_dock(window, "params")
                 wait_settled(qapp, window, expect_preview=True)
+
+            elif scenario in ("groups", "groups-time"):
+                from datacook.app.docks.groups import GROUPS_SLOT, GroupsDock
+
+                if (nid := _find_node(window, "With stores")) is not None:
+                    window.app.state.current = nid
+                    wait_settled(qapp, window)
+                _raise_dock(window, "groups")
+                dock = window.widgets["groups"]
+                assert isinstance(dock, GroupsDock)
+                if scenario == "groups":
+                    dock.set_options(
+                        by=["region", "category"],
+                        time_column="timestamp",
+                        stats_column="unit_price",
+                    )
+                else:
+                    dock.set_options(
+                        by=["region"],
+                        time_column="timestamp",
+                        window="1MS",
+                        stats_column="quantity",
+                    )
+                jobs = window.app.jobs
+                wait_until(lambda: not jobs.is_running(GROUPS_SLOT), app=qapp)
+                dock.select_rows([0, 2])
+                wait_settled(qapp, window)
 
             elif scenario == "schema":
                 if (nid := _find_node(window, "With stores")) is not None:

@@ -251,6 +251,36 @@ GOLDEN = {
         '    i_bin=pd.cut(df["i"], [0.0, 25.0, 60.0], right=False, labels=["low", "high"]),\n'
         ")"
     ),
+    "get_groups": 'df = df[pd.MultiIndex.from_frame(df[["k"]]).isin([(1,), (3,)])]',
+    "get_groups_drop": (
+        'df = df[~pd.MultiIndex.from_frame(df[["k", "s"]]).isin([(2, "b"), (1, "d")])]'
+    ),
+    "filter_groups": 'df = df[df.groupby(["k"])["k"].transform("size") > 1]',
+    "filter_groups_mean": 'df = df[df.groupby(["s"])["x"].transform("mean") >= 3.0]',
+    "filter_groups_range": (
+        "df = df[\n"
+        '    df.groupby(["k"])["i"].transform("max")\n'
+        '    - df.groupby(["k"])["i"].transform("min")\n'
+        "    < 25\n"
+        "]"
+    ),
+    "group_transform": (
+        "df = df.assign(\n"
+        '    x_mean=df.groupby(["k"])["x"].transform("mean"),\n'
+        '    i_mean=df.groupby(["k"])["i"].transform("mean"),\n'
+        ")"
+    ),
+    "group_transform_zscore": (
+        "df = df.assign(\n"
+        '    i_z=(df["i"] - df.groupby(["k", "s"])["i"].transform("mean"))'
+        ' / df.groupby(["k", "s"])["i"].transform("std"),\n'
+        ")"
+    ),
+    "group_transform_diff": 'df = df.assign(i_diff=df.groupby(["k"])["i"].diff(2))',
+    "group_transform_share": (
+        'df = df.assign(i_share=df["i"] / df.groupby(["c"])["i"].transform("sum"))'
+    ),
+    "group_transform_cumsum": ('df = df.assign(**{"x running": df.groupby(["s"])["x"].cumsum()})'),
     "custom_code": 'df["twice"] = df["i"] * 2\ndf = df[df["twice"] > 20]',
 }
 EMPTY_FAILS = {

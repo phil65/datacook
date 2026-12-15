@@ -152,11 +152,19 @@ class RecipeController(QtCore.QObject):
         return True
 
     # --- applying ----------------------------------------------------------------------
-    def apply(self, recipe: Recipe, targets: Sequence[str] | None = None) -> list[str] | None:
+    def apply(
+        self,
+        recipe: Recipe,
+        targets: Sequence[str] | None = None,
+        *,
+        columns: Sequence[str] | None = None,
+    ) -> list[str] | None:
         """Apply to the targets (default: the current step); None if it failed or waits.
 
         Targets whose columns are unknown (never computed) are computed first on the view
-        pool; the recipe is then applied when they are done (`applied` signal).
+        pool; the recipe is then applied when they are done (`applied` signal). `columns`:
+        the targets' columns when the caller knows them (e.g. steps that only keep rows of a
+        computed step): checked against those, nothing computed.
         """
         if not self.allow_code(recipe):
             return None
@@ -172,7 +180,7 @@ class RecipeController(QtCore.QObject):
         if not targets:
             return None
         unknown = [t for t in targets if self.app.session.summary(t) is None]
-        if recipe.required_columns and unknown:
+        if recipe.required_columns and unknown and columns is None:
             session = self.app.session
 
             def compute() -> None:
@@ -192,15 +200,17 @@ class RecipeController(QtCore.QObject):
             msg = _("Computing the steps to check the recipe's columns…")
             self.app.notify(msg)
             return None
-        return self._apply_checked(recipe, targets)
+        return self._apply_checked(recipe, targets, columns)
 
-    def _apply_checked(self, recipe: Recipe, targets: Sequence[str]) -> list[str] | None:
+    def _apply_checked(
+        self, recipe: Recipe, targets: Sequence[str], known: Sequence[str] | None = None
+    ) -> list[str] | None:
         targets = [t for t in targets if t in self.app.session]
         try:
             for t in targets:
                 summary = self.app.session.summary(t)
-                if summary is not None:
-                    columns = [c.name for c in summary.columns]
+                columns = [c.name for c in summary.columns] if summary is not None else known
+                if columns is not None:
                     recipes.check_target(recipe, columns, repr(self._label(t)))
             plans = [recipes.plan(recipe, t, registry=self.app.session.registry) for t in targets]
         except RecipeError as e:
