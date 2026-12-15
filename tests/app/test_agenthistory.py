@@ -55,6 +55,11 @@ def store_settings(tmp_path: pathlib.Path, **env: str):
     return fake_settings(FAKE_AGENT_STORE=str(tmp_path / "agent-sessions.json"), **env)
 
 
+def agent_sessions(path: pathlib.Path) -> dict:
+    """The fake agent's saved sessions."""
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def menu_entries(dock: AgentChat) -> list[str]:
     dock.fill_history_menu()
     return [a.text() for a in dock.history_menu.actions()]
@@ -261,10 +266,7 @@ def test_history_off_and_clear(
     assert dock.controller.conversations() == []
     assert not list(history_folder.glob("*.json"))
     # the agent supports `session/delete`: its own copy goes too
-    qtbot.waitUntil(
-        lambda: session_id not in json.loads(store_file.read_text(encoding="utf-8")),
-        timeout=TIMEOUT,
-    )
+    qtbot.waitUntil(lambda: session_id not in agent_sessions(store_file), timeout=TIMEOUT)
 
 
 def test_saving_the_project_moves_its_conversation(
@@ -299,3 +301,43 @@ def test_sessions_started_after_the_list_can_be_continued(
     assert len(conversations) == 2
     assert str(tmp_path) in dock.controller.listed  # the agent listed its sessions
     assert all(dock.controller.can_continue(c) for c in conversations)
+
+
+def test_empty_session_list_does_not_hide_earlier_conversations(
+    make_window, qtbot, tmp_path: pathlib.Path
+) -> None:
+    """An agent that lists nothing (a v1 agent through the compat layer: `[]`) stays "unknown"."""
+    window = make_window(store_settings(tmp_path, FAKE_AGENT_LIST="0"))
+    dock = chat_dock(window)
+    with_data(window, tmp_path)
+    send(dock, "hello")
+    wait_idle(qtbot, dock)
+    dock.controller.stop_agent()  # the earlier conversation: another agent process
+    send(dock, "hello")
+    wait_idle(qtbot, dock)
+    assert dock.controller.listed == {}
+    conversations = dock.controller.conversations()
+    assert len(conversations) == 1
+    assert dock.controller.can_continue(conversations[0])
+
+
+def test_message_sent_while_a_resume_fails_goes_to_the_fresh_session(
+    make_window, qtbot, tmp_path: pathlib.Path, history_folder: pathlib.Path
+) -> None:
+    window = make_window(store_settings(tmp_path, FAKE_AGENT_RESUME="0"))
+    dock = chat_dock(window)
+    with_data(window, tmp_path)
+    send(dock, "hello")
+    wait_idle(qtbot, dock)
+    dock.controller.stop_agent()
+    (old,) = dock.controller.conversations()
+    dock.controller.open_conversation(old)  # starts the agent, then tries to resume
+    send(dock, "recall")  # before the resume failed
+    wait_text(qtbot, dock, "RECALL: recall")  # answered in the fresh session
+    wait_idle(qtbot, dock)
+    store = agenthistory.HistoryStore(history_folder)
+    records = store.load(f"folder:{tmp_path}")
+    by_id = {c.id: c for c in records}
+    assert [e.text for e in by_id[old.id].entries if e.kind == "user"] == ["hello"]
+    (fresh,) = [c for c in records if c.id != old.id]
+    assert [e.text for e in fresh.entries if e.kind == "user"] == ["recall"]

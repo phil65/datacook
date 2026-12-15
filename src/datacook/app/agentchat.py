@@ -447,6 +447,7 @@ class AgentController(QtCore.QObject):
         self.phase = "off"
         """off (not started), starting, connected (no session), session, ended."""
         self.agent_name: str | None = None
+        self.agent_version = ""
         self.tools: str | None = None
         self.transports: frozenset[str] = frozenset()
         self.pending: list[str] = []
@@ -505,11 +506,11 @@ class AgentController(QtCore.QObject):
                 "system", str(_("Choose an agent first (the agent button above)."))
             )
             return
-        self._record_user(text)
         self._turn += 1
         self._turn_open = True
         self.chat.set_state("running")
         if self.phase == "session":
+            self._record_user(text)
             self.client.prompt(text)
             return
         self.pending.append(text)
@@ -633,16 +634,25 @@ class AgentController(QtCore.QObject):
             case acpclient.Connected():
                 self.phase = "connected"
                 self.agent_name = event.agent
+                self.agent_version = event.version
                 self.transports = event.transports
                 self.listed.clear()
+                if agent := self.app.state.settings.agent:
+                    self.history.agent_seen(agent, event.version)
                 self.view.set_role_name("assistant", event.agent)
                 self._open_session()
                 self.client.list_sessions(self.cwd())
             case acpclient.SessionsListed():
-                self.listed[event.cwd] = event.session_ids
+                if event.session_ids:  # empty: none, or not supported (v1): unknown
+                    old = self.listed.get(event.cwd, frozenset())
+                    self.listed[event.cwd] = old | event.session_ids
             case acpclient.ResumeFailed():
                 self.resume_failed(event)
             case acpclient.SessionStarted():
+                resume = self._resume
+                if event.resumed and (resume is None or resume.session_id != event.session_id):
+                    self.client.close_session(event.session_id)  # left meanwhile
+                    return
                 self.phase = "session"
                 self.session_id = event.session_id
                 self.adapter.sessions += 1
@@ -672,6 +682,7 @@ class AgentController(QtCore.QObject):
                     )
                 pending, self.pending = self.pending, []
                 for text in pending:
+                    self._record_user(text)  # now: it goes to this session
                     self.client.prompt(text)
                 self.chat.set_state("running" if pending else "idle")
             case acpclient.AuthRequired():
@@ -1161,9 +1172,12 @@ class AgentController(QtCore.QObject):
 
     def resume_failed(self, event: acpclient.ResumeFailed) -> None:
         """The agent cannot continue it: shown read-only, a fresh session instead."""
+        resume = self._resume
+        if resume is None or resume.session_id != event.session_id:
+            return  # a resume the chat left meanwhile
         agent = self.app.state.settings.agent
         if event.unsupported and agent:
-            self.history.set_no_resume(agent)
+            self.history.set_no_resume(agent, self.agent_version)
         self._resume = None
         self._end_conversation()  # a fresh record for the fresh session
         self.separator(_("Earlier conversation, the agent doesn't remember it"))
@@ -1217,6 +1231,8 @@ class AgentController(QtCore.QObject):
         if ids and self.phase in ("connected", "session"):
             self.client.delete_sessions([i for i in ids if i != self.session_id])
         self.history.clear(key)
+        if self._resume is not None and self._resume.session_id in ids:
+            self._resume = None  # a resume still on its way: not of a deleted conversation
         if self.conversation is not None:  # the live one starts again from here
             self.conversation = None
             self._recorder = None
@@ -1267,6 +1283,9 @@ class AgentController(QtCore.QObject):
         self._agent = key
         if not policy_only:
             self._end_conversation()  # its record names the agent that had it
+            self._resume = None
+            if self._agent[0] and self._agent[1] is not None:  # a custom agent was edited
+                self.history.set_no_resume(self._agent[0], None)
         self.agent_name = agentconfig.choice_name(settings)
         if "welcome" in self.view and settings.agent:
             self.view.remove("welcome")

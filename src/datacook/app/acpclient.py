@@ -97,6 +97,8 @@ STDERR_LINES = 20
 MCP_SERVER_NAME = "datacook"
 AUTH_REQUIRED = -32000
 METHOD_NOT_FOUND = -32601
+LIST_PAGES = 20
+"""Pages of `session/list` read at most (more: the list counts as unknown)."""
 
 
 # --- events (emitted on the loop thread) ----------------------------------------------------
@@ -352,9 +354,13 @@ class AcpClient:
     def login(self, method_id: str) -> concurrent.futures.Future[Any]:
         return self._submit(self._login(method_id))
 
-    def close_session(self) -> concurrent.futures.Future[Any]:
-        """Leave the current session (the agent keeps running)."""
-        return self._submit(self._close_session())
+    def close_session(self, session_id: str | None = None) -> concurrent.futures.Future[Any]:
+        """Leave the current session (the agent keeps running).
+
+        `session_id`: only that one (a resume the dock no longer wants: the current session
+        may be another by then).
+        """
+        return self._submit(self._close_session(session_id))
 
     def disconnect(self) -> concurrent.futures.Future[Any]:
         """End the agent (event `Ended` with `expected=True`)."""
@@ -580,8 +586,9 @@ class AcpClient:
             return
         ids: set[str] = set()
         cursor: str | None = None
+        seen: set[str] = set()
         try:
-            for _page in range(20):  # a bound: an agent that keeps sending cursors
+            for _page in range(LIST_PAGES):
                 request = ListSessionsRequest(cwd=str(cwd))
                 if cursor is not None:
                     request.cursor = cursor
@@ -590,6 +597,11 @@ class AcpClient:
                 cursor = response.next_cursor if is_set(response.next_cursor) else None
                 if cursor is None:
                     break
+                if cursor in seen:  # the same page again: not a complete list
+                    return
+                seen.add(cursor)
+            else:
+                return  # more pages than we read: incomplete, so no "Continue" check
         except Exception as e:  # noqa: BLE001 - optional: no list, no "Continue" check
             logger.debug("agent dock: session/list failed: %s", error_text(e))
             return
@@ -647,10 +659,13 @@ class AcpClient:
             return
         self._send(LoggedIn(method_id))
 
-    async def _close_session(self) -> None:
-        self._close_permissions()
-        conn, session = self._conn, self.session_id
-        self.session_id = None
+    async def _close_session(self, session_id: str | None = None) -> None:
+        conn = self._conn
+        if session_id is None or session_id == self.session_id:
+            self._close_permissions()
+            session, self.session_id = self.session_id, None
+        else:
+            session = session_id
         if conn is None or session is None:
             return
         with suppress(Exception):  # left anyway

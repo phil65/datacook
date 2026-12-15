@@ -174,8 +174,9 @@ class HistoryStore:
         """File a conversation under another key (the project was saved under a name)."""
         if old == new or (conversation := self.get(old, conversation_id)) is None:
             return
-        self.remove(old, conversation_id)
         self.save(new, conversation)
+        if self.get(new, conversation_id) is not None:  # saved: only then gone from the old
+            self.remove(old, conversation_id)
 
     def clear(self, key: str) -> list[Conversation]:
         """Delete the project's history; returns what it held."""
@@ -192,18 +193,29 @@ class HistoryStore:
             return {}
         return data if isinstance(data, dict) else {}
 
+    def _no_resume(self) -> dict[str, str]:
+        agents = self._meta().get("no_resume", {})
+        return agents if isinstance(agents, dict) else {}
+
     def no_resume(self, agent: str | None) -> bool:
         """The agent refused `session/resume` before (it cannot continue a conversation)."""
-        return agent is not None and agent in self._meta().get("no_resume", [])
+        return agent is not None and agent in self._no_resume()
 
-    def set_no_resume(self, agent: str, value: bool = True) -> None:
+    def set_no_resume(self, agent: str, version: str | None = "") -> None:
+        """Remember that the agent (in this version) cannot resume; `None`: forget it."""
         meta = self._meta()
-        agents = [a for a in meta.get("no_resume", []) if isinstance(a, str) and a != agent]
-        if value:
-            agents.append(agent)
+        agents = {k: v for k, v in self._no_resume().items() if k != agent}
+        if version is not None:
+            agents[agent] = version
         meta["no_resume"] = agents
         with _logged("save"):
             _write_atomic(self.folder / META_FILE, json.dumps(meta, indent=1))
+
+    def agent_seen(self, agent: str, version: str) -> None:
+        """The agent connected in `version`: another version (an update) may resume, try it."""
+        known = self._no_resume().get(agent)
+        if known is not None and known != version:
+            self.set_no_resume(agent, None)
 
 
 class _logged:  # noqa: N801

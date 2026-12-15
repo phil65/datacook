@@ -92,13 +92,34 @@ def test_move_remove_clear(tmp_path: pathlib.Path) -> None:
     assert not list(tmp_path.glob("*.json"))
 
 
+def test_move_keeps_the_old_record_when_the_new_one_cannot_be_written(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = HistoryStore(tmp_path)
+    item = conversation("hi")
+    store.save("old", item)
+
+    def fail(*_args: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(agenthistory, "_write_atomic", fail)
+    store.move("old", "new", item.id)
+    monkeypatch.undo()
+    assert [c.id for c in store.load("old")] == [item.id]
+
+
 def test_no_resume_is_remembered_per_agent(tmp_path: pathlib.Path) -> None:
     store = HistoryStore(tmp_path)
     assert not store.no_resume("custom:fake")
-    store.set_no_resume("custom:fake")
+    store.set_no_resume("custom:fake", "1.0")
     assert HistoryStore(tmp_path).no_resume("custom:fake")
     assert not store.no_resume("registry:other")
-    store.set_no_resume("custom:fake", value=False)
+    store.agent_seen("custom:fake", "1.0")
+    assert store.no_resume("custom:fake")
+    store.agent_seen("custom:fake", "2.0")  # an update may resume: tried again
+    assert not store.no_resume("custom:fake")
+    store.set_no_resume("custom:fake", "2.0")
+    store.set_no_resume("custom:fake", None)
     assert not store.no_resume("custom:fake")
 
 

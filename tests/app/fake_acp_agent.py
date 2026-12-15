@@ -20,7 +20,8 @@ tools are called over the in-app HTTP server), `none` (no MCP servers at all).
 `FAKE_AGENT_STORE` (env): a JSON file where sessions are saved (id -> cwd, prompts), so
 `session/list` / `session/resume` work across processes; without it nothing is saved.
 `FAKE_AGENT_RESUME=0`: `session/resume` is "method not found" (an agent that cannot resume);
-`session/list` then lists nothing. `session/delete` is advertised and deletes from the store.
+`session/list` then lists nothing (also with `FAKE_AGENT_LIST=0`: like a v1 agent through
+the compat layer). `session/delete` is advertised and deletes from the store.
 """
 
 import asyncio
@@ -77,6 +78,7 @@ MODE = os.environ.get("FAKE_AGENT_MCP", "acp")
 NEEDS_AUTH = os.environ.get("FAKE_AGENT_AUTH") == "1"
 STORE = os.environ.get("FAKE_AGENT_STORE")
 RESUME = os.environ.get("FAKE_AGENT_RESUME", "1") == "1"
+LIST = os.environ.get("FAKE_AGENT_LIST", "1") == "1"
 STEPS = json.loads(os.environ.get("FAKE_AGENT_STEPS", "null")) or [
     {"op": "filter_rows", "params": {"expr": "units > 1"}, "name": "Big orders"},
     {
@@ -145,7 +147,7 @@ class FakeAgent(Agent):
         return ResumeSessionResponse(available_commands=commands)
 
     async def list_sessions(self, params: Any) -> ListSessionsResponse:
-        if not RESUME:
+        if not (RESUME and LIST):
             return ListSessionsResponse(sessions=[])
         sessions = [
             SessionInfo(session_id=sid, cwd=data["cwd"])
@@ -345,8 +347,10 @@ def _load_store() -> dict[str, Any]:
 
 
 def _write_store(store: dict[str, Any]) -> None:
-    if STORE:
-        pathlib.Path(STORE).write_text(json.dumps(store), encoding="utf-8")
+    if STORE:  # atomic: tests read it while the agent writes
+        tmp = pathlib.Path(f"{STORE}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(store), encoding="utf-8")
+        tmp.replace(STORE)
 
 
 def _save_session(session_id: str, data: dict[str, Any]) -> None:
