@@ -6,6 +6,13 @@ widgets work without it (prettyqt >= 1.63.1), and its extras (coroutine slots vi
 bring nothing here: background work goes through `JobRunner`'s executors, and a wrapped
 `connect` on every signal connection is a global side effect we do not want. Checked
 2026-11-25: all app tests pass under either class.
+
+Python's cyclic garbage collector runs only on the GUI thread (`prettyqt.utils.guithreadgc`,
+enabled in `main`): an automatic collection on a worker thread (engine executor, view pool,
+the agent client's asyncio thread, the MCP server) would free Qt objects of closed windows
+there and crash the process. It stays on the GUI thread until the process exits: `close()`
+shuts the executors down without waiting and the agent threads are daemons, so workers may
+still run after `exec()` returns.
 """
 
 import logging
@@ -14,6 +21,7 @@ import sys
 from typing import TYPE_CHECKING
 
 from prettyqt.qt import QtCore, QtGui, QtWidgets
+from prettyqt.utils import guithreadgc
 lazy from prettyqt.custom_widgets.pydanticform import PydanticForm
 
 from datacook import allocator, i18n
@@ -198,6 +206,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = list(sys.argv if argv is None else argv)
     qapp = QtWidgets.QApplication.instance() or QtWidgets.QApplication(args)
     qapp.setApplicationName("DataCook")
+    guithreadgc.enable()  # cyclic gc only on the GUI thread, see the module docstring
     QtGui.QGuiApplication.setWindowIcon(app_icon())
     window = create_window()
     window.app.state.settings_changed.connect(lambda settings: settings.save())  # recent files

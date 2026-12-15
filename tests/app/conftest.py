@@ -4,6 +4,7 @@ import os
 from typing import TYPE_CHECKING
 
 import pandas as pd
+from prettyqt.utils import guithreadgc
 import pytest
 
 from datacook.app.controllers import AppController
@@ -35,6 +36,20 @@ def drain(app: AppController) -> None:
 def check_invariant(app: AppController) -> None:
     """Memory policy: views hold full frames only of pinned nodes."""
     assert app.held_ids() <= app.pins.pinned_ids()
+
+
+@pytest.fixture(scope="package", autouse=True)
+def gui_thread_gc(qapp) -> Iterator[None]:
+    """Cyclic gc only on the GUI thread, like `application.main` sets it up.
+
+    An automatic collection on a worker (the agent client's asyncio thread, executors)
+    frees Qt objects of closed windows of earlier tests off the GUI thread and crashes the
+    process (seen in `test_agentchat.py`). Ends with the app tests: the engine tests have
+    no event loop to run the collections.
+    """
+    guithreadgc.enable()
+    yield
+    guithreadgc.disable()
 
 
 @pytest.fixture
