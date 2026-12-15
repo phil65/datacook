@@ -373,11 +373,15 @@ def _agent_setup_scenario(
     from prettyqt.debugging import capture, inspect_tree, pump, wait_until
 
     from datacook.app.agentchat import AgentChat
-    from datacook.app.agentconfig import CustomAgent
+    from datacook.app.agentconfig import AgentEnvPolicy, CustomAgent
     from datacook.app.widgets.agentsetup import AgentSetupDialog, CustomAgentDialog
 
     mine = CustomAgent(name="agentpool", command=("agentpool", "serve-acp", "agents.yml"))
-    window.app.state.update_settings(custom_agents={"agentpool": mine})
+    own_login = AgentEnvPolicy(own_login=True)
+    window.app.state.update_settings(
+        custom_agents={"agentpool": mine},
+        agent_env={"registry:claude-acp": own_login, "custom:agentpool": own_login},
+    )
     _raise_dock(window, "agentchat")
     dock = window.widgets["agentchat"]
     assert isinstance(dock, AgentChat)

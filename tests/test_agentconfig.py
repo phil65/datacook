@@ -100,7 +100,7 @@ def test_registry_launch(monkeypatch: pytest.MonkeyPatch) -> None:
     launch = asyncio.run(agentconfig.registry_launch("py"))
     assert launch == Launch(
         name="Py agent",
-        command=("uvx", "--python", "3.13", "py-agent", "acp"),
+        command=("uvx", "py-agent", "acp"),
         env={"MODE": "acp"},
         install_hint="uv (uvx)",
     )
@@ -110,3 +110,63 @@ def test_registry_launch(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(prepare, "_which", lambda name: None)
     with pytest.raises(RuntimeError, match="npx"):
         asyncio.run(agentconfig.registry_launch("node"))
+
+
+def test_parse_names() -> None:
+    assert agentconfig.parse_names(" A, B;C  A\n") == ("A", "B", "C")
+
+
+@needs_aclientp
+def test_launch_environ_applies_the_policy() -> None:
+    environ = {
+        "ANTHROPIC_API_KEY": "a",
+        "OPENAI_API_KEY": "",
+        "ANTHROPIC_BASE_URL": "https://gateway",
+        "CLAUDE_CODE_OAUTH_TOKEN": "login",
+        "NODE_AUTH_TOKEN": "npm",
+        "MY_VAR": "m",
+        "KEEP": "k",
+    }
+    plain = Launch(name="x", command=("a",))
+    env = plain.environ(environ)
+    assert "OPENAI_API_KEY" not in env  # empty credentials never go through
+    assert env["ANTHROPIC_API_KEY"] == "a"
+    own = {"X_API_KEY": "explicit", "MODE": "acp"}
+    assert Launch(name="x", command=("a",), env=own).environ(environ)["X_API_KEY"] == "explicit"
+    policy = agentconfig.AgentEnvPolicy(own_login=True, drop=("MY_VAR",))
+    launch = Launch(name="x", command=("a",), env=own, env_policy=policy)
+    assert launch.environ(environ) == {
+        "CLAUDE_CODE_OAUTH_TOKEN": "login",
+        "NODE_AUTH_TOKEN": "npm",
+        "KEEP": "k",
+        "MODE": "acp",  # the agent's own env, without its credentials
+    }
+
+
+@needs_aclientp
+def test_launch_carries_the_env_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    local = CustomAgent(name="L", command=("a",), env={"X_MODE": "explicit"})
+    remote = CustomAgent(name="R", url="wss://x")
+    policy = agentconfig.AgentEnvPolicy(own_login=True, drop=("DC_TEST_DROP",))
+    settings = AppSettings(
+        agent="custom:l",
+        custom_agents={"l": local, "r": remote},
+        agent_env={"custom:l": policy},
+    )
+    loaded = AppSettings.model_validate_json(settings.model_dump_json())
+    assert loaded.agent_env == {"custom:l": policy}
+    launch = asyncio.run(agentconfig.launch(loaded))
+    assert launch.env_policy == policy
+    monkeypatch.setenv("DC_TEST_DROP", "1")
+    monkeypatch.setenv("DC_TEST_API_KEY", "k")
+    monkeypatch.setenv("DC_TEST_KEEP", "2")
+    env = launch.environ()
+    assert "DC_TEST_DROP" not in env
+    assert "DC_TEST_API_KEY" not in env
+    assert env["DC_TEST_KEEP"] == "2"
+    assert env["X_MODE"] == "explicit"
+    assert agentconfig.env_policy(loaded, "custom:r") == agentconfig.AgentEnvPolicy()
+    assert agentconfig.is_local(loaded, "custom:l")
+    assert not agentconfig.is_local(loaded, "custom:r")
+    assert agentconfig.is_local(loaded, "registry:claude-acp")
+    assert not agentconfig.is_local(loaded, None)

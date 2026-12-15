@@ -32,7 +32,6 @@ import concurrent.futures
 from contextlib import AsyncExitStack, suppress
 from dataclasses import dataclass
 import logging
-import os
 import threading
 import time
 from typing import TYPE_CHECKING, Any, cast
@@ -379,11 +378,17 @@ class AcpClient:
                     from aclientp.transports import spawn_stdio_transport
 
                     program, *args = launch.command
-                    # the user's environment (API keys, ...), not aclientp's trimmed default
-                    env = {**os.environ, **launch.env}
+                    # the user's environment (API keys, ...), not aclientp's trimmed default,
+                    # filtered by the agent's policy: complete, so no defaults underneath (a
+                    # dropped HOME stays dropped)
                     reader, writer, process = await stack.enter_async_context(
                         spawn_stdio_transport(
-                            program, *args, env=env, cwd=cwd, on_stderr=stderr.append
+                            program,
+                            *args,
+                            env=launch.environ(),
+                            inherit_defaults=False,
+                            cwd=cwd,
+                            on_stderr=stderr.append,
                         )
                     )
                 writer, reader = wrap_v1_compat(writer, reader)

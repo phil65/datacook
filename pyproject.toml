@@ -186,7 +186,7 @@ ipynb = "datacook.engine.formats:WriteJupyter"
 
 [project.optional-dependencies]
 agents = [
-  "aclientp[fastmcp]>=0.16.2",
+  "aclientp[fastmcp]>=0.17.0",
   "prettyqt[markdown]>=1.75.0",
 ]
 all = [

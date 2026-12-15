@@ -876,28 +876,31 @@ class AgentController(QtCore.QObject):
             )
 
     @staticmethod
-    def _agent_key(settings: Any) -> tuple[str | None, object]:
-        """The choice and, for a custom agent, its definition (an edit restarts it too)."""
+    def _agent_key(settings: Any) -> tuple[str | None, object, object]:
+        """The choice, a custom agent's definition, the environment policy (edits restart)."""
         parsed = agentconfig.parse_choice(settings.agent)
         custom = None
         if parsed is not None and parsed[0] == agentconfig.CUSTOM:
             custom = settings.custom_agents.get(parsed[1])
-        return settings.agent, custom
+        return settings.agent, custom, agentconfig.env_policy(settings)
 
     def _on_settings(self, settings: Any) -> None:
         key = self._agent_key(settings)
         if key == self._agent:
             return
+        policy_only = key[:2] == self._agent[:2]  # only the environment changed
         self._agent = key
         self.agent_name = agentconfig.choice_name(settings)
         if "welcome" in self.view and settings.agent:
             self.view.remove("welcome")
             self.welcome()
         if self.phase not in ("off", "ended"):
-            if self.agent_name:
-                text = _("Switched to {agent}: it starts with your next message.")
-            else:
+            if not self.agent_name:
                 text = _("No agent chosen: the agent was stopped.")
+            elif policy_only:
+                text = _("{agent}'s settings changed: it starts again with your next message.")
+            else:
+                text = _("Switched to {agent}: it starts with your next message.")
             self._stopped(str(text).format(agent=self.agent_name))
         self.status_changed.emit()
 
@@ -1045,7 +1048,14 @@ class AgentChat(QtWidgets.QWidget):
         controller = self.controller
         name = controller.agent_name or agentconfig.choice_name(self.app.state.settings)
         self.agent_button.setText(name or str(_("Choose agent…")))
-        self.agent_button.setToolTip(str(_("Agent: choose or set up")))
+        tip = str(_("Agent: choose or set up"))
+        settings = self.app.state.settings
+        if (
+            agentconfig.is_local(settings, settings.agent)
+            and agentconfig.env_policy(settings).own_login
+        ):
+            tip += "\n" + str(_("Uses the agent's own login (API keys are not passed)"))
+        self.agent_button.setToolTip(tip)
         self.status.set_full_text(controller.status_text())
         self.stop_button.setEnabled(controller.phase in ("starting", "connected", "session"))
 

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import platformdirs
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from datacook.app.agentconfig import CustomAgent
+from datacook.app.agentconfig import AgentEnvPolicy, CustomAgent
 
 
 if TYPE_CHECKING:
@@ -69,6 +69,9 @@ class AppSettings(BaseModel):
     """Display name of a registry agent (its entry is fetched again when it starts)."""
     custom_agents: dict[str, CustomAgent] = Field(default_factory=dict)
     """Agents the user added (setup dialog "Custom…"): id -> command or URL."""
+    agent_env: dict[str, AgentEnvPolicy] = Field(default_factory=dict)
+    """Per agent (choice key `registry:<id>` / `custom:<id>`): environment variables a local
+    agent does not get ("Use the agent's own login", "Don't pass these variables")."""
     trusted_code: tuple[str, ...] = ()
     """Fingerprints (`engine.trust.fingerprint`) of file code the user ran or saved, newest
     first: opening a project / applying a recipe with this code does not ask again."""

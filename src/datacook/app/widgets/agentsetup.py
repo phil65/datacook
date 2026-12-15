@@ -6,6 +6,11 @@ on a thread when the dialog opens; offline: the error and Retry) and the custom 
 environment, or a URL with HTTP headers; `${VAR}` expands from the environment). "Use this
 agent" stores the choice (`AppSettings.agent`, `agent_name`). The "Agents may run code"
 switch is the one of "Serve to agents" (`AppSettings.agent_code`).
+
+For the selected local agent (registry or custom command) the "Environment" box sets its
+`AgentEnvPolicy` (`AppSettings.agent_env`, saved as you change it, like the code switch):
+"Use the agent's own login" (API keys are not passed) and "Don't pass these variables".
+Remote agents get no environment, so the box only says that for them.
 """
 
 import asyncio
@@ -17,7 +22,7 @@ from prettyqt import iconprovider
 from prettyqt.qt import QtCore, QtWidgets
 
 from datacook.app import agentconfig
-from datacook.app.agentconfig import CustomAgent
+from datacook.app.agentconfig import AgentEnvPolicy, CustomAgent
 from datacook.i18n import _
 
 
@@ -237,6 +242,31 @@ class AgentSetupDialog(QtWidgets.QDialog):
         self.remove_button = QtWidgets.QPushButton(self)
         self.remove_button.setObjectName("agent-custom-remove")
         self.remove_button.clicked.connect(self.remove_current)
+        self.env_box = QtWidgets.QGroupBox(self)
+        self.env_box.setObjectName("agent-env")
+        self.own_login = QtWidgets.QCheckBox(self.env_box)
+        self.own_login.setObjectName("agent-env-own-login")
+        self.own_login.toggled.connect(self._save_env)
+        self.drop_label = QtWidgets.QLabel(self.env_box)
+        self.drop_env = QtWidgets.QLineEdit(self.env_box)
+        self.drop_env.setObjectName("agent-env-drop")
+        self.drop_env.setPlaceholderText("OPENAI_API_KEY, MY_VAR")
+        self.drop_env.setClearButtonEnabled(True)
+        self.drop_env.editingFinished.connect(self._save_env)
+        self.drop_label.setBuddy(self.drop_env)
+        self.env_note = QtWidgets.QLabel(self.env_box)
+        self.env_note.setObjectName("agent-env-note")
+        self.env_note.setWordWrap(True)
+        drop_row = QtWidgets.QHBoxLayout()
+        drop_row.addWidget(self.drop_label)
+        drop_row.addWidget(self.drop_env, 1)
+        env_layout = QtWidgets.QVBoxLayout(self.env_box)
+        env_layout.addWidget(self.own_login)
+        env_layout.addLayout(drop_row)
+        env_layout.addWidget(self.env_note)
+        self._env_key: str | None = None
+        """The agent whose policy the box shows (saved to it, also after the selection moved)."""
+        self._env_loading = False
         self.allow_code = QtWidgets.QCheckBox(self)
         self.allow_code.setObjectName("agent-setup-allow-code")
         self.allow_code.setChecked(app.state.settings.agent_code)
@@ -259,6 +289,7 @@ class AgentSetupDialog(QtWidgets.QDialog):
         layout.addWidget(self.tree, 1)
         layout.addLayout(custom_row)
         layout.addWidget(self.details)
+        layout.addWidget(self.env_box)
         layout.addWidget(self.allow_code)
         layout.addWidget(self.buttons)
         app.state.language_changed.connect(self.retranslate)
@@ -277,6 +308,24 @@ class AgentSetupDialog(QtWidgets.QDialog):
         self.add_button.setToolTip(str(_("Add an agent: a command or a URL")))
         self.edit_button.setText(str(_("Edit…")))
         self.remove_button.setText(str(_("Remove")))
+        self.env_box.setTitle(str(_("Environment (agents on this computer)")))
+        self.own_login.setText(str(_("Use the agent's own login (don't pass API keys)")))
+        self.own_login.setToolTip(
+            str(
+                _(
+                    "API keys and tokens (names ending in _API_KEY, _AUTH_TOKEN, "
+                    "_ACCESS_TOKEN, ...), model provider endpoints (ANTHROPIC_BASE_URL, ...) "
+                    "and provider switches (CLAUDE_CODE_USE_BEDROCK, ...) are not passed to "
+                    "the agent, so it uses its own login (e.g. your subscription) with its "
+                    "vendor. Login tokens such as CLAUDE_CODE_OAUTH_TOKEN are kept. Empty API "
+                    "keys are never passed."
+                )
+            )
+        )
+        self.drop_label.setText(str(_("Don't pass these variables:")))
+        self.drop_env.setToolTip(
+            str(_("Names of environment variables, separated by commas or spaces"))
+        )
         self.allow_code.setText(str(_("Agents may run code")))
         self.allow_code.setToolTip(
             str(
@@ -402,11 +451,16 @@ class AgentSetupDialog(QtWidgets.QDialog):
         parsed = agentconfig.parse_choice(self.current_key())
         if parsed is None or parsed[0] != agentconfig.CUSTOM:
             return
-        agents = dict(self.app.state.settings.custom_agents)
+        key = self.current_key()
+        settings = self.app.state.settings
+        agents = dict(settings.custom_agents)
         agents.pop(parsed[1], None)
         changes: dict[str, object] = {"custom_agents": agents}
-        if self.app.state.settings.agent == self.current_key():
+        if key in settings.agent_env:
+            changes["agent_env"] = {k: v for k, v in settings.agent_env.items() if k != key}
+        if settings.agent == key:
             changes["agent"] = None
+        self._env_key = None  # gone: nothing to save to
         self.app.state.update_settings(**changes)
         self.fill_custom()
 
@@ -450,6 +504,54 @@ class AgentSetupDialog(QtWidgets.QDialog):
         if ok is not None:
             ok.setEnabled(parsed is not None and item is not None and not item.isDisabled())
         self.details.setText(self._details(parsed))
+        self._load_env(self.current_key())
+
+    # --- environment policy -------------------------------------------------------------------
+    def _load_env(self, key: str | None) -> None:
+        """Show the environment policy of `key` (saving the shown one first)."""
+        self._save_env()
+        settings = self.app.state.settings
+        self._env_key = key
+        self.env_box.setVisible(key is not None)
+        local = agentconfig.is_local(settings, key)
+        # a remote agent's (an edited custom agent's old) policy does not apply: not shown
+        policy = agentconfig.env_policy(settings, key) if local else AgentEnvPolicy()
+        self._env_loading = True
+        try:
+            self.own_login.setChecked(policy.own_login)
+            self.drop_env.setText(", ".join(policy.drop))
+        finally:
+            self._env_loading = False
+        for widget in (self.own_login, self.drop_label, self.drop_env):
+            widget.setEnabled(local)
+        self.env_note.setText(
+            ""
+            if local
+            else str(_("A remote agent runs elsewhere: it gets no environment from DataCook."))
+        )
+        self.env_note.setVisible(not local)
+
+    def env_value(self) -> AgentEnvPolicy:
+        """The policy the box shows."""
+        return AgentEnvPolicy(
+            own_login=self.own_login.isChecked(),
+            drop=agentconfig.parse_names(self.drop_env.text()),
+        )
+
+    def _save_env(self, *_args: object) -> None:
+        key = self._env_key
+        if self._env_loading or key is None or not self.own_login.isEnabled():
+            return
+        settings = self.app.state.settings
+        policy = self.env_value()
+        if policy == agentconfig.env_policy(settings, key):
+            return
+        policies = dict(settings.agent_env)
+        if policy.is_default:
+            policies.pop(key, None)
+        else:
+            policies[key] = policy
+        self.app.state.update_settings(agent_env=policies)
 
     def _details(self, parsed: tuple[str, str] | None) -> str:
         from html import escape
@@ -498,6 +600,7 @@ class AgentSetupDialog(QtWidgets.QDialog):
         if key is None or item is None or item.isDisabled():
             return
         name = item.text(0)
+        self._save_env()
         self.app.state.update_settings(agent=key, agent_name=name)
         super().accept()
 

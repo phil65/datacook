@@ -12,13 +12,18 @@ Two kinds of agents, chosen in the setup dialog and stored in `AppSettings`:
 
 `launch(choice, settings)` resolves a choice to a `Launch` (what `acpclient.AcpClient`
 starts).
+
+A local agent gets the user's environment (API keys, `PATH`, ...) through aclientp's
+`agent_environment` (`Launch.environ`): empty credential variables are never passed, and per
+agent (`AppSettings.agent_env`, an `AgentEnvPolicy`) the API keys can be left out ("use the
+agent's own login") and named variables dropped. Remote agents get no environment.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import os
 import re
 import shlex
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal
 lazy from collections.abc import Mapping
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -93,6 +98,40 @@ class CustomAgent(BaseModel):
         return self.url if self.url else join_command(self.command)
 
 
+def parse_names(text: str) -> tuple[str, ...]:
+    """Variable names from a comma / space separated list (order kept, duplicates dropped)."""
+    return tuple(dict.fromkeys(w for w in re.split(r"[\s,;]+", text) if w))
+
+
+class AgentEnvPolicy(BaseModel):
+    """Which of the user's environment variables a local agent does not get (per agent).
+
+    The rules are aclientp's (`aclientp.environment`, applied to the user's environment and
+    to the agent's configured `env` alike): credential variables end in `_API_KEY`,
+    `_APIKEY`, `_AUTH_TOKEN`, `_ACCESS_TOKEN`, `_SECRET_KEY`, `_SECRET_ACCESS_KEY`,
+    `_ACCESS_KEY_ID` or `_SESSION_TOKEN`, or are `API_KEY` (so `ANTHROPIC_API_KEY`,
+    `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`,
+    `OPENROUTER_API_KEY`, ...); login tokens (`CLAUDE_CODE_OAUTH_TOKEN`, `*_OAUTH_TOKEN`)
+    and package-registry tokens (`NODE_AUTH_TOKEN`, `NPM_TOKEN`, ...) are not, nor are
+    `GITHUB_TOKEN` / `GH_TOKEN`. Empty credential variables and empty login tokens are never
+    passed, whatever the policy.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    own_login: bool = False
+    """Use the agent's own login: no credential variable, no model-provider endpoint
+    override (`ANTHROPIC_BASE_URL`, `OPENAI_API_BASE`, ...) and no provider switch
+    (`CLAUDE_CODE_USE_BEDROCK`, `GOOGLE_APPLICATION_CREDENTIALS`, ...) is passed, also not
+    from the agent's configured `env`; login tokens are."""
+    drop: tuple[str, ...] = ()
+    """More variables not to pass ("Don't pass these variables")."""
+
+    @property
+    def is_default(self) -> bool:
+        return not self.own_login and not self.drop
+
+
 @dataclass(frozen=True)
 class Launch:
     """How to start (or reach) an agent: what `AcpClient.connect` gets."""
@@ -104,6 +143,19 @@ class Launch:
     headers: dict[str, str] = field(default_factory=dict)
     install_hint: str = ""
     """Shown when the program is missing (e.g. "needs Node.js (npx)")."""
+    env_policy: AgentEnvPolicy = field(default_factory=AgentEnvPolicy)
+    """What of the user's environment a local agent does not get."""
+
+    def environ(self, base: Mapping[str, str] | None = None) -> dict[str, str]:
+        """The complete environment of the agent process (aclientp's `agent_environment`).
+
+        `base` (default: `os.environ`) with `env` on top, both filtered by `env_policy`. Pass
+        it to `spawn_stdio_transport(..., inherit_defaults=False)`: it is complete.
+        """
+        from aclientp.environment import agent_environment
+
+        policy = self.env_policy
+        return agent_environment(self.env, base=base, use_login=policy.own_login, drop=policy.drop)
 
 
 def parse_choice(choice: str | None) -> tuple[Literal["registry", "custom"], str] | None:
@@ -182,20 +234,37 @@ async def registry_launch(agent_id: str) -> Launch:
     kind, _detail = distribution(agent)
     hints = {"npx": "Node.js (npx)", "uvx": "uv (uvx)"}
     try:
-        command = await agent.prepare()
+        prepared = await agent.prepare_launch()
     except ValueError as e:
         raise RuntimeError(str(e)) from e
-    env: dict[str, Any] = dict(agent.dist.env)
     return Launch(
         name=agent.name,
-        command=tuple(command),
-        env={k: str(v) for k, v in env.items()},
+        command=tuple(prepared.command),
+        env={k: str(v) for k, v in prepared.env.items()},
         install_hint=hints.get(kind, ""),
     )
 
 
+def env_policy(settings: AppSettings, choice: str | None = None) -> AgentEnvPolicy:
+    """The environment policy of an agent (`choice`, default: the chosen one)."""
+    key = settings.agent if choice is None else choice
+    return settings.agent_env.get(key or "") or AgentEnvPolicy()
+
+
+def is_local(settings: AppSettings, choice: str | None) -> bool:
+    """Whether a choice starts a local process (registry agents and custom commands)."""
+    parsed = parse_choice(choice)
+    if parsed is None:
+        return False
+    kind, ident = parsed
+    if kind == REGISTRY:
+        return True
+    agent = settings.custom_agents.get(ident)
+    return agent is not None and not agent.url
+
+
 async def launch(settings: AppSettings) -> Launch:
-    """The `Launch` of the chosen agent.
+    """The `Launch` of the chosen agent (with its `env_policy`).
 
     Raises:
         LookupError: No agent chosen, or the chosen one is gone.
@@ -211,8 +280,10 @@ async def launch(settings: AppSettings) -> Launch:
         if agent is None:
             msg = f"the custom agent {ident!r} is gone"
             raise LookupError(msg)
-        return custom_launch(agent)
-    return await registry_launch(ident)
+        resolved = custom_launch(agent)
+    else:
+        resolved = await registry_launch(ident)
+    return replace(resolved, env_policy=env_policy(settings))
 
 
 def new_custom_id(name: str, taken: Mapping[str, object]) -> str:
