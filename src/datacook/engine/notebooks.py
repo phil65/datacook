@@ -33,6 +33,7 @@ project file.
 """
 
 import ast
+import builtins
 from dataclasses import dataclass
 import keyword
 import re
@@ -41,7 +42,7 @@ from typing import TYPE_CHECKING, Literal
 lazy import json
 
 from datacook.engine import codegen, edits, parser
-from datacook.engine.ops.code import dedent_body, indent_body
+from datacook.engine.ops.code import _string_lines, dedent_body, indent_body
 
 
 if TYPE_CHECKING:
@@ -138,70 +139,118 @@ def _scope_binds(node: ast.AST, name: str) -> bool:
     return False
 
 
-def _rename(code: str, renames: Mapping[str, str]) -> str:
-    """`code` with the module-level names in `renames` renamed (where not shadowed).
+def _other_bindings(tree: ast.AST) -> set[str]:
+    """Names bound by imports, `except ... as`, `match` or `global` / `nonlocal`.
 
-    Token-exact: only the names change, formatting and comments stay. Names inside a
-    function, lambda, class or comprehension that binds the same name are left alone.
+    `_rename` leaves them alone (it only rewrites names and `def` / `class` statements).
     """
-    if not renames:
-        return code
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        match node:
+            case ast.Import() | ast.ImportFrom():
+                names.update(alias.asname or alias.name.split(".")[0] for alias in node.names)
+            case ast.ExceptHandler(name=str() as name) | ast.MatchAs(name=str() as name):
+                names.add(name)
+            case ast.MatchStar(name=str() as name) | ast.MatchMapping(rest=str() as name):
+                names.add(name)
+            case ast.Global() | ast.Nonlocal():
+                names.update(node.names)
+    return names
+
+
+type Occurrence = tuple[int, int, int, str, bool]
+"""(line index, start, end column in characters, name, is a load)."""
+
+
+def _occurrences(code: str, names: Iterable[str]) -> list[Occurrence]:
+    """Where the module-level `names` occur in `code` (not where a nested scope rebinds them).
+
+    Names, and the names of `def` / `class` statements; a function, lambda, class or
+    comprehension that binds the same name hides it inside (its defaults, decorators and
+    annotations, and a comprehension's first iterable, belong to the enclosing scope).
+    """
+    wanted = set(names)
     tree = ast.parse(code)
     lines = code.split("\n")
-    edits_: list[tuple[int, int, int, str]] = []  # (line index, start, end, new) in chars
+    found: list[Occurrence] = []
 
     def char_col(lineno: int, byte_col: int) -> int:
         return len(lines[lineno - 1].encode()[:byte_col].decode())
 
-    def add(lineno: int, byte_col: int, old: str) -> None:
-        start = char_col(lineno, byte_col)
-        edits_.append((lineno - 1, start, start + len(old), renames[old]))
-
     def visit(node: ast.AST, shadowed: frozenset[str]) -> None:
         if isinstance(node, ast.Name):
-            if node.id in renames and node.id not in shadowed:
-                add(node.lineno, node.col_offset, node.id)
+            if node.id in wanted and node.id not in shadowed:
+                start = char_col(node.lineno, node.col_offset)
+                load = isinstance(node.ctx, ast.Load)
+                found.append((node.lineno - 1, start, start + len(node.id), node.id, load))
             return
-        if isinstance(node, (*_SCOPES, *_COMPREHENSIONS)):
-            inner = shadowed | {n for n in renames if _scope_binds(node, n)}
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                if node.name in renames and node.name not in shadowed:
+        if not isinstance(node, (*_SCOPES, *_COMPREHENSIONS)):
+            for child in ast.iter_child_nodes(node):
+                visit(child, shadowed)
+            return
+        inner = shadowed | {n for n in wanted if _scope_binds(node, n)}
+        outer: list[ast.AST] = []
+        body: list[ast.AST] = []
+        match node:
+            case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef():
+                if node.name in wanted and node.name not in shadowed:
                     line = lines[node.lineno - 1]
                     start = char_col(node.lineno, node.col_offset)
                     pattern = rf"(?:async\s+)?(?:def|class)\s+({re.escape(node.name)})\b"
-                    if found := re.compile(pattern).search(line, start):
-                        edits_.append((node.lineno - 1, *found.span(1), renames[node.name]))
-                outer: list[ast.AST] = [*node.decorator_list]
+                    if match_ := re.compile(pattern).search(line, start):
+                        span = match_.span(1)
+                        found.append((node.lineno - 1, *span, node.name, False))
+                outer += node.decorator_list
                 if isinstance(node, ast.ClassDef):
                     outer += [*node.bases, *node.keywords]
-                    body: list[ast.AST] = [*node.body]
                 else:
-                    args = node.args
-                    outer += [*args.defaults, *(d for d in args.kw_defaults if d is not None)]
+                    outer += _signature_parts(node.args)
                     if node.returns is not None:
                         outer.append(node.returns)
-                    body = [*node.body]
-                for child in outer:
-                    visit(child, shadowed)
-                for child in body:
-                    visit(child, inner)
-                return
-            if isinstance(node, ast.Lambda):
-                for default in [*node.args.defaults, *node.args.kw_defaults]:
-                    if default is not None:
-                        visit(default, shadowed)
-                visit(node.body, inner)
-                return
-            for child in ast.iter_child_nodes(node):  # comprehensions
-                visit(child, inner)
-            return
-        for child in ast.iter_child_nodes(node):
+                body = list(node.body)
+            case ast.Lambda():
+                outer = _signature_parts(node.args)
+                body = [node.body]
+            case ast.ListComp() | ast.SetComp() | ast.DictComp() | ast.GeneratorExp():
+                first, *rest = node.generators
+                outer = [first.iter]
+                body = [first.target, *first.ifs]
+                for gen in rest:
+                    body += [gen.target, gen.iter, *gen.ifs]
+                if isinstance(node, ast.DictComp):
+                    body += [v for v in (node.key, node.value) if v is not None]
+                else:
+                    body.append(node.elt)
+        for child in outer:
             visit(child, shadowed)
+        for child in body:
+            visit(child, inner)
 
     visit(tree, frozenset())
-    for index, start, end, new in sorted(edits_, reverse=True):
+    return found
+
+
+def _signature_parts(args: ast.arguments) -> list[ast.AST]:
+    """Defaults and annotations of a signature (evaluated in the enclosing scope)."""
+    params = [*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg]
+    annotations = [a.annotation for a in params if a is not None and a.annotation is not None]
+    return [*args.defaults, *(d for d in args.kw_defaults if d is not None), *annotations]
+
+
+def _rename(code: str, renames: Mapping[str, str]) -> str:
+    """`code` with the module-level names in `renames` renamed (see `_occurrences`).
+
+    Token-exact: only the names change, formatting and comments stay. Names some
+    statement binds other than by assignment or `def` (`_other_bindings`) stay as they are.
+    """
+    if not renames:
+        return code
+    skip = _other_bindings(ast.parse(code))
+    wanted = {old: new for old, new in renames.items() if old not in skip}
+    lines = code.split("\n")
+    for index, start, end, name, _load in sorted(_occurrences(code, wanted), reverse=True):
         line = lines[index]
-        lines[index] = line[:start] + new + line[end:]
+        lines[index] = line[:start] + wanted[name] + line[end:]
     return "\n".join(lines)
 
 
@@ -237,10 +286,9 @@ def cells(
     result = [Cell("imports", imports, defines=tuple(sorted(imported)))]
     for block in blocks:
         node = nodes[block.node_id]
-        tree = ast.parse(block.code)
-        bound = _bindings(tree.body)
-        names = _all_names(tree)
-        uses = dict.fromkeys(block.inputs) | dict.fromkeys(sorted(imported & names))
+        bound = _bindings(ast.parse(block.code).body)
+        reads = {name for *_, name, load in _occurrences(block.code, imported) if load}
+        uses = dict.fromkeys(block.inputs) | dict.fromkeys(sorted(reads - bound))
         result.append(
             Cell(
                 "step",
@@ -301,7 +349,8 @@ def to_marimo(cell_list: Sequence[Cell]) -> str:
             continue
         if cell.comment:
             parts.append(_md_cell(cell.comment))
-        code = _rename(cell.code, {name: f"_{name}" for name in cell.locals})
+        local = {name: f"_{name}" for name in cell.locals if not name.startswith("_")}
+        code = _rename(cell.code, local)
         var = cell.defines[0]
         parts.append(_marimo_cell(f"# {cell.label}\n{code}\n{var}", cell.uses, cell.defines))
     body = "\n\n\n".join(parts)
@@ -421,16 +470,19 @@ def _md_text(stmts: Sequence[ast.stmt]) -> str | None:
     return None
 
 
-def _body_text(lines: Sequence[str], func: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
+def _body_text(
+    text: str, lines: Sequence[str], func: ast.FunctionDef | ast.AsyncFunctionDef
+) -> str:
     """The cell code of a marimo cell function: its body without the final `return`."""
     body = list(func.body)
-    if body and isinstance(body[-1], ast.Return) and len(body) > 1:
-        end = body[-1].lineno - 1  # 1-based last line before the return
-    elif body and isinstance(body[-1], ast.Return):
+    if isinstance(body[-1], ast.Return):
+        body.pop()
+    if not body:
         return ""
-    else:
-        end = body[-1].end_lineno or body[-1].lineno
-    first = body[0].lineno
+    first = min([body[0].lineno, *(d.lineno for d in getattr(body[0], "decorator_list", ()))])
+    if first == func.lineno:  # `def _(df): df2 = df.head(); return (df2,)` on one line
+        return "\n".join(ast.get_source_segment(text, stmt) or "" for stmt in body)
+    end = body[-1].end_lineno or body[-1].lineno
     margin = body[0].col_offset
     start = first
     while start - 1 > func.lineno:  # comment lines at the top of the body
@@ -442,8 +494,22 @@ def _body_text(lines: Sequence[str], func: ast.FunctionDef | ast.AsyncFunctionDe
     return dedent_body("\n".join(lines[start - 1 : end])).strip("\n")
 
 
+BUILTINS = frozenset(dir(builtins))
+
+
+def _try_parse(code: str) -> ast.Module | None:
+    try:
+        return ast.parse(code)
+    except SyntaxError:
+        return None
+
+
 def read_marimo(text: str) -> list[SourceCell]:
-    """The cells of a marimo notebook, its `_` locals renamed back where that is safe."""
+    """The cells of a marimo notebook, its `_` locals renamed back where that is safe.
+
+    `_x` becomes `x` unless a cell defines `x` at its top level, the cell itself uses `x`
+    anywhere, or `x` is a builtin.
+    """
     try:
         module = ast.parse(text)
     except SyntaxError as e:
@@ -456,18 +522,22 @@ def read_marimo(text: str) -> list[SourceCell]:
         ):
             body = stmt.body[:-1] if isinstance(stmt.body[-1], ast.Return) else stmt.body
             md = _md_text(body)
-            raw.append(("markdown", md) if md is not None else ("code", _body_text(lines, stmt)))
+            raw.append(
+                ("markdown", md) if md is not None else ("code", _body_text(text, lines, stmt))
+            )
         elif isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and any(
             _is_cell_decorator(d, ("function", "class_definition")) for d in stmt.decorator_list
         ):
             start = stmt.lineno  # without the decorator
             raw.append(("code", "\n".join(lines[start - 1 : stmt.end_lineno])))
     # marimo's cell-local names (`_name`): back to `name` unless that name is used anywhere
-    trees = [ast.parse(code) if kind == "code" else None for kind, code in raw]
-    taken = set().union(*(_all_names(t) for t in trees if t is not None))
+    # (a cell with `await` or an early `return` is no module: the parser reports it)
+    trees = [_try_parse(code) if kind == "code" else None for kind, code in raw]
+    globals_ = set().union(*(_bindings(t.body) for t in trees if t is not None))
     result = []
     for number, ((kind, code), tree) in enumerate(zip(raw, trees, strict=True), 1):
         if tree is not None:
+            taken = globals_ | _all_names(tree) | BUILTINS
             renames = {
                 name: name[1:]
                 for name in _bindings(tree.body)
@@ -480,6 +550,18 @@ def read_marimo(text: str) -> list[SourceCell]:
             code = _rename(code, renames)
         result.append(SourceCell(kind, code, number))  # ty: ignore[invalid-argument-type]
     return result
+
+
+def _drop_magics(code: str) -> str:
+    """`code` without IPython `%` / `!` lines (lines inside multi-line strings stay)."""
+    lines = code.split("\n")
+    magic = [i for i, line in enumerate(lines, 1) if _MAGIC_RE.match(line)]
+    if not magic:
+        return code
+    inside = _string_lines(code)  # tokenize reads `!` / `%` lines as operators
+    if not inside:  # it did not: without them
+        inside = _string_lines("\n".join("" if i in magic else ln for i, ln in enumerate(lines, 1)))
+    return "\n".join(line for i, line in enumerate(lines, 1) if i not in magic or i in inside)
 
 
 def read_ipynb(text: str) -> list[SourceCell]:
@@ -499,7 +581,7 @@ def read_ipynb(text: str) -> list[SourceCell]:
         text_ = "".join(source) if isinstance(source, list) else str(source)
         match cell.get("cell_type"):
             case "code":
-                result.append(SourceCell("code", _MAGIC_RE.sub("", text_), number))
+                result.append(SourceCell("code", _drop_magics(text_), number))
             case "markdown":
                 result.append(SourceCell("markdown", text_, number))
     return result
@@ -547,43 +629,72 @@ class ImportedStep:
     comment: str | None
 
 
+DISPLAY_METHODS = frozenset({
+    "head", "tail", "sample", "describe", "info", "plot", "hist", "boxplot", "value_counts",
+    "nunique", "count", "corr", "cov", "isna", "isnull", "memory_usage", "show",
+})  # fmt: skip
+
+
 def _shows_value(stmt: ast.stmt) -> bool:
     """Whether `stmt` is an expression that only shows a value at the end of a cell.
 
-    A name, attribute or subscript (`df`, `df.shape`), or a method call on a name without
-    `inplace=` (`df.head()`, `df.describe()`). Other calls (`print(df)`, `open(...)...`)
-    stay code.
+    A name, attribute or subscript (`df`, `df.shape`), `display(...)`, or a call of a
+    method that only looks at a table (`df.head()`, `df.describe()`: `DISPLAY_METHODS`).
+    Other calls (`df.insert(...)`, `print(df)`, `df.to_csv(...)`) stay code.
     """
     if not isinstance(stmt, ast.Expr):
         return False
     value = stmt.value
     if isinstance(value, (ast.Name, ast.Attribute, ast.Subscript)):
         return True
+    if not isinstance(value, ast.Call):
+        return False
+    func = value.func
+    if isinstance(func, ast.Name):
+        return func.id == "display"
     return (
-        isinstance(value, ast.Call)
-        and isinstance(value.func, ast.Attribute)
-        and isinstance(value.func.value, ast.Name)
+        isinstance(func, ast.Attribute)
+        and func.attr in DISPLAY_METHODS
         and not any(kw.arg == "inplace" for kw in value.keywords)
     )
 
 
 def _clean_code(text: str) -> str:
-    """A code cell's statements: leading imports and final `_shows_value` expressions dropped."""
+    """A code cell's statements: leading imports and final `_shows_value` expressions dropped.
+
+    Only those statements are cut (not their whole lines: `df = df.head(); df`); a cell left
+    with comments only is empty.
+    """
     text = text.strip("\n")
     try:
         tree = ast.parse(text)
     except SyntaxError:
         return text  # the parser reports it with the cell's line number
-    lines = text.split("\n")
-    drop: set[int] = set()  # 0-based line indexes
     body = list(tree.body)
+    drop: list[ast.stmt] = []
     while body and isinstance(body[0], (ast.Import, ast.ImportFrom)):
-        stmt = body.pop(0)
-        drop.update(range(stmt.lineno - 1, stmt.end_lineno or stmt.lineno))
-    while body and _shows_value(last := body[-1]):
-        body.pop()  # no step
-        drop.update(range(last.lineno - 1, last.end_lineno or last.lineno))
-    kept = [line for i, line in enumerate(lines) if i not in drop]
+        drop.append(body.pop(0))
+    while body and _shows_value(body[-1]):
+        drop.append(body.pop())  # no step
+    if not body:
+        return ""
+    lines = text.split("\n")
+    offsets = [0]
+    for line in lines:
+        offsets.append(offsets[-1] + len(line.encode()) + 1)
+    data = text.encode()
+    for stmt in sorted(drop, key=lambda s: (s.lineno, s.col_offset), reverse=True):
+        begin = offsets[stmt.lineno - 1] + stmt.col_offset
+        stop = offsets[(stmt.end_lineno or stmt.lineno) - 1] + (stmt.end_col_offset or 0)
+        rest = data[stop:]
+        stripped = rest.lstrip(b" \t")  # a `;` after the statement goes with it
+        if stripped.startswith(b";"):
+            rest = stripped[1:].lstrip(b" \t")
+        head = data[:begin]
+        if head.rstrip(b" \t").endswith(b";"):  # `x = 1; df`: the `;` before it too
+            head = head.rstrip(b" \t")[:-1]
+        data = head + rest
+    kept = [line.rstrip() for line in data.decode().split("\n")]
     return re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip("\n")
 
 

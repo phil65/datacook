@@ -574,3 +574,71 @@ def test_writers(session: Session, tree, tmp_path: pathlib.Path) -> None:
     formats.write(session, tree["agg"].id, tmp_path / "nb.ipynb")
     whole = notebooks.parse((tmp_path / "nb.ipynb").read_text("utf-8"), session.registry, ".ipynb")
     assert len(whole) == len(session)
+
+
+# --- review findings ------------------------------------------------------------------------
+
+
+def test_marimo_cells_that_are_no_module_are_reported(session: Session) -> None:
+    """An early `return` / `await` in a cell: a NotebookError naming the cell, no crash."""
+    text = (
+        "import marimo\n\napp = marimo.App()\n\n\n"
+        "@app.cell\ndef _(df):\n    if df.empty:\n        return\n    df2 = df.head(5)\n"
+        "    return (df2,)\n"
+    )
+    with pytest.raises(notebooks.NotebookError, match="cell 1"):
+        notebooks.parse(text, session.registry)
+
+
+@pytest.mark.parametrize(
+    ("cell", "kept"),
+    [
+        ('df.insert(0, "id", 1)\ndf', 'df.insert(0, "id", 1)'),  # changes df: code
+        ("print(df)", "print(df)"),
+        ("df = df.head(5); df", "df = df.head(5)"),  # only the statement is cut
+        ("import pandas as pd; df = df.head(2)", "df = df.head(2)"),
+        ("# preview\ndf.describe()\ndisplay(df)", ""),  # comments only: no cell
+    ],
+)
+def test_clean_code(cell: str, kept: str) -> None:
+    assert notebooks._clean_code(cell) == kept
+
+
+def test_magics_inside_strings_stay() -> None:
+    code = '!pip list\ndf["note"] = """Status:\n!urgent\n%done"""\n%time x'
+    assert notebooks._drop_magics(code) == 'df["note"] = """Status:\n!urgent\n%done"""'
+
+
+def test_rename_leaves_other_bindings_and_comprehension_iterables() -> None:
+    renames = {"_e": "e", "_x": "x", "_re": "re"}
+    code = "try:\n    pass\nexcept ValueError as _e:\n    print(_e)\nimport re as _re\n_re.sub"
+    assert notebooks._rename(code, renames) == code
+    assert notebooks._rename("_x = [1]\ny = [_x for _x in _x]", renames) == (
+        "x = [1]\ny = [_x for _x in x]"
+    )
+
+
+def test_marimo_body_keeps_decorators_and_one_line_cells(session: Session) -> None:
+    text = (
+        "import marimo\n\napp = marimo.App()\n\n\n"
+        "@app.cell\ndef _():\n    @staticmethod\n    def _f(x):\n        return x\n    return\n\n\n"
+        "@app.cell\ndef _(df): df2 = df.head(1); return (df2,)\n"
+    )
+    cells = notebooks.read_marimo(text)
+    assert cells[0].text.startswith("@staticmethod\ndef f(x):")
+    assert cells[1].text == "df2 = df.head(1)"
+
+
+def test_uses_ignore_shadowed_imports(session: Session) -> None:
+    src = session.add(sources.InlineData.record(data={"a": [1]}))
+    session.add(code.CustomCode.record(code='df["b"] = df["a"].apply(lambda np: np * 2)'), [src])
+    cell = cells_of(session)[-1]
+    assert "np" not in cell.uses
+
+
+def test_op_locals_come_back_next_to_custom_code_using_the_same_names(session: Session) -> None:
+    ints = session.add(sources.InlineData.record(data={"i": [1, None]}))
+    session.add(missing.FillMissing.record(value={"i": 0.5}), [ints])
+    session.add(code.CustomCode.record(code='name = "x"\ndf[name] = 1'), [ints])
+    text = notebooks.to_marimo(cells_of(session))
+    assert imported(notebooks.parse(text, session.registry)) == expected(session)

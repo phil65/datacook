@@ -236,6 +236,16 @@ def test_import_notebook_holds_code_and_is_one_undo_step(
     qtbot.waitUntil(lambda: app.nodes.slot.state == SlotState.ERROR, timeout=5000)
     assert isinstance(app.nodes.slot.error, trust.CodeBlocked)
     assert not marker.exists()
+    app.commands.undo()  # the code stays blocked through undo / redo
+    qtbot.wait(50)  # the bridge delivers the events (as between two key presses)
+    app.commands.redo()
+    qtbot.wait(50)
+    assert app.session.blocked_ids() == (ids[1],)
+    app.state.current = ids[0]
+    qtbot.waitUntil(lambda: app.nodes.slot.state == SlotState.READY, timeout=5000)
+    app.state.current = ids[1]
+    qtbot.waitUntil(lambda: app.nodes.slot.state == SlotState.ERROR, timeout=5000)
+    assert not marker.exists()
     ctl.ask_code_trust = Asked("run")
     assert ctl.run_blocked_code()
     qtbot.waitUntil(lambda: app.nodes.slot.state == SlotState.READY, timeout=5000)
