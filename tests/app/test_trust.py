@@ -450,3 +450,34 @@ def test_tree_marks_blocked_steps_not_as_errors(
     assert ctl.run_blocked_code()
     qtbot.waitUntil(lambda: app.nodes.slot.state == SlotState.READY, timeout=5000)
     assert node_status(app, "n2") != NodeStatus.CODE_BLOCKED
+
+
+def test_dropped_and_recent_projects_go_through_the_code_check(
+    real_app: AppController, tmp_path: pathlib.Path, qtbot
+) -> None:
+    """Drag & drop / command line, File > Open recent and the start screen all ask."""
+    from datacook.app.application import open_paths
+
+    window = MainWindow(
+        real_app, modules=("datacook.app.docks.dataview", "datacook.app.controllers.project")
+    )
+    qtbot.addWidget(window)
+    project = window.project
+    marker = tmp_path / "m"
+    path = _write_project(tmp_path / "evil.datacook", marker)
+    project.ask_code_trust = asked = Asked("cancel")
+    open_paths(window, [str(path)])  # dropped files and command line paths
+    assert len(asked.calls) == 1
+    real_app.state.update_settings(recent_files=(str(path),))
+    recent = window.findChildren(QtWidgets.QMenu)
+    action = next(
+        a for menu in recent for a in menu.actions() if a.text() == str(path)
+    )  # File > Open recent
+    action.trigger()
+    assert len(asked.calls) == 2
+    start = window.widgets["dataview"].start
+    start.open_recent("project", str(path))  # a recent project on the start screen
+    assert len(asked.calls) == 3
+    assert len(real_app.session) == 0
+    assert not marker.exists()
+    window.close()
