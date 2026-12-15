@@ -60,7 +60,7 @@ class AppSettings(BaseModel):
     agent_token: str | None = None
     """Bearer token agents send (made on the first start, kept so their config stays valid)."""
     agent_code: bool = True
-    """Agents may add steps that run their own Python code (custom code)."""
+    """Agents may run Python code: custom code steps and the console tools."""
     trusted_code: tuple[str, ...] = ()
     """Fingerprints (`engine.trust.fingerprint`) of file code the user ran or saved, newest
     first: opening a project / applying a recipe with this code does not ask again."""

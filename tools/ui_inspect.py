@@ -59,6 +59,7 @@ ALL_SCENARIOS = (
     "columns-menu",
     "code-trust",
     "agents",
+    "agents-console",
 )
 EMPTY_SCENARIOS = ("empty", "start", "drop")
 """Scenarios that start without the demo project (start screen)."""
@@ -239,6 +240,58 @@ def _code_trust_scenario(
     _raise_dock(window, "recipes")
     app.state.current = "code1"
     wait_settled(qapp, window)
+
+
+def _agents_console_scenario(
+    qapp: QtWidgets.QApplication,
+    window: MainWindow,
+    out_dir: pathlib.Path,
+    captures: list[CaptureInfo],
+) -> None:
+    """An agent sends a step to the Console dock and runs code there (marked `# agent`)."""
+    import asyncio
+    import threading
+
+    from fastmcp import Client
+    from fastmcp.client.transports import StreamableHttpTransport
+    from prettyqt.debugging import capture, pump, wait_until
+
+    from datacook.app.agentserver import AgentIndicator
+
+    indicator = window.widgets["agents"]
+    assert isinstance(indicator, AgentIndicator)
+    server = indicator.server
+    window.app.state.update_settings(agent_port=0)
+    server.start()
+    if (nid := _find_node(window, "Units per region")) is not None:
+        window.app.state.current = nid
+        wait_settled(qapp, window)
+
+    async def agent() -> None:
+        headers = {"Authorization": f"Bearer {server.token}"}
+        async with Client(StreamableHttpTransport(server.url, headers=headers)) as client:
+            await client.call_tool("console_send", {})
+            code = "share = df.units / df.units.sum()\ndf.assign(share=share.round(3)).head(4)"
+            await client.call_tool("console_run", {"code": code})
+
+    thread = threading.Thread(target=lambda: asyncio.run(agent()))
+    thread.start()
+    wait_until(lambda: not thread.is_alive(), timeout_ms=60_000, app=qapp)
+    wait_settled(qapp, window)
+    from prettyqt.qt import QtCore
+
+    dock = window.docks["console"]
+    window.resizeDocks([dock], [420], QtCore.Qt.Orientation.Vertical)  # the whole agent cell
+    pump(qapp, 150)
+    captures.append(
+        capture(
+            window,
+            out_dir / "agents-console_window.png",
+            scenario="agents-console",
+            target="window",
+        )
+    )
+    server.stop()
 
 
 def _agents_scenario(
@@ -637,6 +690,9 @@ def _run_scenario(
 
             elif scenario == "agents":
                 _agents_scenario(qapp, window, out_dir, captures, all_warnings, dump_tree)
+
+            elif scenario == "agents-console":
+                _agents_console_scenario(qapp, window, out_dir, captures)
 
             elif scenario == "code-trust":
                 _code_trust_scenario(

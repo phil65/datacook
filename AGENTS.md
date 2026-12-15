@@ -122,8 +122,18 @@ feature without a row saying where it went or which owner decision dropped it. O
   (`app/agentserver.py`: File > Serve to agents…, token + Host check, status bar indicator)
   or later over ACP. Trust: project code not approved stays blocked (`--trust-project-code`
   for the file given on the command line), `--no-code` / `AppSettings.agent_code` refuse
-  custom code steps, expressions go through `ops/expressions.py`. Tests: `tests/test_mcp.py`
-  (in-memory client, stdio round trip), `tests/app/test_agentserver.py` (HTTP, undo).
+  custom code steps and the console tools, expressions go through `ops/expressions.py`.
+  Console tools (`console_run`, `console_send`, `console_vars`, `console_interrupt`,
+  `console_restart`, `console_step_code`; extra `console`): `mcp/console.py` (`Console`
+  protocol, `HeadlessConsole`: a kernel of its own, ended by `Backend.close()`; bounded
+  results, images as MCP image content), in the app `app/agentconsole.py` (the Console dock:
+  visible `# agent` cells queued behind the user's, `ConsoleView.run_agent`). Tests:
+  `tests/test_mcp.py` (in-memory client, stdio round trip), `tests/test_mcp_console.py`
+  (headless kernel), `tests/app/test_agentserver.py` (HTTP, undo),
+  `tests/app/test_agentconsole.py` (visible cells, queue, timeout).
+- `src/datacook/kernel.py` (Qt-free): the console's kernel: command line, `Execution`
+  (outputs of one request from the iopub messages), `user_variables` (runs in the kernel),
+  `HeadlessKernel` (`jupyter_client`, no Qt; timeout -> interrupt).
 - `src/datacook/i18n.py`: `_()` returns a `LazyText` (translated when used as a string, so
   `set_language()` works after import); `N_()` marks pydantic field titles (plain strings,
   translate them in the UI with `translate()`). German catalog in `src/datacook/locales/de`
@@ -158,7 +168,7 @@ feature without a row saying where it went or which owner decision dropped it. O
 | App state / sync, a new dock | `src/datacook/app/README.md`, `uimodules.py`, `tests/app/test_flows.py` |
 | Whole-app behaviour, memory numbers | `tests/app/test_smoke.py` (smoke test; `DATACOOK_MEMORY_SCENARIO=1` for the 3M-row memory scenario) |
 | Recipes, delete a middle step | `engine/recipes.py`, `engine/restructure.py`, `app/docks/recipes.py`, `tests/test_recipes.py`, `tests/app/test_recipes.py` |
-| MCP server / agent tools | `src/datacook/mcp/`, `app/agentserver.py`, `tests/test_mcp.py`, `tests/app/test_agentserver.py` |
+| MCP server / agent tools | `src/datacook/mcp/`, `app/agentserver.py`, `app/agentconsole.py`, `kernel.py`, `tests/test_mcp*.py`, `tests/app/test_agent*.py` |
 | Generated code / code parser | `codegen.py`, `parser.py`, `tests/test_codegen.py` |
 | Old ops / readers to port | `legacy/methods/`, `legacy/plugins/`, status in `docs/feature-inventory.md` |
 | Old app code (incl. deleted GUI) | `git show pre-rework:processanalyzer/<path>` (old history: private archive repo, not in this one) |

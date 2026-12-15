@@ -3,10 +3,12 @@
 from typing import TYPE_CHECKING, Annotated, Any
 
 from fastmcp import FastMCP
+from fastmcp.tools.base import ToolResult
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from datacook.mcp import tools as tools_mod
+from datacook.mcp.console import DEFAULT_TIMEOUT, MAX_TIMEOUT
 from datacook.mcp.tools import MAX_ROWS, StepSpec, Tools
 
 
@@ -45,6 +47,13 @@ Dtypes are pandas' pyarrow-backed ones, shown short ("int64" is int64[pyarrow], 
 is large_string[pyarrow], "category" a dictionary column); in params (astype) use the full \
 names.
 
+Console (where agents may run code): an IPython console with pandas as `pd`, numpy as `np`. \
+`console_send` puts a step's table there as `df` (a copy: the step does not change), \
+`console_run` runs code (in the app the user sees it, marked `# agent`; output, results, \
+errors and plots come back), `console_vars` lists the variables, `console_interrupt` / \
+`console_restart` stop it. Use it to explore; what should stay goes into steps: \
+`console_step_code` gives the code that changed `df`, for a custom_code step via `batch`.
+
 Rules: filter / formula expressions (filter_rows, calculate_columns) are pandas query / eval \
 syntax on column names (backticks around names with spaces), without @variables and with only \
 a few methods. A step is named by its id (12 hex characters) or a unique step name. Steps \
@@ -55,6 +64,8 @@ data per call; ask for what you need (rows, offset, columns).
 
 _READ = ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False)
 _WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
+_RUN = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=True)
+"""Console tools: arbitrary code on this computer."""
 _CHANGE = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
 
 type StepRef = Annotated[
@@ -183,5 +194,48 @@ def create_server(backend: Backend, *, name: str = "datacook") -> FastMCP:
     ) -> dict:
         """Save the project, the script (whole tree, or the path to `step`) or a step's table."""
         return tools.save(path, step, options)
+
+    @mcp.tool(annotations=_RUN, output_schema=None)
+    def console_run(
+        code: Annotated[str, Field(description="Python code (IPython: magics work too).")],
+        timeout: Annotated[
+            float,
+            Field(ge=1, le=MAX_TIMEOUT, description="Seconds; then the code is interrupted."),
+        ] = DEFAULT_TIMEOUT,
+    ) -> ToolResult:
+        """Run code in the IPython console: stdout / stderr, result, errors, images (plots).
+
+        It waits until the console is free (the user may be running a cell). Variables stay
+        between calls. Bounded: long output is cut in the middle, at most 4 images.
+        """
+        return tools.console_run(code, timeout)
+
+    @mcp.tool(annotations=_RUN)
+    def console_send(
+        step: StepRef = None,
+        name: Annotated[str, Field(description="Variable name in the console.")] = "df",
+    ) -> dict:
+        """Put a step's table into the console as a variable (default `df`, a copy)."""
+        return tools.console_send(step, name)
+
+    @mcp.tool(annotations=_RUN)
+    def console_vars() -> dict:
+        """The console's variables: name, type, shape or length (short values only)."""
+        return tools.console_vars()
+
+    @mcp.tool(annotations=_RUN)
+    def console_interrupt() -> dict:
+        """Interrupt the code running in the console (KeyboardInterrupt)."""
+        return tools.console_interrupt()
+
+    @mcp.tool(annotations=_RUN)
+    def console_restart() -> dict:
+        """Restart the console: a fresh process, every variable gone."""
+        return tools.console_restart()
+
+    @mcp.tool(annotations=_READ)
+    def console_step_code() -> dict:
+        """The console code that changed `df` since it was sent: for a custom_code step."""
+        return tools.console_step_code()
 
     return mcp

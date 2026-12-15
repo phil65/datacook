@@ -147,11 +147,18 @@ steps, all or nothing: a failing step changes nothing and the error names it), `
 (project, script, or a step's table as CSV / Parquet / Excel / ...). Outputs are bounded
 (at most 50 rows and 30 columns of data per call), so large tables cost no tokens.
 
+With the `console` extra the agent also gets an IPython console: `console_send` (a step's
+table as `df`), `console_run` (code with its output, result, errors and plots as images; a
+timeout interrupts it), `console_vars`, `console_interrupt`, `console_restart` and
+`console_step_code` (the code that changed `df`, to keep it as a custom code step). In the
+app this is the Console dock: you see every agent cell as if typed, under a `# agent` line,
+and agent cells wait while one of yours runs.
+
 **Headless** (a session of its own, MCP over stdio; extra `mcp`):
 
 ```bash
-claude mcp add datacook -- uvx --from "datacook-app[mcp,excel]" datacook-app mcp
-# with a file opened first, and without code steps:
+claude mcp add datacook -- uvx --from "datacook-app[mcp,console,excel]" datacook-app mcp
+# with a file opened first, and without code (no code steps, no console):
 claude mcp add datacook -- uvx --from "datacook-app[mcp]" datacook-app mcp sales.csv --no-code
 ```
 
@@ -160,15 +167,16 @@ claude mcp add datacook -- uvx --from "datacook-app[mcp]" datacook-app mcp sales
   "mcpServers": {
     "datacook": {
       "command": "uvx",
-      "args": ["--from", "datacook-app[mcp,excel]", "datacook-app", "mcp"]
+      "args": ["--from", "datacook-app[mcp,console,excel]", "datacook-app", "mcp"]
     }
   }
 }
 ```
 
-`datacook-app mcp [project.datacook | data file]`: `--no-code` keeps the agent from adding
-"Custom code" steps (allowed by default: an agent you run can run code on your computer
-anyway), `--trust-project-code` runs the code steps of the project given on the command line.
+`datacook-app mcp [project.datacook | data file]`: `--no-code` keeps the agent from running
+code: no "Custom code" steps and no console tools (allowed by default: an agent you run can
+run code on your computer anyway). The headless console is a kernel of its own, started on
+first use and ended with the server. `--trust-project-code` runs the code steps of the project given on the command line.
 Without it, code from a project file stays blocked unless you approved it in the app; the
 agent can read that code but never run it. Filters and formulas only compute on the table's
 columns (the same allow-list as for project files). The agent saves its work with `save`
@@ -180,7 +188,7 @@ http://127.0.0.1:8742/mcp --header "Authorization: Bearer …"`) and a JSON conf
 steps appear live in the Steps tree and the Code dock, each of its batches is one step on the
 undo stack (Ctrl+Z undoes it), and it sees the step and column you select ("filter this
 table"). The status bar shows the server while it runs; the dialog stops it and switches
-code steps off. The token is made once and kept in the settings.
+code off ("Agents may run code": code steps and the console). The token is made once and kept in the settings.
 
 ## Engine example
 

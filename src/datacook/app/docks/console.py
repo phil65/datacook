@@ -22,6 +22,7 @@ from prettyqt.widgets import activate_dock
 
 from datacook import frameshare
 from datacook.app.actions import node_label
+from datacook.app.consolelog import VAR
 from datacook.app.slots import SlotState
 from datacook.app.uimodules import DockSpec
 from datacook.i18n import _
@@ -187,6 +188,21 @@ class ConsoleDock(QtWidgets.QWidget):
         else:
             self._sent = table
         self._update()
+
+    def agent_sent(self, node_id: str, name: str, rows: int, columns: int) -> None:
+        """An agent loaded a step's table as `name`: a line in the console says so.
+
+        As `df` it counts like "Send step" (the status line, "Add as step").
+        """
+        node = self.app.session.get(node_id)
+        label = node_label(self.app, node) if node is not None else node_id
+        if self.view is not None:
+            text = _("# agent: {name} = {step} ({rows:,} rows, {columns:,} columns)")
+            line = str(text).format(name=name, step=label, rows=rows, columns=columns)
+            self.view._append_plain_text(line + "\n", before_prompt=True)
+        if name == VAR:
+            self._sent = SentTable(node_id, label, rows, columns)
+            self._update()
 
     # --- console -> step ---------------------------------------------------------------
     def add_step(self) -> bool:

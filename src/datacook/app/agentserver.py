@@ -15,8 +15,9 @@ dialog, with Stop). The tools are the headless server's (`datacook.mcp`) on an
   adds go after the selected step unless it names others; the app selects the agent's new
   step only while the user looks at its line (the selected step is one of its inputs);
 - the agent cannot open or close projects, and code from a file that the user has not
-  approved stays blocked; "Agents may add code steps" (`AppSettings.agent_code`) switches
-  custom code steps off.
+  approved stays blocked; "Agents may run code" (`AppSettings.agent_code`) switches custom
+  code steps and the console tools off;
+- the console tools (`app/agentconsole.py`) run code in the Console dock, visibly.
 
 Every request needs `Authorization: Bearer <token>` (`AppSettings.agent_token`, made once);
 the server also checks Host / Origin (no DNS rebinding from a web page).
@@ -48,6 +49,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     import pathlib
 
+    from datacook.app.agentconsole import AgentConsole
     from datacook.app.controllers import AppController
     from datacook.app.mainwindow import MainWindow
     from datacook.engine import Session
@@ -80,6 +82,27 @@ class AppBackend(Backend):
         self.session = cast("Session", app.session)
         self.changed: Callable[[str], None] | None = None
         """Called on the GUI thread with the undo text of each committed batch."""
+        self._console: AgentConsole | None = None
+        self._console_lock = threading.Lock()
+
+    def console(self) -> AgentConsole | None:
+        """The Console dock (None if the window has none or the extra is missing)."""
+        with self._console_lock:  # tool threads: one console object
+            if self._console is None:
+                from datacook.app.docks.console import ConsoleDock
+
+                dock = self.window.widgets.get("console")
+                if isinstance(dock, ConsoleDock) and dock.available:
+                    from datacook.app.agentconsole import AgentConsole
+
+                    self._console = AgentConsole(self, dock)
+            return self._console
+
+    def close(self) -> None:
+        with self._console_lock:
+            console = self._console
+        if console is not None:
+            console.close()
 
     @property
     def allow_code(self) -> bool:
@@ -199,6 +222,7 @@ class AgentServer(QtCore.QObject):
         self.port: int | None = None
         self.last_change: str | None = None
         self._server: Any = None
+        self._backend: AppBackend | None = None
         self._thread: threading.Thread | None = None
         app.closing.connect(self.stop)
 
@@ -228,7 +252,7 @@ class AgentServer(QtCore.QObject):
 
         from datacook.mcp.server import create_server
 
-        backend = AppBackend(self.app, self.window)
+        backend = self._backend = AppBackend(self.app, self.window)
         backend.changed = self._on_changed
         mcp = create_server(backend, name=SERVER_NAME)
         asgi = mcp.http_app(
@@ -282,6 +306,9 @@ class AgentServer(QtCore.QObject):
                 thread.join(0.02)
             if thread.is_alive():
                 logger.warning("the agent server thread did not stop in time")
+        if self._backend is not None:
+            self._backend.close()
+            self._backend = None
         self.state_changed.emit()
 
     def _on_changed(self, text: str) -> None:
@@ -386,12 +413,12 @@ class AgentDialog(QtWidgets.QDialog):
         self.setWindowTitle(str(_("Serve to agents")))
         self.claude_label.setText(str(_("Claude Code:")))
         self.json_label.setText(str(_("Other agents (MCP config, streamable HTTP):")))
-        self.allow_code.setText(str(_("Agents may add code steps")))
+        self.allow_code.setText(str(_("Agents may run code")))
         self.allow_code.setToolTip(
             str(
                 _(
-                    "Custom code steps run Python on this computer. Code from project files you "
-                    "have not approved never runs, whatever this says."
+                    "Custom code steps and the console run Python on this computer. Code steps "
+                    "of project files you have not approved stay blocked either way."
                 )
             )
         )

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: 1.0.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 04:03+0100\n"
+"POT-Creation-Date: 2026-12-15 04:57+0100\n"
 "PO-Revision-Date: 2026-11-25 12:00+0100\n"
 "Last-Translator: Philipp Temminghoff <philipptemminghoff@gmail.com>\n"
 "Language-Team: Philipp Temminghoff <philipptemminghoff@gmail.com>\n"
@@ -69,99 +69,107 @@ msgstr "Zweite Tabelle (rechte Seite):"
 msgid "Tables to add after the current one:"
 msgstr "Tabellen, die nach der aktuellen angehängt werden:"
 
-#: datacook/app/agentserver.py:104
+#: datacook/app/agentserver.py:138
 msgid "Agent changes"
 msgstr "Änderungen eines Agenten"
 
-#: datacook/app/agentserver.py:104
+#: datacook/app/agentserver.py:138
 #, python-brace-format
 msgid "Agent: {steps}"
 msgstr "Agent: {steps}"
 
-#: datacook/app/agentserver.py:365
+#: datacook/app/agentserver.py:413
 msgid "Serve to agents"
 msgstr "Für Agenten bereitstellen"
 
-#: datacook/app/agentserver.py:366
+#: datacook/app/agentserver.py:414
 msgid "Claude Code:"
 msgstr "Claude Code:"
 
-#: datacook/app/agentserver.py:367
+#: datacook/app/agentserver.py:415
 msgid "Other agents (MCP config, streamable HTTP):"
 msgstr "Andere Agenten (MCP-Konfiguration, Streamable HTTP):"
 
-#: datacook/app/agentserver.py:368
-msgid "Agents may add code steps"
-msgstr "Agenten dürfen Code-Schritte hinzufügen"
+#: datacook/app/agentserver.py:416
+msgid "Agents may run code"
+msgstr "Agenten dürfen Code ausführen"
 
-#: datacook/app/agentserver.py:372
+#: datacook/app/agentserver.py:420
 msgid ""
-"Custom code steps run Python on this computer. Code from project files you "
-"have not approved never runs, whatever this says."
-msgstr "Code-Schritte führen Python auf diesem Computer aus. Code aus Projektdateien, den Sie nicht freigegeben haben, läuft nie, egal was hier eingestellt ist."
+"Custom code steps and the console run Python on this computer. Code steps of "
+"project files you have not approved stay blocked either way."
+msgstr "Code-Schritte und die Konsole führen Python auf diesem Computer aus. Code-Schritte aus Projektdateien, die Sie nicht freigegeben haben, bleiben in jedem Fall gesperrt."
 
-#: datacook/app/agentserver.py:378
+#: datacook/app/agentserver.py:426
 msgid "Copy"
 msgstr "Kopieren"
 
-#: datacook/app/agentserver.py:379
+#: datacook/app/agentserver.py:427
 msgid "Close"
 msgstr "Schließen"
 
-#: datacook/app/agentserver.py:381
+#: datacook/app/agentserver.py:429
 msgid "Start serving"
 msgstr "Bereitstellen"
 
-#: datacook/app/agentserver.py:381
+#: datacook/app/agentserver.py:429
 msgid "Stop serving"
 msgstr "Bereitstellung beenden"
 
-#: datacook/app/agentserver.py:386
+#: datacook/app/agentserver.py:434
 #, python-brace-format
 msgid ""
 "Agents can now work on this project at {url}: they add steps you see in the "
 "Steps tree and the Code dock, and you can undo each of their changes. They "
 "see the step you select."
-msgstr "Agenten können jetzt unter {url} an diesem Projekt arbeiten: Sie fügen Schritte hinzu, die Sie im Schritte-Baum und im Code-Fenster sehen, und Sie können jede ihrer Änderungen rückgängig machen. Sie sehen den Schritt, den Sie auswählen."
+msgstr ""
+"Agenten können jetzt unter {url} an diesem Projekt arbeiten: Sie fügen "
+"Schritte hinzu, die Sie im Schritte-Baum und im Code-Fenster sehen, und Sie "
+"können jede ihrer Änderungen rückgängig machen. Sie sehen den Schritt, den "
+"Sie auswählen."
 
-#: datacook/app/agentserver.py:395
+#: datacook/app/agentserver.py:443
 msgid "Not serving. Start to let agents (Claude Code, …) work on this project."
-msgstr "Nicht bereitgestellt. Starten Sie, damit Agenten (Claude Code, …) an diesem Projekt arbeiten können."
+msgstr ""
+"Nicht bereitgestellt. Starten Sie, damit Agenten (Claude Code, …) an diesem "
+"Projekt arbeiten können."
 
-#: datacook/app/agentserver.py:410
+#: datacook/app/agentserver.py:458
 #, python-brace-format
 msgid "Serving to agents needs the extra 'mcp' (datacook-app[mcp]): {error}"
-msgstr "Die Bereitstellung für Agenten braucht das Extra 'mcp' (datacook-app[mcp]): {error}"
+msgstr ""
+"Die Bereitstellung für Agenten braucht das Extra 'mcp' (datacook-app[mcp]): "
+"{error}"
 
-#: datacook/app/agentserver.py:414
+#: datacook/app/agentserver.py:462
 #, python-brace-format
 msgid "Cannot serve to agents: {error}"
 msgstr "Bereitstellung für Agenten nicht möglich: {error}"
 
-#: datacook/app/agentserver.py:417 datacook/app/agentserver.py:446
+#: datacook/app/agentserver.py:465 datacook/app/agentserver.py:494
 #, python-brace-format
 msgid "Serving to agents at {url}"
 msgstr "Für Agenten bereitgestellt unter {url}"
 
-#: datacook/app/agentserver.py:445
+#: datacook/app/agentserver.py:493
 #, python-brace-format
 msgid "Agents: port {port}"
 msgstr "Agenten: Port {port}"
 
-#: datacook/app/agentserver.py:448
+#: datacook/app/agentserver.py:496
 #, python-brace-format
 msgid "Last change: {text}"
 msgstr "Letzte Änderung: {text}"
 
-#: datacook/app/agentserver.py:473
+#: datacook/app/agentserver.py:521
 msgid "Serve to agents…"
 msgstr "Für Agenten bereitstellen…"
 
-#: datacook/app/agentserver.py:474
+#: datacook/app/agentserver.py:522
 msgid "Let agents (Claude Code, …) build steps in this project"
 msgstr "Agenten (Claude Code, …) Schritte in diesem Projekt erstellen lassen"
 
-#: datacook/app/agentserver.py:487
+#: datacook/app/agentserver.py:535
 msgid "Agents"
 msgstr "Agenten"
 
@@ -387,64 +395,68 @@ msgstr "Python-Skript…"
 msgid "Code"
 msgstr "Code"
 
-#: datacook/app/docks/console.py:185
+#: datacook/app/docks/console.py:186
 #, python-brace-format
 msgid "The table could not be sent to the console: {error}"
 msgstr "Die Tabelle konnte nicht an die Konsole gesendet werden: {error}"
 
-#: datacook/app/docks/console.py:197
+#: datacook/app/docks/console.py:200
+msgid "# agent: {name} = {step} ({rows:,} rows, {columns:,} columns)"
+msgstr "# Agent: {name} = {step} ({rows:,} Zeilen, {columns:,} Spalten)"
+
+#: datacook/app/docks/console.py:213
 msgid "The step sent to the console was deleted."
 msgstr "Der an die Konsole gesendete Schritt wurde gelöscht."
 
-#: datacook/app/docks/console.py:202
+#: datacook/app/docks/console.py:218
 msgid ""
 "Nothing to add: the console has not changed the table since it was sent."
 msgstr ""
 "Nichts hinzuzufügen: Die Konsole hat die Tabelle seit dem Senden nicht "
 "verändert."
 
-#: datacook/app/docks/console.py:218
+#: datacook/app/docks/console.py:234
 #, python-brace-format
 msgid "Sending {name}…"
 msgstr "{name} wird gesendet…"
 
-#: datacook/app/docks/console.py:220
+#: datacook/app/docks/console.py:236
 msgid "df = {name} ({rows:,} rows, {columns:,} columns)"
 msgstr "df = {name} ({rows:,} Zeilen, {columns:,} Spalten)"
 
-#: datacook/app/docks/console.py:226
+#: datacook/app/docks/console.py:242
 msgid "\"Send step\" makes the table of the current step available as df."
 msgstr ""
 "„Schritt senden“ stellt die Tabelle des aktuellen Schritts als df bereit."
 
-#: datacook/app/docks/console.py:229
+#: datacook/app/docks/console.py:245
 msgid "Send step"
 msgstr "Schritt senden"
 
-#: datacook/app/docks/console.py:231
+#: datacook/app/docks/console.py:247
 msgid "Make the table of the current step available as df in the console."
 msgstr ""
 "Die Tabelle des aktuellen Schritts in der Konsole als df bereitstellen."
 
-#: datacook/app/docks/console.py:233
+#: datacook/app/docks/console.py:249
 msgid "Add as step"
 msgstr "Als Schritt hinzufügen"
 
-#: datacook/app/docks/console.py:235
+#: datacook/app/docks/console.py:251
 msgid "New step with the console code that changed df (you can edit it first)."
 msgstr ""
 "Neuer Schritt mit dem Konsolencode, der df verändert hat (vorher "
 "bearbeitbar)."
 
-#: datacook/app/docks/console.py:237
+#: datacook/app/docks/console.py:253
 msgid "Restart"
 msgstr "Neu starten"
 
-#: datacook/app/docks/console.py:238
+#: datacook/app/docks/console.py:254
 msgid "Start a fresh console; its variables are lost."
 msgstr "Eine neue Konsole starten; ihre Variablen gehen verloren."
 
-#: datacook/app/docks/console.py:243
+#: datacook/app/docks/console.py:259
 msgid ""
 "Install the \"console\" extra (pip install \"datacook-app[console]\") to use "
 "it."
@@ -452,11 +464,11 @@ msgstr ""
 "Zum Verwenden das Extra „console“ installieren (pip install \"datacook-"
 "app[console]\")."
 
-#: datacook/app/docks/console.py:255
+#: datacook/app/docks/console.py:271
 msgid "Console"
 msgstr "Konsole"
 
-#: datacook/app/docks/console.py:276
+#: datacook/app/docks/console.py:292
 msgid "Send to console"
 msgstr "An Konsole senden"
 
@@ -1385,11 +1397,11 @@ msgstr "Spalte"
 msgid "Choose a file"
 msgstr "Datei wählen"
 
-#: datacook/app/widgets/consoleview.py:172
+#: datacook/app/widgets/consoleview.py:180
 msgid "The console process ended while starting."
 msgstr "Der Konsolenprozess wurde beim Starten beendet."
 
-#: datacook/app/widgets/consoleview.py:194
+#: datacook/app/widgets/consoleview.py:199
 msgid "the console process ended"
 msgstr "der Konsolenprozess wurde beendet"
 

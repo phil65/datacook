@@ -24,7 +24,11 @@ if TYPE_CHECKING:
     import pathlib
 
 
-TOOLS = {"find_ops", "describe_op", "open", "batch", "preview", "inspect", "tree", "code", "save"}
+TOOLS = {
+    *("find_ops", "describe_op", "open", "batch", "preview", "inspect", "tree", "code", "save"),
+    *("console_run", "console_send", "console_vars", "console_interrupt", "console_restart"),
+    "console_step_code",
+}
 
 
 def sales(rows: int = 200) -> pd.DataFrame:
