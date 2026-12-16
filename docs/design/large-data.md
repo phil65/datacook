@@ -1,6 +1,7 @@
 # Large data: where the GUI lags
 
-Status: measurements and fixes, 2026-12-15 (branch `perf/gui-lag`, PR #95). Tool:
+Status: measurements and fixes, 2026-12-15 (branch `perf/gui-lag`, PR #95); the GPU
+renderer 2026-12-16 (branch `perf/gpu-prepare`, #97). Tool:
 `tools/bench_lag.py`. Machine: 16 cores, 26 GB RAM, shared with other jobs (load 4-5), so
 single numbers are noisy: tables give medians of 3 runs (1M rows) and 2 runs (10M rows).
 
@@ -25,8 +26,9 @@ single numbers are noisy: tables give medians of 3 runs (1M rows) and 2 runs (10
   the app collects only on the GUI thread). `gc.freeze()` after start-up: **~0 ms**.
 - **Plots that draw a lot stall in paint:** an unsorted line (pyqtgraph, 200,000 zigzag
   points) 0.1-0.8 s per repaint and zoom: now 20,000 points with a hint, no stall. The GPU
-  renderer stalls 0.5-0.8 s per 10M-point plot and ~0.2 s to compile shaders the first
-  time a plot kind is shown ([#97](https://github.com/phil65/datacook/issues/97)).
+  renderer stalled 0.5-0.8 s per 10M-point plot and ~0.2-0.5 s compiling shaders: now
+  its arrays are built on the view pool and the shaders compile in the warm-up after the
+  GPU probe ([#97](https://github.com/phil65/datacook/issues/97), section below).
 - Agent (MCP) tool calls cause no stall: they compute on the server thread. `inspect` with
   `profile=true` took 19 s on 10M rows: now 2.7 s (a 1M-row sample).
 
@@ -157,9 +159,55 @@ the worker nothing; the wall times above did not change beyond the noise. 0.2 ms
 little more at 1M (Python loop 390 -> 203-236 ms) but takes more switches; 1 ms is the
 measured middle.
 
+## GPU renderer: arrays off the GUI thread, shaders in the warm-up (#97)
+
+Branch `perf/gpu-prepare`. What the GUI thread did per GPU plot, found with a shader-cache
+trace and cProfile:
+
+- `_positions`: the (n, 3) float32 array (10M points: ~1 s under load), and fastplotlib
+  copied it again in `VertexPositions` (`BufferManager` copies every array: 120 MB, 1-3 s
+  of page faults on the loaded machine).
+- Shader compiles (5-40 ms each). The warm-up after the probe drew plain pygfx objects:
+  other variants than fastplotlib's (no directional light, other alpha modes, no pick
+  output), so it saved nothing for the plots. And fastplotlib 0.7 adds an ambient +
+  directional light pair with every `MeshGraphic` (never removed): each histogram / bar /
+  box plot changed the light set and recompiled every shader of the plot (the "first GPU
+  histogram" row above), and the lights piled up.
+
+Now: `gpuarrays.build(PlotData)` (numpy only) runs in the prepare job when the GPU draws:
+positions, rectangle meshes, outlines, RGBA images and the origin (the lower data bound:
+it depends on the data only, the camera stays on the GUI thread). fastplotlib gets the
+positions as a ready `pygfx.Buffer` (no copy). The probe imports fastplotlib on the view
+pool (the app exists by then) and draws every graphic kind of the view off screen with the
+same functions as the view (`gpugraphics`); the figure has its one light pair from the start
+and the pairs meshes bring are dropped. After the probe no plot kind compiles a shader on
+the GUI thread (test); before, 11 compiles.
+
+GUI-thread CPU per scenario (`gui_cpu_all_ms`: from the action until 0.2 s after the plot
+is on screen, stalls or not; it includes ~50-90 ms of the benchmark's own event-loop
+polling), `suite --scenarios plots --repeat 2` against `main` (b5b0dd9), both runs per
+side. Load average 8-14 (1M) and 19-21 (10M) on 16 cores, other agents running:
+
+| Scenario | 1M before | 1M after | 10M before | 10M after |
+|---|---|---|---|---|
+| Switch to the GPU renderer (probe) | 1484 / 2725 | 1213 / 785 | 2499 / 1530 | 1117 / 1068 |
+| GPU line (sorted x: every row) | 286 / 385 | 226 / 165 | 683 / 399 | 275 / 321 |
+| GPU unsorted line (20,000 points) | 136 / 204 | 176 / 98 | 413 / 327 | 156 / 171 |
+| GPU scatter (every row) | 208 / 247 | 249 / 157 | 1186 / 1125 | 790 / 544 |
+| GPU histogram (first one) | 419 / 490 | 239 / 128 | 885 / 667 | 329 / 282 |
+| GPU heatmap | 158 / 214 | 303 / 132 | 357 / 178 | 288 / 246 |
+
+Longest stall at 10M (medians): switch 927 -> 131 ms, line 308 -> 144 ms, scatter 551 ->
+297 ms, histogram 548 -> 140 ms. The 1M scatter / heatmap rows are within the noise. What
+stays on the GUI thread at 10M (cProfile of the scatter): the upload (`write_buffer`) and
+waiting for the GPU (`poll_func`, ~1 s under load: the offscreen Qt platform reads every
+frame back; on a screen it presents without the readback), plus the plot form of the new
+kind (0.4 s, not GPU).
+
 ## Proposals
 
-Built in this branch: 2 (unsorted lines) and 6 (MCP profile); 4 built later (2026-12-16).
+Built in PR #95: 2 (unsorted lines) and 6 (MCP profile); 4 built later (2026-12-16).
+Built in `perf/gpu-prepare`: 3.
 The others are issues now.
 
 1. **Process worker for Python-heavy steps**
@@ -173,8 +221,8 @@ The others are issues now.
    numpy / pyarrow do not load in subinterpreters, so a process is the way.
 2. **Unsorted line plots draw less**: done (20,000 points + hint; table above). Markers or
    a density for unsorted x would be the next step if someone needs more.
-3. **GPU renderer: prepare positions on the view pool and warm the shaders**
-   ([#97](https://github.com/phil65/datacook/issues/97); medium). Build the float32
+3. **GPU renderer: prepare positions on the view pool and warm the shaders**: done
+   (section above). Was: ([#97](https://github.com/phil65/datacook/issues/97); medium). Build the float32
    positions in the prepare job (it runs on the view pool already) and compile the graphic
    kinds' shaders once after the GPU probe. Expected: the 0.5-0.8 s stall at 10M points
    becomes the upload only (not measured), the first-time 0.2 s shader stall moves to the

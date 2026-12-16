@@ -349,9 +349,16 @@ engine View.raw_points        "the renderer draws up to N points itself": line /
 - **float32 on the GPU.** Positions are float32: epoch seconds (1.7e9) would be rounded to
   about two minutes. The view draws relative to an origin (the lower data bound) and the
   rulers add it back (`Axes.offset`). Building the (n, 3) float32 array is the one copy
-  (12 bytes per point, with the subtraction in float64 inside the ufunc); fastplotlib takes
-  it without another copy, and the y values come zero-copy from the arrow column
-  (`PlotSource`), as before.
+  (12 bytes per point, with the subtraction in float64 inside the ufunc); the y values come
+  zero-copy from the arrow column (`PlotSource`), as before. fastplotlib copies every array
+  it is given; `gpugraphics.vertices` hands it ours as a ready `pygfx.Buffer` instead.
+- **Off the GUI thread** ([#97](https://github.com/phil65/datacook/issues/97)). The arrays
+  (positions, rectangle meshes, outlines, RGBA images) and the origin come from
+  `gpuarrays.build(PlotData)`, which the prepare job runs on the view pool when the GPU
+  draws; the origin depends on the data only (`x_bounds` is the full range also for a
+  zoomed re-prepare), the camera (fit, or the kept ranges moved by the origin change) stays
+  on the GUI thread. The GUI thread creates the graphics and uploads the buffers at the
+  next draw.
 - **Full resolution.** `View.raw_points` (the dock: `AppSettings.gpu_plot_points` for the
   GPU, 0 for pyqtgraph): a line with `rows x columns <= raw_points`, or a scatter with
   `rows <= raw_points`, hands over every row (`PlotData.exact`, status "every row, drawn by
@@ -361,12 +368,20 @@ engine View.raw_points        "the renderer draws up to N points itself": line /
 - **Loading.** Nothing of the GPU stack is imported until the user picks the renderer:
   `rendercanvas.qt` moves the app to XWayland when imported before the `QApplication`
   exists (Wayland, no `QT_QPA_PLATFORM`), and the import takes about 2 s. `probe_gpu()` runs
-  on the view pool: imports wgpu + pygfx, enumerates adapters, creates pygfx's shared device
-  and renders a tiny scene off screen. That warm-up matters: the first frame of a process
-  costs about 2 s, three quarters of it cffi parsing wgpu-native's C struct declarations on
-  their first use (pycparser), the rest pipeline compilation; after the warm-up the first
-  frame on the GUI thread is 0.2 to 0.3 s. Meanwhile the dock says "Loading GPU plots…";
-  fastplotlib itself (0.3 s more) is imported on the GUI thread after the probe.
+  on the view pool: imports wgpu + pygfx, enumerates adapters, creates pygfx's shared device,
+  then (the `QApplication` exists by then) imports fastplotlib and draws every graphic kind
+  of the view once on rendercanvas' offscreen canvas (`gpugraphics.warm_up`, built with the
+  same functions as the view). That warm-up matters: the first frame of a process costs
+  about 2 s, three quarters of it cffi parsing wgpu-native's C struct declarations on their
+  first use (pycparser); and every shader variant compiles the first time it is drawn
+  (5-40 ms each: jinja2 templating + the driver). The variant depends on the material
+  options and on the scene's lights, so an earlier warm-up with plain pygfx objects missed
+  all of them (0.2 s on the first GPU histogram). fastplotlib 0.7 also adds a light pair
+  with every mesh and never removes it, which recompiled every shader of the plot with each
+  histogram / bar / box plot: the figure gets its one pair from the start and
+  `gpugraphics.add` drops the extra ones. After the probe no plot kind compiles a shader on
+  the GUI thread (`test_the_warm_up_compiles_the_shaders_of_the_view`). Meanwhile the dock
+  says "Loading GPU plots…".
 - **Adapter.** The combo item's tooltip names it ("AMD Radeon 780M Graphics (RADV PHOENIX)
   (Vulkan)"); a CPU adapter (lavapipe / llvmpipe, WARP) is labelled "software rendering".
   No adapter, or a stack that fails to load: the item is disabled with the reason, pyqtgraph

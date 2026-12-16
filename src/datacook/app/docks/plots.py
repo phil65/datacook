@@ -24,7 +24,9 @@
   `AppSettings.plot_backend`. fastplotlib is only offered once `probe_gpu` (view pool,
   at its first use) found an adapter; its name is the item's tooltip. The GPU renderer
   gets every row of a line / scatter up to `AppSettings.gpu_plot_points` points
-  (`View.raw_points`), so its zoom needs no new prepare (`PlotData.exact`). Data it
+  (`View.raw_points`), so its zoom needs no new prepare (`PlotData.exact`); its arrays
+  (float32 positions, meshes, images: `widgets/gpuarrays.py`) are built in the prepare
+  job too, so the GUI thread only creates the graphics and uploads them. Data it
   cannot draw, and any error of it, go to pyqtgraph with a note in the status line.
   Without any renderer the dock still edits the plot and copies its code, and says how
   to install the extra.
@@ -35,13 +37,13 @@
 import dataclasses
 import functools
 import logging
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from prettyqt.qt import QtCore, QtGui, QtWidgets
 
 from datacook import i18n
 from datacook.app.uimodules import DockSpec
-from datacook.app.widgets import plotbackends
+from datacook.app.widgets import gpuarrays, plotbackends
 from datacook.app.widgets.columnchooser import form_factories
 from datacook.app.widgets.paramsform import ParamsForm
 from datacook.engine.ops.base import column_refs
@@ -63,6 +65,8 @@ if TYPE_CHECKING:
 
     from datacook.app.controllers import AppController
     from datacook.app.mainwindow import MainWindow
+    from datacook.app.widgets.gpuarrays import GpuArrays
+    from datacook.app.widgets.gpuplotview import GpuPlotView
     from datacook.app.widgets.plotbackends import Backend, GpuAdapter, PlotCanvas
     from datacook.engine.plots import PlotData, PlotKind, PlotParams
     from datacook.engine.registry import Registry
@@ -563,6 +567,7 @@ class PlotDock(QtWidgets.QWidget):
             self.record.params,
             self.source,
             view,
+            backend.gpu,
             on_done=functools.partial(self._on_prepared, key, fit),
         )
         self._set_status(str(_("Preparing plot…")))
@@ -746,13 +751,13 @@ class PlotDock(QtWidgets.QWidget):
         self._key = None
 
     def _on_prepared(
-        self, key: tuple[Any, ...], fit: bool, future: concurrent.futures.Future[PlotData]
+        self, key: tuple[Any, ...], fit: bool, future: concurrent.futures.Future[Prepared]
     ) -> None:
         """GUI thread: draw the result if it still belongs to what is shown."""
         if not self._alive[0] or key != self._key:
             return
         try:
-            data = future.result()
+            data, arrays = future.result()
         except Exception as e:  # noqa: BLE001
             self._key = None
             if self.view is not None:
@@ -770,7 +775,10 @@ class PlotDock(QtWidgets.QWidget):
         if self.view is not None:
             self.view.setVisible(True)
             try:
-                self.view.show_data(data, fit=fit)
+                if on_gpu and arrays is not None:
+                    cast("GpuPlotView", self.view).show_data(data, fit=fit, arrays=arrays)
+                else:
+                    self.view.show_data(data, fit=fit)
             except Exception as e:
                 if not on_gpu:
                     raise
@@ -866,10 +874,28 @@ def _saved_label(index: int, record: PlotRecord, registry: Registry[type[PlotKin
     return f"{index + 1}. {title}: {columns}" if columns else f"{index + 1}. {title}"
 
 
-def _prepare(kind: type[PlotKind], params: PlotParams, source: PlotSource, view: View) -> PlotData:
-    """View pool: reduce the frame to what the view shows."""
+class Prepared(NamedTuple):
+    """Result of the prepare job."""
+
+    data: PlotData
+    arrays: GpuArrays | None
+    """The GPU renderer's arrays of `data` (None: for pyqtgraph, or building them failed)."""
+
+
+def _prepare(
+    kind: type[PlotKind], params: PlotParams, source: PlotSource, view: View, gpu: bool = False
+) -> Prepared:
+    """View pool: reduce the frame to what the view shows; `gpu`: also the GPU arrays."""
     source.sweep()  # columns the previous plot did not use (follow column: no pile-up)
-    return kind.prepare(params, source, view)
+    data = kind.prepare(params, source, view)
+    arrays = None
+    if gpu:
+        try:
+            arrays = gpuarrays.build(data)
+        except Exception:
+            # the view builds them again and fails there: its fallback to pyqtgraph
+            logger.exception("cannot build the GPU arrays")
+    return Prepared(data, arrays)
 
 
 def create(app: AppController, window: MainWindow) -> QtWidgets.QWidget:

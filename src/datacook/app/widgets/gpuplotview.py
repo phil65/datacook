@@ -21,6 +21,10 @@ Positions are float32 on the GPU: every graphic is drawn relative to an origin (
 data bound) and the rulers add it back (`Axes.offset`), else a time axis in epoch seconds
 would be rounded to about two minutes.
 
+The arrays (positions, meshes, images) come from `gpuarrays.build`, which the Plot dock
+runs on the view pool; the graphics from `gpugraphics`, which the shader warm-up after the
+GPU probe uses too. Here, on the GUI thread: the graphics, the camera, rulers and legend.
+
 Colours follow the Qt palette (light / dark) when the data is shown and on a palette
 change; GPU-rendered text does not see the palette by itself.
 """
@@ -29,11 +33,11 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import cmap as cmap_lib
-import fastplotlib as fpl
 import numpy as np
 from prettyqt.qt import QtCore, QtGui, QtWidgets
 from rendercanvas.qt import QRenderWidget
 
+from datacook.app.widgets import gpuarrays, gpugraphics
 from datacook.engine.plots import (
     COLORS,
     MUTED,
@@ -49,8 +53,7 @@ from datacook.engine.plots import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
+    from datacook.app.widgets.gpuarrays import GpuArrays, LayerArrays
     from datacook.engine.plots import Layer, PlotData
 
 
@@ -66,63 +69,10 @@ SETTLE_FRAMES = 2
 """Frames after new data (or new margins) that check the rulers' label margins: the labels
 of a frame are laid out while it is drawn, so their size is known in the frame after."""
 
-FONT_SIZE = 11.0
-LABEL_SIZE = 12.0
-
 
 def _rgba(color: str | QtGui.QColor, alpha: float = 1.0) -> tuple[float, float, float, float]:
     c = QtGui.QColor(color)
     return (c.redF(), c.greenF(), c.blueF(), alpha)
-
-
-def _positions(x: np.ndarray, y: np.ndarray, origin: tuple[float, float]) -> np.ndarray:
-    """(n, 3) float32 xyz relative to `origin`: the one copy the GPU upload needs.
-
-    The subtraction runs in float64 inside the ufunc (buffered), so no full-length float64
-    temporary; fastplotlib takes a C-contiguous float32 (n, 3) array without copying it.
-    """
-    pos = np.zeros((len(x), 3), dtype=np.float32)
-    np.subtract(x, origin[0], out=pos[:, 0], casting="same_kind")
-    np.subtract(y, origin[1], out=pos[:, 1], casting="same_kind")
-    return pos
-
-
-def _empty(layer: Layer) -> bool:
-    """Nothing to draw (no rows, or none in view)."""
-    match layer:
-        case XYLayer():
-            return not len(layer.x)
-        case MatrixLayer():
-            return not layer.values.size
-        case DensityLayer() | GroupDensityLayer():
-            return not layer.counts.size
-    return False
-
-
-def _segments(lines: Sequence[tuple[float, float, float, float]]) -> tuple[np.ndarray, np.ndarray]:
-    """X / y of NaN-separated line segments (one `LineGraphic` for all of them)."""
-    xs = np.full(len(lines) * 3, np.nan)
-    ys = np.full(len(lines) * 3, np.nan)
-    if lines:
-        arr = np.asarray(lines, dtype=float)
-        xs[0::3], ys[0::3], xs[1::3], ys[1::3] = arr[:, 0], arr[:, 1], arr[:, 2], arr[:, 3]
-    return xs, ys
-
-
-def _rect_mesh(
-    x0: np.ndarray, x1: np.ndarray, y0: np.ndarray, y1: np.ndarray
-) -> tuple[np.ndarray, np.ndarray]:
-    """Vertices (n * 4, 3) and triangles (n * 2, 3) of axis-aligned rectangles."""
-    n = len(x0)
-    pos = np.zeros((n * 4, 3), dtype=np.float32)
-    pos[0::4, 0], pos[0::4, 1] = x0, y0
-    pos[1::4, 0], pos[1::4, 1] = x1, y0
-    pos[2::4, 0], pos[2::4, 1] = x1, y1
-    pos[3::4, 0], pos[3::4, 1] = x0, y1
-    base = np.arange(n, dtype=np.int32)[:, None] * 4
-    corners = np.array([[0, 1, 2], [0, 2, 3]], dtype=np.int32)  # two triangles per rectangle
-    tris = (base[:, None, :] + corners[None]).reshape(-1, 3)
-    return pos, tris.astype(np.int32)
 
 
 DAY = 86400
@@ -203,11 +153,8 @@ class GpuPlotView(QtWidgets.QWidget):
         # fastplotlib lays a subplot out with a negative size below about 40 px (its title row
         # and frame; wgpu then rejects every frame)
         self.canvas.setMinimumSize(*MIN_CANVAS)
-        self.figure = fpl.Figure(canvas=self.canvas, size=(640, 400), names=[[""]])
+        self.figure = gpugraphics.make_figure(self.canvas)
         self.subplot: Any = self.figure[0, 0]
-        self.subplot.camera.maintain_aspect = False
-        self.subplot.toolbar = False
-        self._clip_rulers()
         self.legend = QtWidgets.QLabel(self.canvas)
         self.legend.setObjectName("plot-legend")
         self.legend.setTextFormat(QtCore.Qt.TextFormat.RichText)
@@ -218,6 +165,8 @@ class GpuPlotView(QtWidgets.QWidget):
         self.colorbar.hide()
         self._graphics: list[Any] = []
         self._data: PlotData | None = None
+        self._arrays: GpuArrays | None = None
+        """The arrays of the shown data (a palette change draws them again)."""
         self._origin = (0.0, 0.0)
         self._fitting = False
         self._camera_state: tuple[float, ...] = ()
@@ -246,25 +195,6 @@ class GpuPlotView(QtWidgets.QWidget):
         # Qt paint / resize, `request_draw`, and the controllers' pan / zoom
         self.canvas.request_draw(self._draw)
 
-    def _clip_rulers(self) -> None:
-        """Rulers from their crossing on, like a plot frame.
-
-        fastplotlib draws them across the whole viewport, crossing at the label margins:
-        ticks below / left of the data, labels over each other.
-        """
-        axes = self.subplot.axes
-        update = axes.update
-
-        def clipped(bbox: np.ndarray, intersection: Sequence[float]) -> None:
-            bbox = np.array(bbox, dtype=float)
-            # (the camera is never flipped here; a viewport smaller than the label margins
-            # puts the crossing past its edge: no ruler rather than an inverted one)
-            bbox[0, 0] = min(max(bbox[0, 0], intersection[0]), bbox[1, 0])
-            bbox[0, 1] = min(max(bbox[0, 1], intersection[1]), bbox[1, 1])
-            update(bbox, intersection)
-
-        axes.update = clipped
-
     @property
     def data(self) -> PlotData | None:
         return self._data
@@ -279,27 +209,7 @@ class GpuPlotView(QtWidgets.QWidget):
         base = palette.color(QtGui.QPalette.ColorRole.Base)
         text = palette.color(QtGui.QPalette.ColorRole.WindowText)
         self._text = text
-        subplot = self.subplot
-        subplot.background_color = _rgba(base)
-        plane = subplot.frame.plane.material
-        plane.color = _rgba(base)
-        subplot.frame.title_graphic.visible = False
-        axes = subplot.axes
-        for ruler in (axes.x, axes.y):
-            ruler.color = _rgba(text)
-            ruler.text.font_size = FONT_SIZE
-            ruler.label.font_size = LABEL_SIZE
-            ruler.line_width = 1.0
-            ruler.tick_size = 5.0
-            ruler.min_tick_distance = 40
-            ruler.text.material.outline_thickness = 0.0
-        if axes.grids:
-            grid = axes.grids.xy
-            grid.major_color = _rgba(text, 0.15)
-            grid.minor_color = _rgba(text, 0.0)
-            grid.axis_color = _rgba(text, 0.0)
-            grid.major_thickness = 1.0
-            grid.minor_thickness = 0.0
+        gpugraphics.style(self.subplot, _rgba(base), _rgba(text))
         swatch_text = text.name()
         self.legend.setStyleSheet(
             f"QLabel#plot-legend {{ color: {swatch_text}; background: "
@@ -441,21 +351,28 @@ class GpuPlotView(QtWidgets.QWidget):
         self.legend.hide()
         self.colorbar.hide()
         self._data = None
+        self._arrays = None
         self.canvas.request_draw()
 
     def _add(self, graphic: Any) -> Any:
-        self.subplot.add_graphic(graphic, center=False)
+        gpugraphics.add(self.subplot, graphic)
         self._graphics.append(graphic)
         return graphic
 
-    def show_data(self, data: PlotData, *, fit: bool) -> None:
-        """Replace the drawn layers; `fit`: set the ranges to the data bounds."""
+    def show_data(self, data: PlotData, *, fit: bool, arrays: GpuArrays | None = None) -> None:
+        """Replace the drawn layers; `fit`: set the ranges to the data bounds.
+
+        `arrays`: `gpuarrays.build(data)`, made off the GUI thread (the Plot dock's prepare
+        job); without them (or for other data) they are built here.
+        """
+        if arrays is None or arrays.data is not data:
+            kept = self._arrays  # a palette change shows the same data again
+            arrays = kept if kept is not None and kept.data is data else gpuarrays.build(data)
         self.clear()
         self._data = data
+        self._arrays = arrays
         first = data.layers[0] if data.layers else None
-        categorical = isinstance(first, CategoryLayer | BoxLayer | MatrixLayer)
-        ox = 0.0 if categorical or data.x_bounds is None else data.x_bounds[0]
-        oy = 0.0 if isinstance(first, MatrixLayer) or data.y_bounds is None else data.y_bounds[0]
+        ox, oy = arrays.origin
         if not fit and (ox, oy) != self._origin:  # the same data ranges in the new origin
             cam = self.subplot.camera
             x, y, z = map(float, cam.local.position)
@@ -473,52 +390,20 @@ class GpuPlotView(QtWidgets.QWidget):
         if axes.grids:
             axes.grids.xy.visible = not isinstance(first, MatrixLayer)
         legend: list[tuple[str, str]] = []
-        for i, layer in enumerate(data.layers):
+        for i, (layer, parts) in enumerate(zip(data.layers, arrays.layers, strict=True)):
             muted = isinstance(layer, XYLayer) and layer.muted
             color = MUTED if muted else COLORS[i % len(COLORS)]
             if len(data.layers) > 1 and isinstance(layer, XYLayer):
                 legend.append((layer.name, color))
-            if _empty(layer):
+            if parts is None:
                 continue  # no rows (in view): wgpu takes no zero-size buffer
+            self._add_layer(layer, parts, color)
             match layer:
-                case XYLayer(style="line"):
-                    pos = _positions(layer.x, layer.y, self._origin)
-                    self._add(fpl.LineGraphic(pos, thickness=1.5, colors=color))
-                case XYLayer():
-                    pos = _positions(layer.x, layer.y, self._origin)
-                    self._add(
-                        fpl.ScatterGraphic(
-                            pos,
-                            colors=_rgba(color, 0.55),
-                            sizes=4,
-                            edge_colors=None,
-                            edge_width=0.0,
-                            alpha_mode="blend",
-                        )
-                    )
-                case BinsLayer():
-                    edges = layer.edges - ox
-                    heights = np.nan_to_num(layer.heights) - oy
-                    self._rects(edges[:-1], edges[1:], np.full(len(heights), -oy), heights, color)
-                case CategoryLayer():
-                    positions = np.arange(len(layer.labels), dtype=float)
-                    low, high = data.y_bounds or (0.0, 1.0)
-                    heights = np.nan_to_num(layer.heights, nan=0.0, posinf=high, neginf=low)
-                    self._rects(
-                        positions - 0.4, positions + 0.4, np.zeros(len(heights)) - oy, heights - oy,
-                        color, outline=False, alpha=1.0,
-                    )  # fmt: skip
+                case CategoryLayer() | BoxLayer():
                     axes.x.ticks = dict(enumerate(layer.labels))
-                case DensityLayer():
-                    self._density(layer)
                 case GroupDensityLayer():
-                    self._group_density(layer)
                     legend += list(zip(layer.names, layer.colors(), strict=True))
-                case BoxLayer():
-                    self._boxes(layer, color)
-                    axes.x.ticks = dict(enumerate(layer.labels))
                 case MatrixLayer():
-                    self._matrix(layer)
                     axes.x.ticks = dict(enumerate(layer.x_labels))
                     axes.y.ticks = dict(enumerate(layer.y_labels))
         self._set_legend(legend)
@@ -575,131 +460,31 @@ class GpuPlotView(QtWidgets.QWidget):
         return self.grab().toImage()
 
     # --- graphics ------------------------------------------------------------------------
-    def _rects(
-        self,
-        x0: np.ndarray,
-        x1: np.ndarray,
-        y0: np.ndarray,
-        y1: np.ndarray,
-        color: str,
-        *,
-        outline: bool = True,
-        alpha: float = 0.8,
-    ) -> None:
-        if not len(x0):
-            return
-        pos, tris = _rect_mesh(x0, x1, y0, y1)
-        self._add(
-            fpl.MeshGraphic(pos, tris, mode="basic", colors=_rgba(color, alpha), alpha_mode="blend")
-        )
-        if outline:
-            lines = [(a, lo, a, hi) for a, lo, hi in zip(x0, y0, y1, strict=True)] + [
-                (a, hi, b, hi) for a, b, hi in zip(x0, x1, y1, strict=True)
-            ]
-            lines.append((float(x1[-1]), float(y0[-1]), float(x1[-1]), float(y1[-1])))
-            xs, ys = _segments(lines)
-            self._add(fpl.LineGraphic(_positions(xs, ys, (0.0, 0.0)), thickness=1.0, colors=color))
-
-    def _image(
-        self,
-        image: np.ndarray,
-        x_range: tuple[float, float],
-        y_range: tuple[float, float],
-        **kwargs: Any,
-    ) -> None:
-        """An image whose cell (row 0, col 0) is the lower left of the given data ranges."""
-        rows, cols = image.shape[:2]
-        graphic = fpl.ImageGraphic(image, **kwargs)
-        sx = (x_range[1] - x_range[0]) / cols
-        sy = (y_range[1] - y_range[0]) / rows
-        graphic.scale = (sx, sy, 1.0)
-        ox, oy = self._origin
-        graphic.offset = (x_range[0] - ox + sx / 2, y_range[0] - oy + sy / 2, -1.0)
-        self._add(graphic)
-
-    def _density(self, layer: DensityLayer) -> None:
-        counts = layer.counts.astype(np.float32)
-        image = np.log1p(counts)
-        top = float(image.max()) if image.size else 1.0
-        rgba = cmap_lib.Colormap("viridis")(image / max(top, 1e-9), bytes=True)
-        rgba[counts == 0, 3] = 0  # empty cells transparent
-        self._image(rgba, layer.x_range, layer.y_range, vmin=0, vmax=255)
-
-    def _group_density(self, layer: GroupDensityLayer) -> None:
-        counts = layer.counts.astype(np.float32)  # (groups, rows, cols)
-        total = counts.sum(axis=0)
-        palette = np.array(
-            [[c.red(), c.green(), c.blue()] for c in map(QtGui.QColor, layer.colors())],
-            dtype=np.float32,
-        ).reshape(-1, 3)
-        with np.errstate(invalid="ignore", divide="ignore"):
-            rgb = np.tensordot(counts, palette, axes=(0, 0)) / total[..., None]
-        level = np.log1p(total) / max(float(np.log1p(total.max(initial=0))), 1e-9)
-        rgba = np.empty((*total.shape, 4), dtype=np.uint8)
-        rgba[..., :3] = np.nan_to_num(rgb).clip(0, 255)
-        rgba[..., 3] = np.where(total > 0, 90 + 165 * level, 0)
-        self._image(rgba, layer.x_range, layer.y_range, vmin=0, vmax=255)
-
-    def _matrix(self, layer: MatrixLayer) -> None:
-        values = layer.values.astype(np.float32)
-        finite = values[np.isfinite(values)]
-        low, high = (float(finite.min()), float(finite.max())) if finite.size else (0.0, 1.0)
-        if low == high:
-            low, high = low - 0.5, high + 0.5
-        rgba = cmap_lib.Colormap("viridis")((values - low) / (high - low), bytes=True)
-        rgba[~np.isfinite(values), 3] = 0  # no rows in the cell: empty
-        rows, cols = values.shape
-        self._image(rgba, (-0.5, cols - 0.5), (-0.5, rows - 0.5), vmin=0, vmax=255)
-        self.colorbar.set_range(low, high)
-        self.colorbar.show()
-
-    def _boxes(self, layer: BoxLayer, color: str) -> None:
-        """Box (q1 to q3), median line, whiskers with caps, outliers; box i at x = i."""
-        oy = self._origin[1]
-        x = np.arange(len(layer.labels), dtype=float)
-        drawn = np.isfinite(layer.q1)  # an empty group has no box
-        self._rects(
-            x[drawn] - 0.3, x[drawn] + 0.3, layer.q1[drawn] - oy, layer.q3[drawn] - oy,
-            color, outline=False, alpha=0.6,
-        )  # fmt: skip
-        half, cap = 0.3, 0.15
-        lines: list[tuple[float, float, float, float]] = []
-        for i in np.flatnonzero(drawn):
-            q1, q3, low, high = layer.q1[i], layer.q3[i], layer.low[i], layer.high[i]
-            med = layer.median[i]
-            lines += [
-                (x[i] - half, q1, x[i] + half, q1),
-                (x[i] - half, q3, x[i] + half, q3),
-                (x[i] - half, q1, x[i] - half, q3),
-                (x[i] + half, q1, x[i] + half, q3),
-                (x[i] - half, med, x[i] + half, med),
-                (x[i], q3, x[i], high),
-                (x[i], q1, x[i], low),
-                (x[i] - cap, high, x[i] + cap, high),
-                (x[i] - cap, low, x[i] + cap, low),
-            ]
-        if lines:
-            xs, ys = _segments(lines)
-            self._add(
-                fpl.LineGraphic(
-                    _positions(xs, ys, (0.0, oy)), thickness=1.0, colors=_rgba(self._text)
+    def _add_layer(self, layer: Layer, parts: LayerArrays, color: str) -> None:
+        """The graphics of one layer from its arrays (`gpuarrays`)."""
+        if parts.positions is not None:
+            if isinstance(layer, XYLayer) and layer.style == "line":
+                self._add(gpugraphics.line(parts.positions, color))
+            else:
+                self._add(
+                    gpugraphics.scatter(parts.positions, _rgba(color, gpugraphics.POINT_ALPHA))
                 )
-            )
-        fliers_x = np.concatenate(
-            [np.empty(0)] + [np.full(len(f), x[i]) for i, f in enumerate(layer.fliers)]
-        )
-        fliers_y = np.concatenate([np.empty(0), *layer.fliers])
-        if len(fliers_y):
-            self._add(
-                fpl.ScatterGraphic(
-                    _positions(fliers_x, fliers_y, (0.0, oy)),
-                    colors=_rgba(color, 0.0),
-                    edge_colors=color,
-                    edge_width=1.0,
-                    sizes=6,
-                    alpha_mode="blend",
+        if (rects := parts.rects) is not None:
+            self._add(gpugraphics.mesh(rects, _rgba(color, rects.alpha)))
+            if rects.outline is not None:
+                self._add(
+                    gpugraphics.line(rects.outline, color, thickness=gpugraphics.OUTLINE_WIDTH)
                 )
-            )
+        if parts.lines is not None:  # box quartiles and whiskers: the text colour
+            text = _rgba(self._text)
+            self._add(gpugraphics.line(parts.lines, text, thickness=gpugraphics.OUTLINE_WIDTH))
+        if parts.points is not None:
+            self._add(gpugraphics.rings(parts.points, color))
+        if (img := parts.image) is not None:
+            self._add(gpugraphics.image(img, self._origin))
+            if img.value_range is not None:
+                self.colorbar.set_range(*img.value_range)
+                self.colorbar.show()
 
     # --- legend --------------------------------------------------------------------------
     def _set_legend(self, entries: list[tuple[str, str]]) -> None:
