@@ -13,6 +13,7 @@ from dataclasses import dataclass
 import functools
 import os
 import re
+import time
 from typing import TYPE_CHECKING, Any, Literal
 lazy import concurrent.futures
 lazy import math
@@ -367,6 +368,45 @@ def buffers(frame: Frame) -> dict[int, int]:
         # masked arrays, empty columns: no stable address, count as unshared
         result[-(i + 1) - (id(frame) << 16)] = int(col.memory_usage(index=False, deep=True))
     return result
+
+
+def _pieces(obj: Any) -> list[Any]:
+    """The parts of a frame (or Series) that own its memory: index, column arrays, chunks.
+
+    Each column array comes after its Arrow chunks, so popping from the end frees the
+    array's wrapper first (cheap: the chunks are still referenced) and then one chunk at a
+    time. Anything else has no pieces.
+    """
+    mgr = getattr(obj, "_mgr", None)
+    arrays = getattr(mgr, "arrays", None)
+    if arrays is None:
+        return []
+    pieces: list[Any] = [getattr(obj, "index", None)]
+    for arr in arrays:
+        pa_array = getattr(arr, "_pa_array", None)  # ArrowExtensionArray, ArrowStringArray
+        chunks = getattr(pa_array, "chunks", None)
+        if chunks is not None:
+            pieces.extend(chunks)
+        pieces.append(arr)
+    return pieces
+
+
+def free_in_pieces(objects: list[Any]) -> None:
+    """Free `objects` (frames whose last references the caller hands over) piece by piece.
+
+    Dropping a frame's last reference frees all of it in one C deallocation (columns, Arrow
+    chunks, a `munmap` per buffer: ~0.15 s per GiB) that never hands the GIL to another
+    thread; a GUI thread that wants the GIL meanwhile waits for all of it. Here each frame
+    goes first (its pieces are still referenced, so that is cheap), then its index, column
+    arrays and Arrow chunks one at a time, with a GIL switch point after each. Empties the
+    list; shared buffers (copy-on-write) stay alive as long as another frame uses them.
+    """
+    while objects:
+        pieces = _pieces(objects[-1])
+        objects.pop()
+        while pieces:
+            pieces.pop()
+            time.sleep(0)  # hand the GIL to a waiting thread before the next piece
 
 
 # --- plotting ----------------------------------------------------------------------------

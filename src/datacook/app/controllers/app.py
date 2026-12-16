@@ -19,7 +19,7 @@ from datacook.app.controllers.preview import PreviewController
 from datacook.app.jobs import JobRunner
 from datacook.app.pins import PinBook
 from datacook.app.state import AppState
-lazy from datacook.engine import Session
+lazy from datacook.engine import Session, frames as frames_mod
 
 
 if TYPE_CHECKING:
@@ -104,10 +104,12 @@ class AppController(QtCore.QObject):
         """Free `frames` (the caller's last references) on the release thread (any thread).
 
         Freeing a large frame unmaps its buffers (~0.15 s per GiB): on the GUI thread that
-        is a stall. (Freeing one frame at a time with pauses was measured too: no gain.)
+        is a stall. Whole frames on another thread still stall it: one frame's deallocation
+        never hands over the GIL, so they are freed a column / Arrow chunk at a time
+        (`frames.free_in_pieces`, docs/design/large-data.md).
         """
         try:
-            self._releaser.submit(frames.clear)
+            self._releaser.submit(frames_mod.free_in_pieces, frames)
         except RuntimeError:  # shut down: free them here
             frames.clear()
 
@@ -131,8 +133,8 @@ class AppController(QtCore.QObject):
         """
         pinned = self.pins.pinned_ids()
         dropped = tuple(n for n in self.session.cached_ids() if n not in pinned)
-        for nid in dropped:
-            self.session.drop(nid)
+        if dropped:  # all at once: the frames go to the release thread in one hand-over
+            self.session.drop(*dropped)
         self.session.drop_evaluated()
         try:  # after the frames dropped above (one release thread: in order)
             future = self._releaser.submit(allocator.release)

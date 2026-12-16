@@ -316,3 +316,30 @@ def test_profile_samples_long_frames_but_counts_exact_values_on_every_row() -> N
     assert "distinct" not in small["x"]
     assert sum(small["s"]["top_in_sample"].values()) <= 1000
     assert abs(small["x"]["mean"] - (n - 1) / 2) < n * 0.05
+
+
+def test_free_in_pieces_frees_every_frame_and_keeps_shared_buffers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Frames go one piece (index, column array, Arrow chunk) at a time, each a GIL switch."""
+    import weakref
+
+    switches: list[float] = []
+    monkeypatch.setattr(frames.time, "sleep", switches.append)
+    chunked = pa.chunked_array([pa.array([1, 2]), pa.array([3, 4])])
+    df = pd.DataFrame({
+        "f": np.arange(4.0),
+        "s": pd.array(list("abcd"), dtype="string[pyarrow]"),
+        "c": pd.array(chunked, dtype=pd.ArrowDtype(pa.int64())),
+    })
+    shared = df[["s"]]  # copy-on-write: shares the "s" buffers
+    series = pd.Series(pd.array([1.5, None], dtype="double[pyarrow]"))
+    refs = [weakref.ref(df), weakref.ref(series)]
+    pieces = len(frames._pieces(df)) + len(frames._pieces(series))
+    objects: list[object] = [df, series, "not a frame"]
+    del df, series
+    frames.free_in_pieces(objects)
+    assert objects == []
+    assert all(ref() is None for ref in refs)
+    assert len(switches) == pieces >= 1 + 3 + 2 + 1  # index, 3 arrays, 2 chunks of "c", ...
+    assert shared["s"].tolist() == list("abcd")

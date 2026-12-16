@@ -368,11 +368,11 @@ class FakeSession:
         with self._lock:
             return {k: v for k, v in self._pins.items() if v > 0}
 
-    def drop(self, node_id: str) -> None:
+    def drop(self, *node_ids: str) -> None:
         with self._lock:
-            dropped = self._cache.pop(node_id, None) is not None
+            dropped = tuple(nid for nid in node_ids if self._cache.pop(nid, None) is not None)
         if dropped:
-            self._emit(Event(EventKind.EVICTED, (node_id,)))
+            self._emit(Event(EventKind.EVICTED, dropped))
 
     def evict(self, *node_ids: str) -> tuple[str, ...]:
         """Simulate budget eviction: drop unpinned cached frames, emit EVICTED."""

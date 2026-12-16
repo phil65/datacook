@@ -18,7 +18,9 @@ single numbers are noisy: tables give medians of 3 runs (1M rows) and 2 runs (10
 - **Freeing frames ran on the GUI thread.** Free memory, editing an early step and File >
   New / Open dropped GBs of frames on the GUI thread: 0.25-0.4 s busy, 1.1 s on project
   open. Now a release thread frees them (GUI busy time of "Free memory" 398 ms -> 12 ms),
-  but the GUI still waits 0.2-0.25 s meanwhile (open question, below).
+  and it frees them piece by piece, because one frame's deallocation holds the GIL for
+  all of it (Free memory 285-362 -> 65-79 ms, below). File > New still waits ~0.4 s
+  ([#98](https://github.com/phil65/datacook/issues/98)).
 - **Full garbage collections took 150 ms on the GUI thread** (~250,000 start-up objects;
   the app collects only on the GUI thread). `gc.freeze()` after start-up: **~0 ms**.
 - **Plots that draw a lot stall in paint:** an unsorted line (pyqtgraph, 200,000 zigzag
@@ -115,27 +117,40 @@ scenario timed out in some runs and is left out of its medians.
 | | Open project, max / total | 1083 / 4944 ms | 717 / 1692 ms |
 | | File > New (full suite) | 361 ms | 340 ms |
 | | 2nd A/B (`plots,mcp,tree`, 2 runs each): Free memory / File > New / edit, max | 281 / 236 / 239 ms | 233 / 209 / 240 ms |
+| Free frames piece by piece on the release thread (`frames.free_in_pieces`: index, column arrays, Arrow chunks, a GIL switch point after each) and drop all of "Free memory"'s frames under one lock hold (`Session.drop(*ids)`); 2026-12-16, after #95, load 13-38 | Free memory, max (2 runs each) | 362 / 285 ms | 65 / 79 ms |
+| | Edit an early step, max | 746 / 296 ms | 139 / 115 ms |
+| | File > New, max | 518 / 414 ms | 491 / 354 ms (unchanged: #98) |
 | Unsorted-x line: at most 20,000 points (was 200,000), hint in the Plot dock's status line and in `render_plot`'s note: "x is not sorted: 20,000 of N rows drawn, sort by x for the full line" | show the plot, max / total | 147 / 244 ms | 0 / 0 ms |
 | | zoom into it, max / total | 781 / 1140 ms | 27 / 27 ms (one run 0, one 54) |
 | MCP `inspect(profile=True)`: a random sample of 1M rows (seed 0) when longer; missing / min / max / true stay exact (every row), `distinct_in_sample` / `top_in_sample` / mean / std of the sample; `profile_note` says so | 9 columns, wall time | 19.0 s | 2.7 s |
 | Reference cycle future -> done callback -> request / job -> future (`Request.add_done_callback`, `JobRunner`): a computed frame waited for the cyclic gc and was freed by it on the GUI thread; now a one-shot callback. And a finished job's request (its future holds the result) goes to the release thread too (`JobRunner(release=...)`): under load the job finished after the step was removed and the GUI thread dropped the frame's last reference | found by the test of review finding 1 (`weakref.finalize` records the thread) | freed on `MainThread` | freed on `datacook-release` |
 
-The release thread removes the GUI thread's own work but not the whole stall: after "Free
-memory" and File > New the GUI still waits 0.2-0.25 s with its CPU nearly idle (12-32 ms)
-while the release thread frees GBs; editing an early step gave 442 -> 0 ms in one run and
-305 -> 265 ms in the second A/B. What it waits for is open:
+The release thread removed the GUI thread's own work but not the whole stall: after "Free
+memory" and File > New the GUI still waited 0.2-0.25 s with its CPU nearly idle (12-32 ms)
+while the release thread freed GBs. Native stack samples (`py-spy record --native --idle
+--threads` around the bench, 2026-12-16) showed why:
 
+- The GUI thread sat in CPython's GIL wait (`pthread_cond_timedwait` under `take_gil`):
+  inside `free_memory`'s own loop (`Session.drop` -> `_Lock.__exit__`, right after it had
+  handed the previous frame over) and in Python callbacks such as the agent dock's
+  `_refresh_cards` after `QUndoStack::clear` (File > New).
+- The release thread meanwhile ran pyarrow's `ChunkedArray` deallocation: Arrow buffer
+  destructors and one `munmap` per buffer (`allocator.configure` maps every buffer of
+  1 MiB and more on its own), all inside the C deallocation that dropping the frame's last
+  reference starts. It never returns to bytecode, so it never hands the GIL over: one 10M
+  frame holds it for 0.1 s and more.
+- That is also why freeing one frame at a time with pauses did not help (Free memory
+  174-177 ms, File > New 217-225 ms): the unit has to be smaller than a frame.
 - Not the kernel's memory-map lock alone: a micro benchmark freeing the 10M chain's frames
-  (11 frames, 0-117 ms each, ~0.3 s in all) on a thread while the main thread allocates and
-  touches fresh 8 MB arrays stalls the main thread for at most 37 ms; with a pure-Python
-  loop or `sleep(0.001)` on the main thread, 8-13 ms.
-- Freeing one frame at a time with a 2 ms pause in between did not help (Free memory
-  174-177 ms, File > New 217-225 ms; reverted).
-- Likely (not measured): the GUI thread's many GIL-needing Qt callbacks (the Steps tree and
-  Tables dock repaint after the eviction events) each wait for the next GIL hand-over of the
-  freeing thread, which runs C deallocation code with few hand-over points. Next step: stack
-  samples of the GUI thread during that wait (`--stacks`), or freeing on a process-wide
-  quiet moment.
+  on a thread while the main thread allocates stalls it at most 37 ms.
+
+Fix: `frames.free_in_pieces` takes each frame's index, column arrays and Arrow chunks
+first, drops the frame (cheap while the pieces are referenced), then drops the pieces one
+at a time with `time.sleep(0)` after each, so a waiting GUI thread gets the GIL between
+two `munmap` batches of one column chunk. "Free memory" drops all its frames under one lock
+hold (`Session.drop(*ids)`), so its loop no longer waits behind each hand-over. Numbers in
+the table above. File > New still waits ~0.4 s with the same low GUI CPU: a second cause,
+open in [#98](https://github.com/phil65/datacook/issues/98).
 
 The switch interval only matters while another thread wants the GIL, so an idle GUI costs
 the worker nothing; the wall times above did not change beyond the noise. 0.2 ms helped a
@@ -144,7 +159,7 @@ measured middle.
 
 ## Proposals
 
-Built in this branch: 2 (unsorted lines) and 6 (MCP profile); 4 measured, no gain (above).
+Built in this branch: 2 (unsorted lines) and 6 (MCP profile); 4 built later (2026-12-16).
 The others are issues now.
 
 1. **Process worker for Python-heavy steps**
@@ -164,7 +179,8 @@ The others are issues now.
    kinds' shaders once after the GPU probe. Expected: the 0.5-0.8 s stall at 10M points
    becomes the upload only (not measured), the first-time 0.2 s shader stall moves to the
    probe. Renderer is opt-in and not in the binaries yet.
-4. **Free frames in pieces**: measured, no gain; the remaining wait is open (above).
+4. **Free frames in pieces**: per frame no gain; per column / Arrow chunk it fixes Free
+   memory and editing an early step (above). File > New is still open (#98).
 5. **cutepandas: show a new frame without GUI-thread formatting**
    ([cutepandas#3](https://github.com/phil65/cutepandas/issues/3); upstream, small gain):
    format the first visible block and compute column widths on the view pool before the

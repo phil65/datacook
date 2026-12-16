@@ -127,6 +127,29 @@ def test_frames_leaving_the_cache_are_released_after_the_lock() -> None:
     assert calls[-1] == (1, True)  # close() empties the cache
 
 
+def test_drop_several_hands_their_frames_over_at_once() -> None:
+    """`drop(*ids)`: one lock hold, one release call with every frame, one eviction event."""
+    calls: list[int] = []
+
+    def release(frames: list[Any]) -> None:
+        calls.append(len(frames))
+        frames.clear()
+
+    with Session(release=release) as session:
+        src = _source(session)
+        head = session.add(rows.Head.record(n=3), [src])
+        session.materialize(head.id)
+        events: list[Any] = []
+        session.subscribe(events.append)
+        session.drop(src.id, head.id, "not-cached")
+        assert calls == [2]
+        assert [e.kind for e in events] == [EventKind.EVICTED]
+        assert set(events[0].node_ids) == {src.id, head.id}
+        session.drop()  # nothing to drop: no release, no event
+        assert calls == [2]
+        assert len(events) == 1
+
+
 def test_same_parent_twice(session: Session) -> None:
     """A self-concat lists its child once; removing it after remove_step completes."""
     src = _source(session)

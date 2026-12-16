@@ -685,12 +685,11 @@ class Session:
             evicted = self._cache.unpin(node_id)
         self._emit_evicted(evicted)
 
-    def drop(self, node_id: str) -> None:
-        """Drop a node's cached frame (it is recomputed on demand)."""
+    def drop(self, *node_ids: str) -> None:
+        """Drop the nodes' cached frames (recomputed on demand), all under one lock hold."""
         with self._lock:
-            dropped = self._cache.discard(node_id)
-        if dropped:
-            self._emit_evicted([node_id])
+            dropped = [nid for nid in node_ids if self._cache.discard(nid)]
+        self._emit_evicted(dropped)
 
     def _emit_evicted(self, evicted: Sequence[str]) -> None:
         evicted = [k for k in evicted if k != _EVALUATED]
