@@ -12,7 +12,8 @@ an ambient + directional light pair with every `MeshGraphic` and never removes i
 histogram, bar or box plot recompiled every shader of the plot (0.3-0.5 s on the GUI
 thread), and the lights piled up. `make_figure` gives the scene its one pair from the
 start and `add` drops the pairs meshes bring, so the light set never changes (none of our
-materials is lit: nothing looks different).
+materials is lit: nothing looks different). Reported upstream:
+https://github.com/fastplotlib/fastplotlib/issues/1111 (drop the workaround once fixed).
 
 Importing this module imports fastplotlib, which imports `rendercanvas.qt` (its GUI
 backend is chosen at import): only after the `QApplication` exists (see `plotbackends`).
@@ -135,7 +136,8 @@ def vertices(positions: np.ndarray) -> VertexPositions:
 
     `gpuarrays` builds them as fastplotlib needs them (C-contiguous float32 (n, 3)), off
     the GUI thread; the copy fastplotlib makes of any array it is given (120 MB at 10M
-    points) would be GUI-thread work again. Other arrays are copied as usual.
+    points) would be GUI-thread work again. Other arrays are copied as usual. Upstream:
+    https://github.com/fastplotlib/fastplotlib/issues/1017#issuecomment-7787135096
     """
     ready = (
         positions.dtype == np.float32
