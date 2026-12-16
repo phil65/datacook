@@ -14,6 +14,8 @@ usage:
 - per stall: the GUI thread's CPU time (`time.thread_time` in the tick) against the gap.
   CPU ~ gap: the GUI thread was busy (work on the GUI thread); CPU << gap: it waited, for the
   GIL held by a worker (or a lock);
+- per scenario also the GUI thread's whole CPU time from the action to the end of its tail
+  (`gui_cpu_all_ms`, stalls or not: less noisy than stall times on a loaded machine);
 - with `--stacks`, a watchdog thread samples the GUI thread's stack (`sys._current_frames`,
   every 5 ms) while the timer is late, and the workers' stacks (who holds the GIL?). A
   stall in C code that holds the GIL gets no samples until it ends (the stack then shows
@@ -299,6 +301,7 @@ class Driver:
             profiler = cProfile.Profile()  # the GUI thread only (the thread that enables it)
             profiler.enable()
         t0 = time.perf_counter()
+        cpu0 = time.thread_time()
         try:
             action()
             self.wait(cond)
@@ -309,6 +312,7 @@ class Driver:
         dt = time.perf_counter() - t0
         end = time.perf_counter() + tail
         self.wait(lambda: time.perf_counter() > end)
+        cpu_all = time.thread_time() - cpu0
         if profiler is not None:
             import pstats
 
@@ -324,6 +328,7 @@ class Driver:
             "stall_total_ms": round(sum(s.gap for s in stalls) * 1000, 1),
             "stalls": len(stalls),
             "gui_cpu_ms": round(sum(s.cpu for s in stalls) * 1000, 1),
+            "gui_cpu_all_ms": round(cpu_all * 1000, 1),
             "gc_ms": round(sum(s.gc for s in stalls) * 1000, 1),
         }
         if self.args.stacks:
@@ -757,13 +762,14 @@ def suite(args: argparse.Namespace) -> None:
         for variant, python in variants.items():
             if (result := _run_once(python, args)) is not None:
                 runs[variant].append(result)
-    keys = ("wall_s", "max_stall_ms", "stall_total_ms", "gui_cpu_ms")
+    keys = ("wall_s", "max_stall_ms", "stall_total_ms", "gui_cpu_ms", "gui_cpu_all_ms")
     table: dict[str, dict[str, Any]] = {}
     print(f"rows={args.rows} repeat={args.repeat} (medians; ms of stalls > 50 ms)")
     header = f"{'scenario':28s}"
     for variant in variants:
         tag = f"{variant} " if variant else ""
         header += f" {tag + 'max':>12s} {tag + 'total':>12s} {tag + 'wall s':>13s}"
+        header += f" {tag + 'gui cpu':>14s}"
     print(header)
     labels = list(dict.fromkeys(k for rs in runs.values() for r in rs for k in r))
     for label in labels:
@@ -771,12 +777,12 @@ def suite(args: argparse.Namespace) -> None:
         for variant, rs in runs.items():
             values = {k: [r[label][k] for r in rs if k in r.get(label, {})] for k in keys}
             if not all(values.values()):
-                line += f" {'-':>12s} {'-':>12s} {'-':>13s}"
+                line += f" {'-':>12s} {'-':>12s} {'-':>13s} {'-':>14s}"
                 continue
             med = {k: statistics.median(v) for k, v in values.items()}
             table.setdefault(label, {})[variant or "run"] = {**med, "runs": values}
             line += f" {med['max_stall_ms']:12.0f} {med['stall_total_ms']:12.0f}"
-            line += f" {med['wall_s']:13.2f}"
+            line += f" {med['wall_s']:13.2f} {med['gui_cpu_all_ms']:14.0f}"
         print(line)
     if args.json:
         data = {"rows": args.rows, "repeat": args.repeat, "table": table}

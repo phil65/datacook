@@ -326,11 +326,11 @@ def test_a_plot_the_gpu_renderer_fails_on_goes_to_pyqtgraph(
 
     original = GpuPlotView.show_data
 
-    def broken(self, data, *, fit) -> None:
+    def broken(self, data, *, fit, **kwargs) -> None:
         if data.y_label == "w":
             msg = "cannot draw this"
             raise RuntimeError(msg)
-        original(self, data, fit=fit)
+        original(self, data, fit=fit, **kwargs)
 
     monkeypatch.setattr(GpuPlotView, "show_data", broken)
     dock.set_backend("fastplotlib")

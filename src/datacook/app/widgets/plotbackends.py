@@ -13,13 +13,19 @@ knows nothing else about it. Two backends, chosen in the dock (persisted in
 Nothing here imports pyqtgraph, wgpu or fastplotlib at module level: importing
 `rendercanvas.qt` before the `QApplication` exists can move the app to XWayland, and the
 GPU stack costs about 2 s to import. `probe_gpu()` (any thread; the dock runs it on the
-view pool) imports wgpu + pygfx, finds the adapter and creates the device; only after it
-succeeded does the dock import fastplotlib (about 0.3 s more) on the GUI thread.
+view pool) imports wgpu + pygfx, finds the adapter and creates the device. When the
+`QApplication` exists it then imports fastplotlib too (with `rendercanvas.qt`, ~0.3 s)
+and draws every graphic kind of the GPU view once off screen (`gpugraphics.warm_up`):
+the shader compiles (0.1-0.3 s for the first plot of a kind) happen there, not on the GUI
+thread. Importing fastplotlib on a worker is safe once the app exists: rendercanvas picks
+its Qt backend, which creates its only `QObject` (the loop's call helper) when the first
+canvas is made (the view, GUI thread); the warm-up draws on rendercanvas' offscreen canvas.
 """
 
 from dataclasses import dataclass
 import importlib.util
 import logging
+import sys
 import threading
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
@@ -147,6 +153,8 @@ class GpuUnavailableError(RuntimeError):
 
 _probe_lock = threading.Lock()
 _probed: GpuAdapter | GpuUnavailableError | None = None
+_warmed = False
+"""The shaders of the GPU view are compiled (`gpugraphics.warm_up`)."""
 
 
 def _probe() -> GpuAdapter:
@@ -156,7 +164,6 @@ def _probe() -> GpuAdapter:
 
     wgpu.gpu.enumerate_adapters_sync()  # fastplotlib's import does this again (cached)
     shared = get_shared()  # the adapter + device every pygfx renderer uses
-    _warm_up()
     info = shared.adapter.info
     return GpuAdapter(
         name=str(info.get("device") or info.get("description") or "?"),
@@ -165,47 +172,27 @@ def _probe() -> GpuAdapter:
     )
 
 
-def _warm_up() -> None:
-    """Render lines, points, a mesh, an image and text once, off screen.
+QT_WIDGETS = ("PySide6.QtWidgets", "PyQt6.QtWidgets")
+"""The Qt bindings rendercanvas would pick (prettyqt's; the app uses PySide6)."""
 
-    The first frame of a process costs about 2 s, mostly cffi parsing wgpu-native's C
-    struct declarations on their first use (pycparser), plus shader compilation. Both are
-    process-wide caches: paying them here keeps them off the GUI thread.
-    """
-    import numpy as np
-    import pygfx
-    import wgpu
 
-    usage = wgpu.TextureUsage.RENDER_ATTACHMENT | wgpu.TextureUsage.COPY_SRC
-    target = pygfx.Texture(dim=2, size=(64, 64, 1), format="rgba8unorm", usage=usage)
-    renderer = pygfx.renderers.WgpuRenderer(target)
-    xyz = np.array([[0, 0, 0], [1, 1, 0], [1, 0, 0]], dtype=np.float32)
-    scene = pygfx.Scene()
-    scene.add(
-        pygfx.Background.from_color("#fff"),
-        pygfx.Line(pygfx.Geometry(positions=xyz), pygfx.LineMaterial(thickness=1.5)),
-        pygfx.Points(pygfx.Geometry(positions=xyz), pygfx.PointsMarkerMaterial(size=4)),
-        pygfx.Mesh(
-            pygfx.Geometry(positions=xyz, indices=np.array([[0, 1, 2]], dtype=np.int32)),
-            pygfx.MeshBasicMaterial(),
-        ),
-        pygfx.Image(
-            pygfx.Geometry(grid=pygfx.Texture(np.zeros((4, 4, 4), np.uint8), dim=2)),
-            pygfx.ImageBasicMaterial(clim=(0, 255)),
-        ),
-        pygfx.Text(text="0.5", material=pygfx.TextMaterial()),
-    )
-    camera = pygfx.OrthographicCamera(2, 2)
-    renderer.render(scene, camera)
-    renderer.snapshot()
+def _qt_app_exists() -> bool:
+    """A `QApplication` exists: fastplotlib (`rendercanvas.qt`) may be imported (any thread)."""
+    for name in QT_WIDGETS:
+        widgets = sys.modules.get(name)
+        if widgets is not None and widgets.QApplication.instance() is not None:
+            return True
+    return False
 
 
 def probe_gpu() -> GpuAdapter:
     """Import the GPU stack and find its adapter (any thread; memoized, also failures).
 
-    Raises `GpuUnavailableError` when there is no adapter or the stack cannot load.
+    Once a `QApplication` exists it also warms the shaders up (`gpugraphics.warm_up`, once:
+    a probe that ran before the app warms up at the next call). Raises
+    `GpuUnavailableError` when there is no adapter or the stack cannot load.
     """
-    global _probed
+    global _probed, _warmed
     with _probe_lock:
         if _probed is None:
             try:
@@ -213,6 +200,15 @@ def probe_gpu() -> GpuAdapter:
             except Exception as e:  # an ImportError, no adapter, a driver failure
                 logger.warning("GPU plots unavailable", exc_info=True)
                 _probed = GpuUnavailableError(str(e) or type(e).__name__)
+        if not _warmed and not isinstance(_probed, GpuUnavailableError) and _qt_app_exists():
+            try:
+                from datacook.app.widgets import gpugraphics
+
+                gpugraphics.warm_up()
+            except Exception as e:  # fastplotlib cannot load or draw: neither can the view
+                logger.warning("GPU plots unavailable", exc_info=True)
+                _probed = GpuUnavailableError(str(e) or type(e).__name__)
+            _warmed = True
         if isinstance(_probed, GpuUnavailableError):
             raise GpuUnavailableError(str(_probed))
         return _probed

@@ -222,7 +222,7 @@ feature without a row saying where it went or which owner decision dropped it. O
 | --- | --- |
 | Add an op | `src/datacook/engine/ops/` + entry point in `pyproject.toml` + a case in `tests/op_cases.py` / golden code in `tests/test_ops.py` |
 | Add a plot kind | `src/datacook/engine/plots/kinds.py` + entry point `datacook.plots` + golden code / data check in `tests/test_plots.py` |
-| Plot dock renderers (pyqtgraph / fastplotlib GPU) | `app/widgets/plotbackends.py` (interface, GPU probe), `plotview.py`, `gpuplotview.py`, `tests/app/test_plot_backends.py`, `tools/bench_plot_backends.py`, screenshots: `tools/ui_inspect.py --scenario plots-backends` |
+| Plot dock renderers (pyqtgraph / fastplotlib GPU) | `app/widgets/plotbackends.py` (interface, GPU probe), `plotview.py`, `gpuplotview.py` (+ `gpuarrays.py`: arrays built in the prepare job, `gpugraphics.py`: graphics + shader warm-up), `tests/app/test_plot_backends.py`, `tests/app/test_gpu_arrays.py`, `tools/bench_plot_backends.py`, screenshots: `tools/ui_inspect.py --scenario plots-backends` |
 | Add a reader / writer | `ops/sources.py` (reader op) / `formats.py` (writer) + entry point |
 | Cache, events, threading | `src/datacook/engine/session.py`, `cache.py` |
 | App state / sync, a new dock | `src/datacook/app/README.md`, `uimodules.py`, `tests/app/test_flows.py` |
@@ -322,7 +322,11 @@ Docs: `documentation.yml` -> GitHub Pages.
   the `QApplication` exists and only when the user picks it (`plotbackends.probe_gpu` on the
   view pool): `rendercanvas.qt` switches Qt to XWayland if imported before the app on
   Wayland, and the import costs ~2 s (`test_the_app_does_not_import_the_gpu_stack_until_asked`).
-  fastplotlib positions are float32: `gpuplotview` draws relative to an origin.
+  The probe also imports fastplotlib (once the app exists) and draws every graphic kind
+  off screen to compile their shaders (`gpugraphics.warm_up`); a new graphic kind or
+  material option in `gpuplotview` goes through `gpugraphics` so the warm-up draws it too
+  (`test_the_warm_up_compiles_the_shaders_of_the_view`).
+  fastplotlib positions are float32: `gpuarrays` builds them relative to an origin.
 - New UI strings: add the German translation (`uv run duty lang`, edit
   `locales/de/LC_MESSAGES/datacook.po`, compile) or `test_german_catalog_is_complete` fails.
 - Tests that close a `MainWindow` with unsaved changes rely on the autouse fixture in
