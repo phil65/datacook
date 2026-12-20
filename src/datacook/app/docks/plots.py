@@ -61,7 +61,7 @@ from datacook.i18n import _
 if TYPE_CHECKING:
     import concurrent.futures
 
-    from cutepandas.pandasmodels import DataFrameHolder
+    from prettyqt.dataframes.pandasmodels import DataFrameHolder
 
     from datacook.app.controllers import AppController
     from datacook.app.mainwindow import MainWindow

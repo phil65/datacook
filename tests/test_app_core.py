@@ -61,7 +61,7 @@ def test_qt_free_core_modules() -> None:
         "import datacook.app, datacook.app.protocols, datacook.app.settings, datacook.app.pins\n"
         "import datacook.app.eventqueue, datacook.app.jobs, datacook.app.testing\n"
         "bad = [m for m in sys.modules if m.split('.')[0] in "
-        "('PySide6', 'PyQt6', 'shiboken6', 'prettyqt', 'qtpy', 'cutepandas')]\n"
+        "('PySide6', 'PyQt6', 'shiboken6', 'prettyqt', 'qtpy')]\n"
         "print(','.join(bad))\n"
     )
     out = subprocess.run(

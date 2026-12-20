@@ -20,8 +20,8 @@ from dataclasses import dataclass
 import pathlib
 from typing import TYPE_CHECKING, Any
 
-from cutepandas.pandaswidgets import DataFrameViewer
 from prettyqt.custom_widgets import InfoBar
+from prettyqt.dataframes.pandaswidgets import DataFrameViewer
 from prettyqt.qt import QtCore, QtWidgets
 
 from datacook import i18n

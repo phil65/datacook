@@ -11,7 +11,7 @@
 - Categorical columns additionally list their categories (`CategoryModel`).
 - The context menu of a column row is the data view header's "Transform '<column>'" menu
   (`OpActions.column_menu`), only while the current step is displayed (not the preview).
-- Labels go through `datacook.i18n.translate` (cutepandas `translate=`), retranslated on
+- Labels go through `datacook.i18n.translate` (prettyqt.dataframes `translate=`), retranslated on
   `AppState.language_changed`.
 - While the dock is a tab behind Operations (or closed) no statistics are computed; they
   are requested when it is shown. Qt keeps the widgets of a tab that is not current
@@ -22,9 +22,9 @@ import functools
 import logging
 from typing import TYPE_CHECKING, Any
 
-from cutepandas.frames import Kind
-from cutepandas.pandasmodels import CategoryModel, SchemaModel
-from cutepandas.pandaswidgets import ColumnProfileWidget
+from prettyqt.dataframes.frames import Kind
+from prettyqt.dataframes.pandasmodels import CategoryModel, SchemaModel
+from prettyqt.dataframes.pandaswidgets import ColumnProfileWidget
 from prettyqt.qt import QtCore, QtWidgets
 
 from datacook import i18n
@@ -35,8 +35,8 @@ from datacook.i18n import N_, _
 if TYPE_CHECKING:
     import concurrent.futures
 
-    from cutepandas.frames import ColumnInfo, ColumnStats, FrameSource
-    from cutepandas.pandasmodels import DataFrameHolder
+    from prettyqt.dataframes.frames import ColumnInfo, ColumnStats, FrameSource
+    from prettyqt.dataframes.pandasmodels import DataFrameHolder
 
     from datacook.app.controllers import AppController
     from datacook.app.mainwindow import MainWindow
@@ -50,7 +50,7 @@ PROFILE_SLOT = "profile"
 
 TOP_VALUES = 10
 
-# cutepandas labels, listed so that the gettext scan (`_`, `N_`) puts them in our catalog.
+# prettyqt.dataframes labels, listed so that the gettext scan (`_`, `N_`) puts them in our catalog.
 CUTEPANDAS_LABELS = (
     N_("Name"),
     N_("Type"),

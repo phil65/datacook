@@ -131,7 +131,7 @@ def test_schema_follows_display_slot(qtbot, app, fake, schema_widget) -> None:
 
 
 def test_hidden_category_model_stops_scanning(qtbot, app, fake, schema_widget, monkeypatch) -> None:
-    from cutepandas.frames.pandassource import PandasSource
+    from prettyqt.dataframes.frames.pandassource import PandasSource
 
     calls: list[object] = []
     real = PandasSource.value_counts

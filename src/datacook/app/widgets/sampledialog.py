@@ -2,7 +2,7 @@
 
 from typing import TYPE_CHECKING
 
-from cutepandas.pandaswidgets import DataFrameViewer
+from prettyqt.dataframes.pandaswidgets import DataFrameViewer
 from prettyqt.qt import QtCore, QtWidgets
 
 from datacook.app import style

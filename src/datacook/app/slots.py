@@ -1,6 +1,6 @@
 """ViewSlot: one long-lived frame holder per view ("current", "preview"; GUI thread only).
 
-A slot owns a cutepandas `DataFrameHolder` for its whole lifetime: data views bind to
+A slot owns a prettyqt.dataframes `DataFrameHolder` for its whole lifetime: data views bind to
 `slot.holder` once (`DataFrameViewer(holder)` / models sharing it) and never see another
 holder. Controllers move the slot between `SlotState`s; every state change emits
 `state_changed`, and every frame change goes through the holder (`about_to_change` /
@@ -14,7 +14,7 @@ whose full frame the slot references (`None` for previews and empty slots).
 import enum
 from typing import TYPE_CHECKING
 
-from cutepandas.pandasmodels import DataFrameHolder
+from prettyqt.dataframes.pandasmodels import DataFrameHolder
 from prettyqt.qt import QtCore
 
 

@@ -18,7 +18,7 @@ def test_engine_is_qt_free() -> None:
         "from datacook.engine.plots import default_plots\n"
         "list(default_ops()), list(default_plots())\n"
         "bad = [m for m in sys.modules if m.split('.')[0] in "
-        "('PySide6', 'PyQt6', 'shiboken6', 'prettyqt', 'qtpy', 'cutepandas', 'processanalyzer')"
+        "('PySide6', 'PyQt6', 'shiboken6', 'prettyqt', 'qtpy', 'processanalyzer')"
         " or m.startswith(('datacook.core', 'datacook.methods'))]\n"
         "print(','.join(bad))\n"
     )

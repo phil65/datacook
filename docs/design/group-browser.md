@@ -104,11 +104,10 @@ Operations dock offer them without extra code (`tests/test_mcp.py`).
   rows `get_groups` would keep (`groups.group_rows`, a boolean mask by row position; the
   exact mask, time windows via `ngroup()`) are computed on the view pool (slot
   "group-marks", 120 ms after the selection settles) and set as row marks of the current
-  slot's cutepandas holder (`DataFrameHolder.set_row_marks`, cutepandas >= 0.8: one array
-  lookup per painted cell, follows the display sort). The data view scrolls to a marked row
+  slot's holder (prettyqt.dataframes `DataFrameHolder.set_row_marks`: one array lookup per
+  painted cell, follows the display sort). The data view scrolls to a marked row
   unless one is visible. An empty selection clears them at once; a new table (keys) or
-  another step clears the selection, and a new frame drops the marks. With an older
-  cutepandas nothing is marked.
+  another step clears the selection, and a new frame drops the marks.
 - Time windows: every action keeps (or drops) exactly the rows the table counted for the
   selected groups, any mix of key values and windows, in one `get_groups` step (owner,
   2026-12-15). A window is not rebuilt as a time range: pandas' bins have rules of their own
@@ -161,4 +160,4 @@ The four parts left open by the first version are built: correlation / covarianc
 (`get_groups.drop_keys`, "Extract each without keys", Shift+E), a filter on group aggregates
 (`filter_groups_expr`, "Keep groups where"; a per-group Python function stays custom code:
 `groupby(...).filter(...)` is slow with many groups and is code to approve), and marking the
-selected groups' rows in the data view (cutepandas row marks).
+selected groups' rows in the data view (prettyqt.dataframes row marks).

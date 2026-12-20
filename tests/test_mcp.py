@@ -578,7 +578,7 @@ def test_mcp_package_is_qt_free() -> None:
         "from datacook.engine.trust import CodeStep\n"
         "HeadlessBackend().approved([CodeStep('1', 'custom_code', 'Code', None, 'x')])\n"
         "print(','.join(m for m in sys.modules if m.split('.')[0] in "
-        "('PySide6', 'PyQt6', 'shiboken6', 'prettyqt', 'cutepandas')))\n"
+        "('PySide6', 'PyQt6', 'shiboken6', 'prettyqt')))\n"
     )
     out = subprocess.run(
         [sys.executable, "-c", code], capture_output=True, text=True, check=True

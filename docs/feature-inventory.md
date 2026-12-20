@@ -191,7 +191,7 @@ ported, its open part is in the list below. The old op catalogue (95 method clas
 
 | Feature | Old | Status |
 |---|---|---|
-| Column list: name, dtype icon, type, size; NaN tooltip | `models/featurelistmodel.py` | ported: Columns dock + column profile (`docks/schema.py`, cutepandas) |
+| Column list: name, dtype icon, type, size; NaN tooltip | `models/featurelistmodel.py` | ported: Columns dock + column profile (`docks/schema.py`, prettyqt.dataframes) |
 | Click a column -> table jumps to it | `gui/pages/datasetspage.py` | open (O5) |
 | Rename column inline / via context menu | `models/featurelistmodel.py`, `actions/featureactions.py` | ported as op "Rename columns" (`ops/columns.py`); inline open (O5) |
 | Change dtype via dtype delegate (incl. to_datetime with format, bool mapping) | `gui/delegates/dtypedelegate.py` | ported as op "Change data type"; to_datetime (format, day first, epoch unit, UTC, invalid -> missing) as "Convert to date / time" (`ops/dates.py`); inline open (O5) |
@@ -224,11 +224,11 @@ ported, its open part is in the list below. The old op catalogue (95 method clas
 | Rename (F2), add, remove (Del), reorder (drag / sort), ordered toggle, remove unused | `models/categorymodel.py`, `actions/categoryactions.py` | ported as ops (`ops/categorical.py`: rename, add, remove, reorder, set, as ordered / unordered, remove unused); inline editing open (O5) |
 | Rename categories by function (code) | `gui/trees/categorytree.py` | ported as: "Rename categories" (old -> new mapping, `ops/categorical.py`); a function only as "Custom code" |
 | Group by category -> groups browser | `gui/trees/categorytree.py` | ported: Groups dock, a category column as key (O4) |
-| Data table: virtual model, dtype icons, tooltips, value colouring | `gui/tablecontainer.py`, `models/pandasmodel.py`, `gui/delegates/tablecolordelegate.py` | ported: data view (`docks/dataview.py`, cutepandas `DataFrameViewer`, `settings.color_values`) |
+| Data table: virtual model, dtype icons, tooltips, value colouring | `gui/tablecontainer.py`, `models/pandasmodel.py`, `gui/delegates/tablecolordelegate.py` | ported: data view (`docks/dataview.py`, prettyqt.dataframes `DataFrameViewer`, `settings.color_values`) |
 | Index columns shown beside the data | `gui/tableindexwidget.py`, `models/pandasindexmodel.py` | planned (§2: no index, key columns) |
 | Sort by header click (recorded as a sort step) | `models/pandasmodel.py` | ported: display-only sort + "Add as sort step" (header menu) |
 | Edit cells (recorded as a step) | `models/pandasmodel.py` | open (O5) |
-| Copy selection (Ctrl+C) | `actions/rowactions.py` | ported: cutepandas `DataFrameViewer.copy` (Ctrl+C) |
+| Copy selection (Ctrl+C) | `actions/rowactions.py` | ported: prettyqt.dataframes `DataFrameViewer.copy` (Ctrl+C) |
 | Keep rows with this value (Ctrl+E, isin) | `actions/rowactions.py` | ported 2026-12-15: the data view's cell menu (`docks/dataview.py`, entries from `app/cellactions.py`): keep / remove rows with this value or the selected values ("Filter by values"), compare with it ("Filter by comparison": as minimum / maximum, `>`, `<`), between the selection's min and max, on / from / until a day ("Filter by range"), missing rows, fill missing values with it; text: contains / starts with, replace; categories: rename. Values of any type (dates, times, durations) as typed params (`ops/scalars.py`). No Ctrl+E (that is Edit step) |
 | Delete rows (Shift+Del), delete cells (-> NaN), set row as header (Ctrl+H) | `actions/rowactions.py` | open (O5) |
 | Show a JSON cell as a tree | `actions/rowactions.py` | open (O5) |
@@ -370,5 +370,5 @@ apply == generated code == parsed code per op (`tests/test_ops.py`).
 | Background worker pool | `core/threads.py` | ported: `app/jobs.py` `JobRunner` + engine executor |
 | Global signal bus | `core/signals.py` | ported: `SessionBridge` + `AppState` (`app/bridge.py`, `app/state.py`) |
 | Parameter dialogs generated from method signatures | `gui/paramstogui.py`, prettyqt `custom_widgets.dataset` | ported: prettyqt `PydanticForm` in the Operations dock (edit state) with live preview (`docks/params.py`) |
-| Old table viewers | `gui/viewer.py`, `gui/viewer2.py` | ported: cutepandas `DataFrameViewer` (§5 "delete") |
-| Dtype icons, colour generator | `util/icons.py`, `util/colorgenerator.py` | ported: cutepandas (`utils/icons.py`, `delegates/valuecolordelegate.py`) |
+| Old table viewers | `gui/viewer.py`, `gui/viewer2.py` | ported: prettyqt.dataframes `DataFrameViewer` (§5 "delete") |
+| Dtype icons, colour generator | `util/icons.py`, `util/colorgenerator.py` | ported: prettyqt.dataframes (`utils/icons.py`, `delegates/valuecolordelegate.py`) |

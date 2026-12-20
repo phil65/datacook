@@ -3,8 +3,8 @@
 import threading
 from typing import TYPE_CHECKING, Any
 
-from cutepandas.pandasmodels import DataFrameModel
 import pandas as pd
+from prettyqt.dataframes.pandasmodels import DataFrameModel
 from prettyqt.qt import QtCore
 import pytest
 

@@ -57,7 +57,7 @@ until the result is on screen. Before the fixes (`origin/main` 36da878):
 | Column statistics (4 kinds) | 0 / 0 | 0 / 0 | 0.4-3 s | - |
 | Scroll middle / end / top | 0 / 0 | 0 / 0 | 0.01 s | - |
 | Header sort (display only) | 0 / 0 | 0 / 0 | 2.0 s | - |
-| Sort, filter, group-by: preview / Apply | 0-55 | 0-118 | 0.1-5.5 s | table repaint, column widths (cutepandas) |
+| Sort, filter, group-by: preview / Apply | 0-55 | 0-118 | 0.1-5.5 s | table repaint, column widths (prettyqt.dataframes) |
 | Custom code `.map(lambda)`: preview | 265 / 265 | 1174 / 2257 | 3.1 s | GIL held by the worker |
 | Custom code Python loop: preview | 480 / 480 | 4033 / 4387 | 4.4 s | GIL held by the worker (+ 0.8-1.5 s gc on the GUI thread) |
 | Line plot, sorted x (+ zoom) | 0 / 0 | 0 / 0 | 0.4 s | - |
@@ -99,7 +99,7 @@ scenario timed out in some runs and is left out of its medians.
    random x order every segment crosses the plot: 20,000 points 138 ms, 50,000 points
    210-470 ms, 200,000 points 400-500 ms per repaint (sorted x: 35-120 ms). The GPU
    renderer builds a 10M x 3 float32 array and the graphic's buffers on the GUI thread.
-5. **Per-frame GUI work in cutepandas** (50-110 ms per newly shown frame: column widths
+5. **Per-frame GUI work in prettyqt.dataframes** (50-110 ms per newly shown frame: column widths
    from formatted cells, the first visible block formatted on the GUI thread). Small and
    size-independent; not worth a change now.
 
@@ -229,8 +229,8 @@ The others are issues now.
    probe. Renderer is opt-in and not in the binaries yet.
 4. **Free frames in pieces**: per frame no gain; per column / Arrow chunk it fixes Free
    memory and editing an early step (above). File > New is still open (#98).
-5. **cutepandas: show a new frame without GUI-thread formatting**
-   ([cutepandas#3](https://github.com/phil65/cutepandas/issues/3); upstream, small gain):
+5. **prettyqt.dataframes: show a new frame without GUI-thread formatting**
+   ([prettyqt#223](https://github.com/phil65/prettyqt/issues/223), ex cutepandas#3; upstream, small gain):
    format the first visible block and compute column widths on the view pool before the
    swap. 50-110 ms per newly shown frame today.
 6. **MCP `inspect(profile=True)` on 10M rows**: done (sample; table above).

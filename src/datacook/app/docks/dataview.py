@@ -1,6 +1,6 @@
 """Data view (central): the current node's frame or the params preview, plus slot states.
 
-Two cutepandas `DataFrameViewer`s, each bound once to a view slot's long-lived holder
+Two prettyqt.dataframes `DataFrameViewer`s, each bound once to a view slot's long-lived holder
 (`app.nodes.slot.holder`, `app.preview.slot.holder`); `app.state.display` picks which one
 is shown. The view never calls `set_df`: the controllers own the frames. Slot states other
 than "ready" show an overlay (prettyqt `MessageOverlay`: "computing…", "recomputing…",
@@ -29,9 +29,9 @@ View > "Colour numbers by value" and in the column header menu.
 
 from typing import TYPE_CHECKING, Any, cast
 
-from cutepandas.pandaswidgets import DataFrameViewer
 from prettyqt import iconprovider
 from prettyqt.custom_widgets import InfoBar, MessageOverlay
+from prettyqt.dataframes.pandaswidgets import DataFrameViewer
 from prettyqt.qt import QtCore, QtGui, QtWidgets
 
 from datacook.app import cellactions
@@ -50,8 +50,8 @@ from datacook.i18n import _
 if TYPE_CHECKING:
     import concurrent.futures
 
-    from cutepandas.pandasmodels import DataFrameModel
-    from cutepandas.pandasmodels.dataframemodel import SortPermutation
+    from prettyqt.dataframes.pandasmodels import DataFrameModel
+    from prettyqt.dataframes.pandasmodels.dataframemodel import SortPermutation
 
     from datacook.app.controllers import AppController
     from datacook.app.mainwindow import MainWindow
@@ -96,9 +96,7 @@ class SlotPage(QtWidgets.QWidget):
         table.verticalScrollBar().valueChanged.connect(self._schedule_prefetch)
         table.horizontalScrollBar().valueChanged.connect(self._schedule_prefetch)
         slot.holder.changed.connect(self._schedule_prefetch)
-        marks_changed: Any = getattr(slot.holder, "row_marks_changed", None)
-        if marks_changed is not None:  # cutepandas >= 0.8 (row marks)
-            marks_changed.connect(self._on_marks_changed)
+        slot.holder.row_marks_changed.connect(self._on_marks_changed)
         slot.state_changed.connect(self._on_state_changed)
         self.viewer.sort_requested.connect(self._on_sort_requested)
         table.selectionModel().currentChanged.connect(self._on_current_cell)
@@ -154,7 +152,7 @@ class SlotPage(QtWidgets.QWidget):
 
     def _on_marks_changed(self, _origin: object = None) -> None:
         """New marks (e.g. the Groups dock's selection): scroll to one unless one shows."""
-        model: Any = self.model  # cutepandas >= 0.8 (row marks): not typed for older ones
+        model = self.model
         if model.row_marks is None or self.slot.holder.df is None:
             return
         table = self.viewer.table_data

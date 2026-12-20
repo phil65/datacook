@@ -35,7 +35,7 @@ Paths are relative to the old package root (`processanalyzer/`):
 | `core/dataset.py`, `history.py`, `historyitemmixin.py`, `codeblock.py`, `itemclasses.py`, `nesteditem.py`, `serializemixin.py`, `categories.py` | old core (moved in phase 2): `DataSet` proxy, string-template code history | `datacook.engine` (`Node`, `Session`, `codegen`, `parser`) (2, done) |
 | `core/config.py`, `config_default.yaml`, `util/helpers.py` | dynaconf settings, helpers of the old core | `datacook.app.settings.AppSettings` (3, done) |
 | `methods/` (`methods.py`, `base.py`, `pandas/`, `pandastools/`), `tests/test_shit.py`, `tests/test_helpers.py`, `tests/conftest_core.py` | the old op catalogue (95 methods) and its replay tests | engine ops (4); starter set ported in phase 2 |
-| `util/icons.py`, `util/colorgenerator.py`, `util/debug.py` | dtype icons, colour generator, debug decorators | cutepandas / delete (1) |
+| `util/icons.py`, `util/colorgenerator.py`, `util/debug.py` | dtype icons, colour generator, debug decorators | prettyqt.dataframes / delete (1) |
 | `plugins/` | 45 plugins (readers, exporters, docks, actions, estimators) | format registry + entry-point plugins (2, 5) |
 | `docs/` | old MkDocs user docs with screenshots | new user docs (7) |
 

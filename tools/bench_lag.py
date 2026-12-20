@@ -69,7 +69,7 @@ THRESHOLD = 0.05
 """A timer gap longer than this is a stall (s)."""
 TICK_MS = 10
 SAMPLE_S = 0.005
-INTERESTING = ("datacook", "cutepandas", "prettyqt", "pyqtgraph", "fastplotlib", "pygfx")
+INTERESTING = ("datacook", "prettyqt", "pyqtgraph", "fastplotlib", "pygfx")
 
 
 # --- the monitor ---------------------------------------------------------------------------

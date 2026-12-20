@@ -493,12 +493,12 @@ Hover readout and image export: neither renderer has them in the dock today.
 
 ### What belongs where
 
-- **cutepandas** (dataframe-in-Qt, Qt-free `frames` layer): `reduce.py` is generic (numpy
+- **prettyqt.dataframes** (ex cutepandas) (dataframe-in-Qt, Qt-free `frames` layer): `reduce.py` is generic (numpy
   in, small arrays out), and so is a `FrameSource.plot_values(column)` next to
   `value_range` / `describe`. A `FramePlotWidget` bound to a `DataFrameHolder` (like the
-  viewer and models) would let any cutepandas user plot a column with the same reduction.
-  Candidates once the API settles: move `reduce` + `plot_values` to `cutepandas.frames`,
-  and maybe the pyqtgraph renderer as an optional `cutepandas[plots]` widget.
+  viewer and models) would let any prettyqt.dataframes user plot a column with the same reduction.
+  Candidates once the API settles: move `reduce` + `plot_values` to `prettyqt.dataframes.frames`,
+  and maybe the pyqtgraph renderer as an optional `prettyqt[dataframes]` plot widget.
 - **prettyqt**: nothing needed. Its `charts/` wrappers are QtCharts (deprecated, GPL); a
   pyqtgraph wrapper does not belong in a generic Qt wrapper library.
 - **datacook**: records, kinds, codegen integration, the dock, project / recipe

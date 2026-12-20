@@ -10,7 +10,7 @@ can be replayed, branched or exported as a Python script.
 standalone binaries on GitHub releases. The rebuild of the old app (plan: owner's OSS workspace,
 `DATACOOK_PLAN.md`, "Status and next steps" at its top) is done: a Qt-free engine (tree of typed
 op records, code generated from them and parsed back, frames materialized on demand) with a Qt
-app on top (prettyqt + cutepandas). 110 ops, recipes, plots, IPython console, an MCP server
+app on top (prettyqt + prettyqt.dataframes). 110 ops, recipes, plots, IPython console, an MCP server
 (headless and in the app, WP6.2), the in-app agent dock (WP6.3: any ACP agent, DataCook's tools
 over MCP-over-ACP), the Groups dock (O4: group table, keep / extract groups, filter groups,
 calculate per group, correlations per group, selected groups marked in the data view;
@@ -192,7 +192,7 @@ feature without a row saying where it went or which owner decision dropped it. O
   `set_language()` works after import); `N_()` marks pydantic field titles (plain strings,
   translate them in the UI with `translate()`). German catalog in `src/datacook/locales/de`
   (English = source strings); `uv run duty lang` = `tools/gettext_helpers.py scan / compile /
-  stats` (GNU gettext; keywords `_` and `N_`; cutepandas labels are listed via `N_()` in
+  stats` (GNU gettext; keywords `_` and `N_`; prettyqt.dataframes labels are listed via `N_()` in
   `docks/schema.py`). `tests/test_i18n.py` fails when a msgid has no German translation.
 - `src/datacook/core/application.py`: user dirs (platformdirs), resource paths.
 - `src/datacook/frameshare.py`: hands a frame to another process through shared memory
