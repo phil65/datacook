@@ -275,25 +275,6 @@ allowed-commit-types = [
 ]
 docstring-style = "google"
 
-[tool.pyright]
-venvPath = "."
-venv = ".venv"
-pythonVersion = "3.15"
-pythonPlatform = "All"
-typeCheckingMode = "basic"
-deprecateTypingAliases = true
-reportMissingTypeStubs = false
-reportUnusedCallResult = false
-reportUnknownVariableType = false
-reportAny = false
-reportImplicitOverride = false
-reportUnusedFunction = false
-reportImplicitStringConcatenation = false
-reportIgnoreCommentWithoutRule = false
-reportUnannotatedClassAttribute = false
-reportSelfClsParameterName = false
-reportPrivateImportUsage = false
-
 [tool.pytest]
 # logfire's pytest plugin (pulled in by the docs group via mknodes) imports pydantic while
 # PySide6's import hook is active (pytest-qt), which breaks pydantic's lazy imports.
