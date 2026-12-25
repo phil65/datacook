@@ -1,5 +1,7 @@
 """Every starter op: apply == exec(to_code), parse(to_code) == record, golden code."""
 
+import io
+import sys
 import typing
 from typing import TYPE_CHECKING
 
@@ -473,6 +475,24 @@ def test_custom_code_errors(frame) -> None:
         code.CustomCode.apply(code.CustomCode.Params(code="df = ("), frame)
     with pytest.raises(OpError, match="DataFrame"):
         code.CustomCode.apply(code.CustomCode.Params(code="df = 1"), frame)
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ('import sys\nsys.exit("too few rows")', r"called exit\(\): too few rows"),
+        ("exit()", r"called exit\(\)$"),
+        ("df.apply(lambda _: quit(3))", r"called exit\(\): 3"),
+    ],
+)
+def test_custom_code_that_exits_is_an_error_of_the_step(
+    frame, monkeypatch: pytest.MonkeyPatch, text: str, message: str
+) -> None:
+    stdin = io.StringIO()
+    monkeypatch.setattr(sys, "stdin", stdin)
+    with pytest.raises(OpError, match=message):
+        code.CustomCode.apply(code.CustomCode.Params(code=text), frame)
+    assert not stdin.closed  # the built-in `exit` closes it
 
 
 def test_custom_code_with_other_variables(frame) -> None:

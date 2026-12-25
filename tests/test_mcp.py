@@ -556,6 +556,9 @@ def test_cli_serves_over_stdio(csv: pathlib.Path) -> None:
         "        step = {'op': 'custom_code', 'params': code}\n"
         "        r = await c.call_tool('batch', {'steps': [step]})\n"
         "        print(r.structured_content['steps'][0]['rows'])\n"
+        "        step = {'op': 'custom_code', 'params': {'code': 'exit()'}}\n"
+        "        r = await c.call_tool('batch', {'steps': [step]}, raise_on_error=False)\n"
+        "        print('Nothing was changed' in r.content[0].text)\n"
         "        r = await c.call_tool('tree', {})\n"
         "        print(r.structured_content['steps'])\n"
         "asyncio.run(main())\n"
@@ -569,7 +572,8 @@ def test_cli_serves_over_stdio(csv: pathlib.Path) -> None:
     ).stdout
     lines = out.splitlines()
     assert lines[0].endswith("CSV file 'sales.csv' [200 x 5] ← current")
-    assert lines[1:] == ["1", "2"]  # print() in a code step did not break the protocol
+    # print() and exit() in code steps did not break the protocol or end the server
+    assert lines[1:] == ["1", "True", "2"]
 
 
 def test_mcp_package_is_qt_free() -> None:
