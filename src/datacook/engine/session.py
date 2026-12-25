@@ -65,8 +65,6 @@ import threading
 from typing import TYPE_CHECKING, Any, Self
 lazy import concurrent.futures
 
-import pydantic
-
 from datacook.engine.events import Event, EventKind
 lazy from datacook.engine import codegen, frames, node as node_mod, parser, restructure, trust
 lazy from datacook.engine.cache import FrameCache
@@ -238,29 +236,6 @@ class _Lock:
                 self._release(released)
             except Exception:
                 logger.exception("cannot hand frames to the release callable")
-
-
-def _same_value(a: Any, b: Any) -> bool:
-    """Typed equality so `0` / `False` and `1` / `True` (and `0` / `0.0`) are distinct."""
-    if isinstance(a, (bool, int, float)) and isinstance(b, (bool, int, float)):
-        return type(a) is type(b) and bool(a == b)
-    if isinstance(a, pydantic.BaseModel) and isinstance(b, pydantic.BaseModel):
-        return type(a) is type(b) and all(
-            _same_value(getattr(a, k), getattr(b, k)) for k in type(a).model_fields
-        )
-    if isinstance(a, dict) and isinstance(b, dict):
-        return a.keys() == b.keys() and all(_same_value(a[k], b[k]) for k in a)
-    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
-        return (
-            type(a) is type(b)
-            and len(a) == len(b)
-            and all(_same_value(x, y) for x, y in zip(a, b, strict=True))
-        )
-    return bool(a == b)
-
-
-def _same_record(a: OpRecord, b: OpRecord) -> bool:
-    return a.op_id == b.op_id and _same_value(a.params, b.params)
 
 
 class Session:
@@ -483,7 +458,7 @@ class Session:
             if plots is not None and tuple(plots) != node.plots:
                 changes["plots"] = tuple(plots)
             invalidated: list[str] = []
-            if record is not None and not _same_record(record, node.record):
+            if record is not None and record != node.record:
                 op = self.registry[record.op_id]
                 if not op.takes(len(node.parents)) or not isinstance(record.params, op.Params):
                     msg = f"record does not fit node {node_id} ({op.id})"
@@ -876,11 +851,7 @@ class Session:
         """The kept preview result if it was computed for exactly this node's inputs."""
         with self._lock:
             kept = self._evaluated
-            if (
-                kept is None
-                or not _same_record(kept.record, node.record)
-                or kept.parents != node.parents
-            ):
+            if kept is None or kept.record != node.record or kept.parents != node.parents:
                 return None
             generations = tuple(
                 n.generation if (n := self._nodes.get(p)) else -1 for p in node.parents

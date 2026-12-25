@@ -39,10 +39,37 @@ MORE_OPTIONS = N_("More options")
 with this (translated) title."""
 
 
+def _same_value(a: Any, b: Any) -> bool:
+    """Typed equality so `0` / `False` and `1` / `True` (and `0` / `0.0`) are distinct."""
+    if isinstance(a, (bool, int, float)) and isinstance(b, (bool, int, float)):
+        return type(a) is type(b) and (a is b or a == b)  # the same nan is equal
+    if isinstance(a, pydantic.BaseModel) and isinstance(b, pydantic.BaseModel):
+        return type(a) is type(b) and all(
+            _same_value(getattr(a, k), getattr(b, k)) for k in type(a).model_fields
+        )
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_same_value(a[k], b[k]) for k in a)
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        return (
+            type(a) is type(b)
+            and len(a) == len(b)
+            and all(_same_value(x, y) for x, y in zip(a, b, strict=True))
+        )
+    return bool(a == b)
+
+
 class Params(pydantic.BaseModel):
-    """Base for op parameters: immutable, unknown keys rejected."""
+    """Base for op parameters: immutable, unknown keys rejected.
+
+    Equal only with the same types: an edit from `0` to `False` is a change.
+    """
 
     model_config = pydantic.ConfigDict(frozen=True, extra="forbid")
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, pydantic.BaseModel):
+            return NotImplemented
+        return _same_value(self, other)
 
 
 class NoParams(Params):
