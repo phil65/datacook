@@ -27,6 +27,8 @@ from datacook.i18n import _
 
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
+
     from datacook.app.controllers import AppController
 
 
@@ -267,6 +269,9 @@ class AgentSetupDialog(QtWidgets.QDialog):
         self._env_key: str | None = None
         """The agent whose policy the box shows (saved to it, also after the selection moved)."""
         self._env_loading = False
+        self._choice = app.state.settings.agent
+        """The agent the user selected (at first the stored one), also while it is not listed."""
+        self._relisting = False
         self.allow_code = QtWidgets.QCheckBox(self)
         self.allow_code.setObjectName("agent-setup-allow-code")
         self.allow_code.setChecked(app.state.settings.agent_code)
@@ -374,20 +379,20 @@ class AgentSetupDialog(QtWidgets.QDialog):
             agents = cast("list[Any]", result)
             self.registry = sorted(agents, key=lambda a: a.name.lower())
             self._error = None
-        for item in _children(self.registry_group):
-            if item is not self.registry_status:
-                self.registry_group.removeChild(item)
-        for agent in self.registry:
-            item = QtWidgets.QTreeWidgetItem(self.registry_group)
-            item.setText(0, agent.name)
-            item.setToolTip(0, agent.description)
-            item.setData(0, KEY_ROLE, f"{agentconfig.REGISTRY}:{agent.id}")
-            kind, _detail = agentconfig.distribution(agent)
-            if kind == "unsupported":
-                item.setDisabled(True)
-        self._update_status()
-        self._apply_filter(self.filter.text())
-        self.select(self.app.state.settings.agent)
+        with self._keep_choice():
+            for item in _children(self.registry_group):
+                if item is not self.registry_status:
+                    self.registry_group.removeChild(item)
+            for agent in self.registry:
+                item = QtWidgets.QTreeWidgetItem(self.registry_group)
+                item.setText(0, agent.name)
+                item.setToolTip(0, agent.description)
+                item.setData(0, KEY_ROLE, f"{agentconfig.REGISTRY}:{agent.id}")
+                kind, _detail = agentconfig.distribution(agent)
+                if kind == "unsupported":
+                    item.setDisabled(True)
+            self._update_status()
+            self._apply_filter(self.filter.text())
 
     def _update_status(self) -> None:
         status = self.registry_status
@@ -403,16 +408,16 @@ class AgentSetupDialog(QtWidgets.QDialog):
     # --- custom agents ------------------------------------------------------------------------
     def fill_custom(self) -> None:
         group = self.custom_group
-        for item in _children(group):
-            group.removeChild(item)
-        for ident, agent in self.app.state.settings.custom_agents.items():
-            item = QtWidgets.QTreeWidgetItem(group)
-            item.setText(0, agent.name)
-            item.setToolTip(0, agent.target)
-            item.setData(0, KEY_ROLE, f"{agentconfig.CUSTOM}:{ident}")
-        group.setHidden(not group.childCount())
-        self._apply_filter(self.filter.text())
-        self.select(self.app.state.settings.agent)
+        with self._keep_choice():
+            for item in _children(group):
+                group.removeChild(item)
+            for ident, agent in self.app.state.settings.custom_agents.items():
+                item = QtWidgets.QTreeWidgetItem(group)
+                item.setText(0, agent.name)
+                item.setToolTip(0, agent.target)
+                item.setData(0, KEY_ROLE, f"{agentconfig.CUSTOM}:{ident}")
+            group.setHidden(not group.childCount())
+            self._apply_filter(self.filter.text())
 
     def _edit_custom(self, agent: CustomAgent | None) -> CustomAgent | None:
         dialog = CustomAgentDialog(agent, self)
@@ -430,8 +435,8 @@ class AgentSetupDialog(QtWidgets.QDialog):
         agents[ident] = agent
         self.app.state.update_settings(custom_agents=agents)
         key = f"{agentconfig.CUSTOM}:{ident}"
-        self.fill_custom()
-        self.select(key)
+        self._choice = key
+        self._fill_and_show()
         return key
 
     def edit_current(self) -> None:
@@ -444,8 +449,8 @@ class AgentSetupDialog(QtWidgets.QDialog):
             return
         agents[parsed[1]] = agent
         self.app.state.update_settings(custom_agents=agents)
-        self.fill_custom()
-        self.select(f"{agentconfig.CUSTOM}:{parsed[1]}")
+        self._choice = f"{agentconfig.CUSTOM}:{parsed[1]}"
+        self._fill_and_show()
 
     def remove_current(self) -> None:
         parsed = agentconfig.parse_choice(self.current_key())
@@ -462,9 +467,38 @@ class AgentSetupDialog(QtWidgets.QDialog):
             changes["agent"] = None
         self._env_key = None  # gone: nothing to save to
         self.app.state.update_settings(**changes)
+        self._choice = self.app.state.settings.agent
         self.fill_custom()
 
+    def _fill_and_show(self) -> None:
+        """List the custom agents after one was added or edited: also if the filter hides it."""
+        self.fill_custom()
+        if self.current_key() != self._choice:
+            self.filter.clear()
+
     # --- selection ----------------------------------------------------------------------------
+    @contextlib.contextmanager
+    def _keep_choice(self) -> Generator[None]:
+        """Change the list; the chosen agent is the current one again, or none if it is hidden.
+
+        So "Use this agent" takes what the user chose and sees, also when the registry arrives
+        after that or a filter leaves out the chosen agent.
+        """
+        if self._relisting:  # (the outer one selects)
+            yield
+            return
+        self._relisting = True
+        try:
+            yield
+            items = [i for i in self.items() if not i.isHidden()]
+            chosen = [i for i in items if i.data(0, KEY_ROLE) == self._choice]
+            if chosen:
+                self.tree.setCurrentItem(chosen[0])
+            else:
+                self.tree.selectionModel().clear()
+        finally:
+            self._relisting = False
+
     def items(self) -> list[QtWidgets.QTreeWidgetItem]:
         return [
             item
@@ -478,6 +512,7 @@ class AgentSetupDialog(QtWidgets.QDialog):
         return [str(item.data(0, KEY_ROLE)) for item in self.items() if not item.isHidden()]
 
     def select(self, key: str | None) -> bool:
+        """Choose a listed agent (False: it is not in the list)."""
         for item in self.items():
             if item.data(0, KEY_ROLE) == key:
                 self.tree.setCurrentItem(item)
@@ -491,11 +526,14 @@ class AgentSetupDialog(QtWidgets.QDialog):
 
     def _apply_filter(self, text: str) -> None:
         words = text.lower().split()
-        for item in self.items():
-            haystack = f"{item.text(0)} {item.toolTip(0)} {item.data(0, KEY_ROLE)}".lower()
-            item.setHidden(not all(w in haystack for w in words))
+        with self._keep_choice():
+            for item in self.items():
+                haystack = f"{item.text(0)} {item.toolTip(0)} {item.data(0, KEY_ROLE)}".lower()
+                item.setHidden(not all(w in haystack for w in words))
 
     def _on_current(self, item: QtWidgets.QTreeWidgetItem | None, *_args: object) -> None:
+        if not self._relisting and (key := self.current_key()) is not None:
+            self._choice = key
         parsed = agentconfig.parse_choice(self.current_key())
         is_custom = parsed is not None and parsed[0] == agentconfig.CUSTOM
         self.edit_button.setEnabled(is_custom)

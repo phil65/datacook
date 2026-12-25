@@ -453,6 +453,71 @@ def test_setup_registry_and_custom(make_window, qtbot, monkeypatch: pytest.Monke
     assert window.app.state.settings.agent is None
 
 
+@pytest.fixture
+def setup(app, qtbot, monkeypatch: pytest.MonkeyPatch) -> AgentSetupDialog:
+    """The setup dialog before the registry has arrived (`_on_loaded(REGISTRY)` brings it)."""
+    monkeypatch.setattr(AgentSetupDialog, "load_registry", lambda _self: None)
+    mine = {
+        "one": CustomAgent(name="Agent one", command=("one",)),
+        "two": CustomAgent(name="Agent two", command=("two",)),
+    }
+    app.state.update_settings(
+        agent="registry:node-agent", agent_name="Node agent", custom_agents=mine
+    )
+    dialog = AgentSetupDialog(app)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    return dialog
+
+
+def _can_accept(dialog: AgentSetupDialog) -> bool:
+    return dialog.buttons.button(dialog.buttons.StandardButton.Ok).isEnabled()
+
+
+def test_setup_keeps_the_choice_when_the_registry_arrives(setup, app) -> None:
+    assert setup.current_key() is None  # the stored agent is not listed yet
+    setup._on_loaded(REGISTRY)
+    assert setup.current_key() == "registry:node-agent"
+    setup._on_loaded(OSError("offline"))  # a retry
+    assert setup.select("custom:two")
+    setup._on_loaded(REGISTRY)
+    assert setup.current_key() == "custom:two"
+    setup.accept()
+    assert app.state.settings.agent == "custom:two"
+
+
+def test_setup_keeps_an_added_agent_when_the_registry_arrives(setup) -> None:
+    setup.edit_custom = lambda agent: CustomAgent(name="New", command=("new",))
+    setup.filter.setText("agent one")
+    key = setup.add_custom()
+    assert key == "custom:new"
+    assert not setup.filter.text()  # it hides the new agent
+    setup._on_loaded(REGISTRY)
+    assert setup.current_key() == key
+    setup.remove_current()
+    assert setup.current_key() == "registry:node-agent"
+
+
+def test_setup_uses_no_agent_that_the_filter_hides(setup, app) -> None:
+    setup._on_loaded(REGISTRY)
+    setup.filter.setText("py")
+    assert setup.keys() == ["registry:py-agent"]
+    assert setup.current_key() is None
+    assert not setup.tree.selectedItems()
+    assert not _can_accept(setup)
+    setup.accept()
+    assert setup.isVisible()
+    assert app.state.settings.agent == "registry:node-agent"
+    setup.filter.clear()
+    assert setup.current_key() == "registry:node-agent"
+    assert _can_accept(setup)
+    setup.filter.setText("py")
+    assert setup.select("registry:py-agent")
+    setup.filter.clear()
+    setup.accept()
+    assert app.state.settings.agent == "registry:py-agent"
+
+
 def test_setup_registry_offline(make_window, qtbot, monkeypatch: pytest.MonkeyPatch) -> None:
     async def offline() -> list[RegistryAgent]:
         raise OSError("network is unreachable")
