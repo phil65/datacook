@@ -209,3 +209,74 @@ def test_export_to_a_folder_that_does_not_exist(tmp_path: pathlib.Path) -> None:
     with pytest.raises(UnicodeEncodeError):
         files.write_text(tmp_path / "x.py", "x = '\ud800'")
     assert (tmp_path / "x.py").read_text(encoding="utf-8") == "x = 1"
+
+
+NUMBERS = [2 / 3, 3.14159e-11, 1e-20, 12345.678901234567, 1e22, -0.5, None]
+
+
+@pytest.mark.parametrize("orient", ["records", "columns", "index", "split", "values", "table"])
+def test_json_export_keeps_every_float(
+    session: Session, tmp_path: pathlib.Path, orient: str
+) -> None:
+    path = tmp_path / "x.json"
+    frame = pd.DataFrame({
+        "x": pd.array(NUMBERS, dtype="double[pyarrow]"),
+        "f32": pd.array([0.1] * 7, dtype="float[pyarrow]"),
+        "s": ['"float-1"', "é", None, "a", "b", "c", "d"],
+        "n": range(7),
+    })
+    write(session, frame, path, orient=orient)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    match orient:
+        case "records":
+            rows = [list(row.values()) for row in data]
+        case "columns":
+            rows = [list(row) for row in zip(*(column.values() for column in data.values()))]
+        case "index":
+            rows = [list(row.values()) for row in data.values()]
+        case "split":
+            rows = data["data"]
+        case "values":
+            rows = data
+        case _:
+            assert {f["name"]: f["type"] for f in data["schema"]["fields"]}["x"] == "number"
+            rows = [[row[name] for name in ("x", "f32", "s", "n")] for row in data["data"]]
+    expected = zip(NUMBERS, [0.1] * 7, frame["s"].tolist(), range(7))
+    assert rows == [[x, f, s if isinstance(s, str) else None, n] for x, f, s, n in expected]
+
+
+def test_json_export_of_plain_numbers_looks_as_before(
+    session: Session, tmp_path: pathlib.Path
+) -> None:
+    path = tmp_path / "x.jsonl.gz"
+    write(session, pd.DataFrame({"x": [45.67, 2.0, 0.1]}), path, lines=True)
+    assert gzip.decompress(path.read_bytes()).split() == [
+        b'{"x":45.67}',
+        b'{"x":2.0}',
+        b'{"x":0.1}',
+    ]
+    write(session, pd.DataFrame({"x": [2 / 3]}), path, double_precision=2)
+    assert gzip.decompress(path.read_bytes()) == b'[{"x":0.67}]'
+
+
+@pytest.mark.parametrize(
+    ("time", "text"),
+    [
+        ("2024-01-01 10:00:00.123456", "2024-01-01T10:00:00.123456"),
+        ("2024-01-01 10:00:00.123456789", "2024-01-01T10:00:00.123456789"),
+        ("2024-01-01 10:00:00.120", "2024-01-01T10:00:00.120"),
+        ("2024-01-01 10:00:00.123456+00:00", "2024-01-01T10:00:00.123456Z"),
+    ],
+)
+def test_json_export_keeps_fractions_of_seconds(
+    session: Session, tmp_path: pathlib.Path, time: str, text: str
+) -> None:
+    path = tmp_path / "x.json"
+    frame = pd.DataFrame({"t": [pd.Timestamp(time), pd.NaT], "x": [1.5, 2.5]})
+    write(session, frame, path)
+    assert [row["t"] for row in json.loads(path.read_text(encoding="utf-8"))] == [text, None]
+    write(session, frame, path, date_unit="s")
+    assert json.loads(path.read_text(encoding="utf-8"))[0]["t"][:19] == "2024-01-01T10:00:00"
+    write(session, frame, path, date_format="epoch")
+    epoch = json.loads(path.read_text(encoding="utf-8"))[0]["t"]
+    assert epoch == pd.Timestamp(time).value // 1_000_000  # milliseconds, as pandas

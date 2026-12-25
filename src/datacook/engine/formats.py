@@ -8,11 +8,16 @@ project, marimo / Jupyter notebook).
 
 from dataclasses import dataclass
 import functools
-from typing import TYPE_CHECKING, Any, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
 lazy import importlib.util
 lazy import pathlib
+lazy import re
+lazy import secrets
 
 from pydantic import Field, JsonValue, field_validator, model_validator
+lazy import numpy as np
+lazy import pandas as pd
+lazy from pandas.io import common
 
 from datacook.engine.ops import Params as BaseParams, sources
 from datacook.engine.ops.base import MORE_OPTIONS
@@ -23,6 +28,7 @@ lazy from datacook.engine.ops import default_ops
 
 
 if TYPE_CHECKING:
+    from datacook.engine.frames import Frame
     from datacook.engine.ops import Op
     from datacook.engine.session import Session
 
@@ -60,13 +66,6 @@ _WRITE_JSON_ORIENTS: dict[str, JsonValue] = {
 _JSON_DATE_FORMATS: dict[str, JsonValue] = {
     "iso": N_("ISO 8601"),
     "epoch": N_("Epoch timestamp"),
-}
-
-_JSON_DATE_UNITS: dict[str, JsonValue] = {
-    "s": N_("Seconds (s)"),
-    "ms": N_("Milliseconds (ms)"),
-    "us": N_("Microseconds (us)"),
-    "ns": N_("Nanoseconds (ns)"),
 }
 
 _PARQUET_COMPRESSIONS: list[JsonValue] = [
@@ -251,14 +250,18 @@ class WriteJson(_FrameWriter):
             title=N_("Date format"),
             json_schema_extra={"mapping": _JSON_DATE_FORMATS, "section": MORE_OPTIONS},
         )
-        date_unit: sources.DateUnit = Field(
-            "ms",
+        date_unit: sources.DateUnit | None = Field(
+            None,
             title=N_("Timestamp unit"),
-            json_schema_extra={"mapping": _JSON_DATE_UNITS, "section": MORE_OPTIONS},
+            description=N_(
+                "Auto: milliseconds, or finer if ISO 8601 times would lose digits otherwise."
+            ),
+            json_schema_extra={"choices": sources._DATE_UNITS, "section": MORE_OPTIONS},
         )
-        double_precision: int = Field(
-            10,
+        double_precision: int | None = Field(
+            None,
             title=N_("Float decimal places"),
+            description=N_("Empty: as many as each number needs to be read back unchanged."),
             ge=0,
             le=15,
             json_schema_extra={"section": MORE_OPTIONS},
@@ -295,6 +298,92 @@ class WriteJson(_FrameWriter):
                 msg = "JSON lines cannot be combined with indentation"
                 raise ValueError(msg)
             return self
+
+    @classmethod
+    def write(cls, session: Session, node_id: str, path: str | pathlib.Path, params: Any) -> None:
+        frame = session.materialize(node_id)
+        options = params.model_dump()
+        if params.date_unit is None:
+            iso = params.date_format == "iso"
+            options["date_unit"] = _finest_unit(frame) if iso else "ms"
+        with files.replacing(path) as target:
+            if params.double_precision is not None:
+                frame.to_json(target, **options)
+                return
+            text = _exact_json(frame, options)
+            compression = options["compression"]
+            with common.get_handle(target, "w", compression=compression) as handles:
+                handles.handle.write(text)
+
+
+def _finest_unit(frame: Frame) -> sources.DateUnit:
+    """The coarsest unit from milliseconds on that keeps all date / time values."""
+    result: sources.DateUnit = "ms"
+    columns = [frame.iloc[:, i] for i in range(frame.shape[1])]
+    for column in (*columns, frame.index.to_series()):
+        if not str(column.dtype).startswith(("datetime64", "timestamp")):
+            continue
+        times = column.dropna().dt
+        if (times.nanosecond != 0).any():
+            return "ns"
+        if (times.microsecond.to_numpy() % 1000).any():
+            result = "us"
+    return result
+
+
+def _is_nested(dtype: Any) -> bool:
+    """Whether the values may be lists or objects (with numbers in them)."""
+    if isinstance(dtype, pd.ArrowDtype):
+        return dtype.pyarrow_dtype.num_fields > 0
+    return pd.api.types.is_object_dtype(dtype)
+
+
+_SHORT_LIMIT = 1e5
+"""Below, 64-bit floats have more than 10 decimal places."""
+
+
+def _short_decimals(numbers: np.ndarray) -> bool:
+    """Whether pandas' 10 decimal places are exact and show no noise (`45.670000000000002`)."""
+    numbers = numbers[np.isfinite(numbers)]
+    return bool(((np.abs(numbers) < _SHORT_LIMIT) & (np.round(numbers, 10) == numbers)).all())
+
+
+def _exact_json(frame: Frame, options: dict[str, Any]) -> str:
+    """`frame.to_json(...)` with the shortest text of each float that gives the same float.
+
+    pandas writes a fixed number of decimal places: small numbers lose digits or become 0.
+    If that matters, the float columns go through it as texts with a mark, and the mark and
+    the quotes are cut from the result.
+    """
+    options = {**options, "compression": None, "double_precision": 10}
+    floats: dict[int, np.ndarray] = {}
+    for i, dtype in enumerate(frame.dtypes):
+        if pd.api.types.is_float_dtype(dtype):
+            kind = getattr(dtype, "numpy_dtype", dtype)
+            floats[i] = frame.iloc[:, i].to_numpy(dtype=kind, na_value=float("nan"))
+    if not any(map(_is_nested, frame.dtypes)) and all(map(_short_decimals, floats.values())):
+        return cast("str", frame.to_json(None, **options))
+    options["double_precision"] = 15  # numbers inside lists and objects
+    mark = f"float-{secrets.token_hex(8)}:"
+    columns = [frame.iloc[:, i] for i in range(frame.shape[1])]
+    for i, numbers in floats.items():
+        # float32: the shortest text of the 32 bits (0.1), not of the same 64-bit number
+        values = numbers.tolist() if numbers.dtype == np.float64 else numbers.astype(str)
+        finite = np.isfinite(numbers).tolist()
+        texts = [f"{mark}{v}" if ok else None for v, ok in zip(values, finite)]
+        columns[i] = pd.Series(texts, index=frame.index, dtype=object)
+    marked = pd.concat(columns, axis=1)
+    marked.columns = frame.columns
+    text = cast("str", marked.to_json(None, **options))
+    if options["orient"] == "table":  # its schema names the types: those of the numbers
+        head, _sep, _rows = cast("str", frame.iloc[:0].to_json(None, **options)).rpartition(
+            '"data":'
+        )
+        own, _sep, _rows = cast("str", marked.iloc[:0].to_json(None, **options)).rpartition(
+            '"data":'
+        )
+        text = head + text.removeprefix(own)
+    return re.sub(f'"{mark}([^"]*)"', r"\1", text)
 
 
 class WriteParquet(_FrameWriter):

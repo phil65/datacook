@@ -3299,6 +3299,19 @@ msgstr "Zeitstempel-Einheit"
 msgid "Float decimal places"
 msgstr "Nachkommastellen"
 
+#: datacook/engine/formats.py:255
+msgid "Empty: as many as each number needs to be read back unchanged."
+msgstr ""
+"Leer: so viele, wie jede Zahl braucht, um unverändert wieder eingelesen zu "
+"werden."
+
+#: datacook/engine/formats.py:245
+msgid ""
+"Auto: milliseconds, or finer if ISO 8601 times would lose digits otherwise."
+msgstr ""
+"Automatisch: Millisekunden oder feiner, wenn ISO-8601-Zeiten sonst Stellen "
+"verlören."
+
 #: datacook/engine/formats.py:267
 msgid "Escape non-ASCII"
 msgstr "Nicht-ASCII escapen"
