@@ -384,7 +384,7 @@ class GpuPlotView(QtWidgets.QWidget):
         axes.x.ticks = None
         axes.y.ticks = None
         axes.x.tick_format = time_format if data.x_kind == "time" else "0.4g"
-        axes.y.tick_format = "0.4g"
+        axes.y.tick_format = time_format if data.y_kind == "time" else "0.4g"
         axes.x.label.set_text(data.x_label)
         axes.y.label.set_text(data.y_label)
         if axes.grids:

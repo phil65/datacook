@@ -272,3 +272,91 @@ def test_preview_does_not_edit_or_save_onto_committed_node(qtbot, app, fake, doc
     assert not dock.save_button.isEnabled()
     dock.save()
     assert app.session.get(node).plots == (saved,)
+
+
+def test_debounced_saved_plot_edit_is_kept_when_switching_step_or_saved_plot(
+    qtbot, app, fake, dock
+) -> None:
+    """#150: switching steps or saved plots before debounce fires still commits the edit."""
+    from prettyqt.qt import QtWidgets
+
+    first = _node(app, fake, "first")
+    second = _node(app, fake, "second")
+    app.commands.add_plot(first, HistogramPlot.record(column="v", bins=50))
+    app.commands.add_plot(first, HistogramPlot.record(column="w", bins=30))
+    app.state.current = first
+    drain(app)
+    assert dock.form is not None
+    # Edit bins (starts debounce timer) and switch saved plot immediately without waiting
+    dock.form.set_raw_value({"bins": 20})
+    spin = dock.form.get_editor("bins")
+    assert isinstance(spin, QtWidgets.QSpinBox)
+    spin.setValue(25)
+    dock.select_saved(1)
+    assert app.session.get(first).plots[0] == HistogramPlot.record(column="v", bins=25)
+
+    # Edit second saved plot and immediately switch to another step
+    assert dock.form is not None
+    spin = dock.form.get_editor("bins")
+    assert isinstance(spin, QtWidgets.QSpinBox)
+    spin.setValue(15)
+    app.state.current = second
+    drain(app)
+    assert app.session.get(first).plots[1] == HistogramPlot.record(column="w", bins=15)
+    assert app.session.get(second).plots == ()
+
+
+def test_plot_view_date_axis_uses_utc_and_supports_time_y_axis(qtbot, monkeypatch) -> None:
+    """#138 & #147: DateAxisItem uses utcOffset=0 on both bottom and left axes."""
+    from datetime import UTC, datetime
+    import time
+
+    import pyqtgraph as pg
+
+    from datacook.app.widgets.plotview import PlotView
+    from datacook.engine.plots import PlotSource, View
+    from datacook.engine.plots.kinds import LinePlot
+
+    if hasattr(time, "tzset"):
+        monkeypatch.setenv("TZ", "Europe/Berlin")
+        time.tzset()
+    try:
+        df = pd.DataFrame({
+            "t": pd.array(
+                pd.date_range("2024-07-01", periods=25, freq="h"),
+                dtype="timestamp[us][pyarrow]",
+            ),
+            "v": pd.array(range(25), dtype="int64[pyarrow]"),
+        })
+        src = PlotSource(df)
+        view = PlotView()
+        qtbot.addWidget(view)
+        view.resize(1000, 400)
+        view.show()
+
+        # Time on x axis (#138)
+        x_time = LinePlot.prepare(LinePlot.Params(x="t", y=["v"]), src, View(1000, 400))
+        view.show_data(x_time, fit=True)
+        qtbot.wait(10)
+        bottom = view.plot_item.getAxis("bottom")
+        assert isinstance(bottom, pg.DateAxisItem)
+        assert bottom.utcOffset == 0
+        # 2024-07-01 06:00 UTC must be labelled 06:00, not 08:00 (CEST)
+        t6 = datetime(2024, 7, 1, 6, 0, tzinfo=UTC).timestamp()
+        bottom.tickValues(*bottom.range, bottom.width())
+        assert bottom.tickStrings([t6], 1.0, 3600) == ["06:00"]
+
+        # Time on y axis (#147)
+        y_time = LinePlot.prepare(LinePlot.Params(y=["t"]), src, View(1000, 400))
+        view.show_data(y_time, fit=True)
+        qtbot.wait(10)
+        left = view.plot_item.getAxis("left")
+        assert isinstance(left, pg.DateAxisItem)
+        assert left.utcOffset == 0
+        left.tickValues(*left.range, left.height())
+        assert left.tickStrings([t6], 1.0, 3600) == ["06:00"]
+        assert not isinstance(view.plot_item.getAxis("bottom"), pg.DateAxisItem)
+    finally:
+        if hasattr(time, "tzset"):
+            monkeypatch.undo()
+            time.tzset()

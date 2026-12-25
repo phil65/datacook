@@ -70,11 +70,16 @@ def render_png(data: PlotData, width: int, height: int) -> bytes:
 
 
 def _draw(fig: Any, ax: Any, data: PlotData) -> None:
-    time = data.x_kind == "time"
+    x_time = data.x_kind == "time"
+    y_time = data.y_kind == "time"
 
     def fx(values: Any) -> Any:
         """The x values for matplotlib: seconds since the epoch -> days (its date unit)."""
-        return np.asarray(values, dtype=float) / SECONDS_PER_DAY if time else values
+        return np.asarray(values, dtype=float) / SECONDS_PER_DAY if x_time else values
+
+    def fy(values: Any) -> Any:
+        """The y values for matplotlib: seconds since the epoch -> days (its date unit)."""
+        return np.asarray(values, dtype=float) / SECONDS_PER_DAY if y_time else values
 
     grid = not any(isinstance(layer, MatrixLayer) for layer in data.layers)
     if grid:
@@ -90,10 +95,10 @@ def _draw(fig: Any, ax: Any, data: PlotData) -> None:
                 color = MUTED if layer.muted else color
                 label = layer.name if len(data.layers) > 1 else None
                 if layer.style == "line":
-                    ax.plot(fx(layer.x), layer.y, color=color, linewidth=1, label=label)
+                    ax.plot(fx(layer.x), fy(layer.y), color=color, linewidth=1, label=label)
                 else:
                     ax.scatter(
-                        fx(layer.x), layer.y, s=4, color=color, alpha=0.55, lw=0, label=label
+                        fx(layer.x), fy(layer.y), s=4, color=color, alpha=0.55, lw=0, label=label
                     )
                 legend = legend or label is not None
             case BinsLayer():
@@ -111,7 +116,7 @@ def _draw(fig: Any, ax: Any, data: PlotData) -> None:
                 ax.imshow(
                     image,
                     origin="lower",
-                    extent=(*fx(layer.x_range), *layer.y_range),
+                    extent=(*fx(layer.x_range), *fy(layer.y_range)),
                     aspect="auto",
                     cmap="viridis",
                     interpolation="nearest",
@@ -120,7 +125,7 @@ def _draw(fig: Any, ax: Any, data: PlotData) -> None:
                 ax.imshow(
                     _group_rgba(layer),
                     origin="lower",
-                    extent=(*fx(layer.x_range), *layer.y_range),
+                    extent=(*fx(layer.x_range), *fy(layer.y_range)),
                     aspect="auto",
                     interpolation="nearest",
                 )
@@ -147,18 +152,23 @@ def _draw(fig: Any, ax: Any, data: PlotData) -> None:
                 fig.colorbar(image, ax=ax)
                 _ticks(ax.set_xticks, layer.x_labels)
                 _ticks(ax.set_yticks, layer.y_labels, rotate=False)
-    _limits(ax, data, fx)
-    if time:
+    _limits(ax, data, fx, fy)
+    if x_time or y_time:
         from matplotlib import dates
 
-        locator = dates.AutoDateLocator()
-        ax.xaxis.set_major_locator(locator)
-        ax.xaxis.set_major_formatter(dates.ConciseDateFormatter(locator))
+        if x_time:
+            locator = dates.AutoDateLocator()
+            ax.xaxis.set_major_locator(locator)
+            ax.xaxis.set_major_formatter(dates.ConciseDateFormatter(locator))
+        if y_time:
+            locator = dates.AutoDateLocator()
+            ax.yaxis.set_major_locator(locator)
+            ax.yaxis.set_major_formatter(dates.ConciseDateFormatter(locator))
     if legend:
         ax.legend(loc="upper right", fontsize="small")
 
 
-def _limits(ax: Any, data: PlotData, fx: Callable[[Any], Any]) -> None:
+def _limits(ax: Any, data: PlotData, fx: Callable[[Any], Any], fy: Callable[[Any], Any]) -> None:
     """The view the Plot dock fits to (`PlotView.fit`)."""
     layer = data.layers[0] if data.layers else None
     if isinstance(layer, CategoryLayer | BoxLayer):
@@ -172,7 +182,7 @@ def _limits(ax: Any, data: PlotData, fx: Callable[[Any], Any]) -> None:
         pad = (hi - lo) * 0.02
         ax.set_xlim(lo - pad, hi + pad)
     if data.y_bounds is not None:
-        lo, hi = data.y_bounds
+        lo, hi = fy(np.asarray(data.y_bounds, dtype=float))
         pad = (hi - lo) * 0.05
         ax.set_ylim(lo - pad, hi + pad)
 
