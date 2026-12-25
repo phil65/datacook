@@ -141,6 +141,9 @@ class TabularFileDetection:
 
     columns: tuple[str, ...] = ()
     num_rows: int | None = None
+    has_index: bool = False
+    """The file stores an index with content (a name, or other values than whole numbers):
+    pandas reads it as the index, where no step finds it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1277,6 +1280,30 @@ def detect_excel(  # noqa: PLR0911
 # --- Parquet & Feather probing -----------------------------------------------------------
 
 
+def _has_index(schema: pa.Schema) -> bool:
+    """`TabularFileDetection.has_index` from the metadata pandas writes.
+
+    Unnamed row numbers (what a filter leaves) do not count, nor names that a column has.
+    """
+    try:
+        metadata = json.loads((schema.metadata or {}).get(b"pandas", b"{}"))
+        stored = metadata.get("index_columns", [])
+        entries = {c["field_name"]: c for c in metadata.get("columns", [])}
+    except AttributeError, KeyError, TypeError, ValueError:
+        return False  # not what pandas writes
+    names = {c["name"] for field, c in entries.items() if field not in stored}
+    found = False
+    for index in stored:
+        entry = index if isinstance(index, dict) else entries.get(index, {})
+        name = entry.get("name")
+        if name is not None and name in names:
+            return False
+        kind = "int64" if isinstance(index, dict) else str(entry.get("pandas_type"))
+        numbers = re.fullmatch(r"u?int\d+", kind) is not None
+        found |= name is not None or not numbers
+    return found
+
+
 def detect_parquet(path: str | pathlib.Path) -> TabularFileDetection:
     """Read schema columns and total row count from a Parquet file footer (zero data read)."""
     file_path = pathlib.Path(path)
@@ -1286,7 +1313,8 @@ def detect_parquet(path: str | pathlib.Path) -> TabularFileDetection:
         pf = pq.ParquetFile(file_path)
         names = tuple(pf.schema_arrow.names)
         num_rows = pf.metadata.num_rows if pf.metadata is not None else None
-        return TabularFileDetection(columns=names, num_rows=num_rows)
+        has_index = _has_index(pf.schema_arrow)
+        return TabularFileDetection(columns=names, num_rows=num_rows, has_index=has_index)
     except Exception:  # noqa: BLE001
         return TabularFileDetection()
 
@@ -1300,7 +1328,8 @@ def detect_feather(path: str | pathlib.Path) -> TabularFileDetection:
         with pa.memory_map(str(file_path), "r") as source:
             reader = ipc.open_file(source)
             names = tuple(reader.schema.names)
-        return TabularFileDetection(columns=names)
+            has_index = _has_index(reader.schema)
+        return TabularFileDetection(columns=names, has_index=has_index)
     except Exception:  # noqa: BLE001
         return TabularFileDetection()
 
@@ -1337,7 +1366,7 @@ def detect_sqlite(path: str | pathlib.Path) -> SqliteDetection:
 
 
 def detected_params(detection: object) -> dict[str, Any]:
-    """The reader params a detection suggests (CSV, JSON, Excel, SQLite; else `{}`).
+    """The reader params a detection suggests (`{}`: none).
 
     The reader dialog fills its form with them; the agent server's `open` uses them as is.
     """
@@ -1375,6 +1404,8 @@ def detected_params(detection: object) -> dict[str, Any]:
                 "skiprows": detection.skiprows,
                 "engine": detection.engine,
             }
+        case TabularFileDetection():
+            return {"reset_index": detection.has_index}
         case SqliteDetection() if detection.query:
             return {"query": detection.query}
     return {}

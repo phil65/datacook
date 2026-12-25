@@ -460,3 +460,76 @@ def test_merge_with_keys_that_are_all_missing() -> None:
     right = pd.DataFrame({"k": arrow([None], pa.timestamp("us")), "b": [1]})
     result = combine.Merge.apply(combine.Merge.Params(how="left"), left, right)
     assert result["b"].isna().all()
+
+
+# --- the index in Parquet and Feather files --------------------------------------------------
+
+
+def opened(session: Session, path: pathlib.Path) -> pd.DataFrame:
+    """The file as the reader dialog and the agent tool open it (checked against its code)."""
+    op = FormatRegistry().reader_for(path)
+    params = probe.detected_params(probe.detect(op.id, path))
+    record = op.record(path=str(path), **params)
+    frame = compute(session, record)
+    head = op.apply_head(record.params, 2)
+    assert head is not None
+    pd.testing.assert_frame_equal(head, frame.head(2))
+    return frame
+
+
+@pytest.mark.parametrize("suffix", [".parquet", ".feather"])
+@pytest.mark.parametrize(
+    ("index", "expected"),
+    [
+        (pd.date_range("2024-01-01", periods=3, name="time"), ["time"]),
+        (pd.date_range("2024-01-01", periods=3), ["index"]),
+        (pd.Index(["x", "y", "z"]), ["index"]),
+        (pd.Index([7, 3, 5], name="id"), ["id"]),
+        (pd.RangeIndex(3, name="id"), ["id"]),
+        (pd.MultiIndex.from_tuples([(1, 5), (1, 6), (2, 5)], names=["a", "b"]), ["a", "b"]),
+        (pd.RangeIndex(3), []),
+        (pd.Index([7, 3, 5]), []),  # row numbers after a filter or a sort
+        (pd.date_range("2024-01-01", periods=3, name="v"), []),  # a column has that name
+    ],
+    ids=["time", "times", "texts", "id", "range", "two", "default", "rows", "taken"],
+)
+def test_a_stored_index_becomes_columns(
+    session: Session, tmp_path: pathlib.Path, suffix: str, index: pd.Index, expected: list[str]
+) -> None:
+    path = tmp_path / f"x{suffix}"
+    frame = pd.DataFrame({"v": [1, 2, 3], "w": [4, 5, 6]}, index=index)
+    frame.to_parquet(path) if suffix == ".parquet" else frame.to_feather(path)
+    result = opened(session, path)
+    assert list(result.columns) == [*expected, "v", "w"]
+    if expected:
+        assert isinstance(result.index, pd.RangeIndex)
+        assert result[expected[0]].tolist() == index.get_level_values(0).tolist()
+    op = FormatRegistry().reader_for(path)
+    subset = compute(session, op.record(path=str(path), columns=["w"], reset_index=bool(expected)))
+    # pandas adds the index of a Parquet file to a selection
+    assert list(subset.columns) == ([*expected, "w"] if suffix == ".parquet" else ["w"])
+    if expected and suffix == ".feather":
+        chosen = op.record(path=str(path), columns=[expected[0], "w"], reset_index=True)
+        assert list(compute(session, chosen).columns) == [expected[0], "w"]
+
+
+def test_time_index_can_be_used_and_exported(session: Session, tmp_path: pathlib.Path) -> None:
+    index = pd.date_range("2024-01-01", periods=2, freq="12h", name="time")
+    pd.DataFrame({"v": [1, 2]}, index=index).to_parquet(tmp_path / "x.parquet")
+    record = sources.ReadParquet.record(path=str(tmp_path / "x.parquet"), reset_index=True)
+    node = session.add(record)
+    daily = timeseries.Resample.record(
+        time_column="time", rule="1D", aggregations=[{"column": "v", "func": "sum"}]
+    )
+    assert compute(session, daily, node)["v_sum"].tolist() == [3]
+    FormatRegistry().write(session, node.id, tmp_path / "x.csv")
+    lines = (tmp_path / "x.csv").read_text(encoding="utf-8").splitlines()
+    assert lines[:2] == ["time,v", "2024-01-01 00:00:00,1"]
+
+
+def test_steps_of_older_projects_keep_the_index(session: Session, tmp_path: pathlib.Path) -> None:
+    """Their params do not name the option: the table must not change."""
+    pd.DataFrame({"v": [1]}, index=pd.Index(["a"], name="k")).to_parquet(tmp_path / "x.parquet")
+    frame = compute(session, sources.ReadParquet.record(path=str(tmp_path / "x.parquet")))
+    assert list(frame.columns) == ["v"]
+    assert frame.index.tolist() == ["a"]

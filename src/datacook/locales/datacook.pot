@@ -3195,6 +3195,16 @@ msgstr ""
 msgid "Parquet file"
 msgstr ""
 
+#: datacook/engine/ops/sources.py:743
+msgid "Index as columns"
+msgstr ""
+
+#: datacook/engine/ops/sources.py:745
+msgid ""
+"Turn the index stored in the file (often the time) into ordinary columns: "
+"steps and exports use columns only."
+msgstr ""
+
 #: datacook/engine/formats.py:318 datacook/engine/ops/sources.py:747
 msgid "Engine"
 msgstr ""

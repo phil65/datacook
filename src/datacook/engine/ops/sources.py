@@ -727,7 +727,85 @@ class ReadCsv(ReadOp):
         return cls._nrows_head(params, n)
 
 
-class ReadParquet(ReadOp):
+_RESET_INDEX = ".reset_index()"
+
+
+def _reset_index_field() -> Any:
+    return Field(
+        False,
+        title=N_("Index as columns"),
+        description=N_(
+            "Turn the index stored in the file (often the time) into ordinary columns: steps"
+            " and exports use columns only."
+        ),
+        json_schema_extra={"section": base.MORE_OPTIONS},
+    )
+
+
+class _FrameFileOp(ReadOp):
+    """Files that store pandas' index beside the columns (Parquet, Feather)."""
+
+    index_with_columns: ClassVar[bool] = True
+    """Whether pandas reads the index along with a selection of columns. If not, the
+    selection of a step that wants the index comes after reading."""
+
+    @classmethod
+    def _select_later(cls, params: Any) -> bool:
+        return params.reset_index and params.columns is not None and not cls.index_with_columns
+
+    @classmethod
+    def call_args(cls, params: Any) -> tuple[list[Any], dict[str, Any]]:
+        args, kwargs = super().call_args(params)
+        kwargs.pop("reset_index", None)
+        if cls._select_later(params):
+            del kwargs["columns"]
+        return args, kwargs
+
+    @classmethod
+    def params_from_call(cls, args: list[Any], kwargs: dict[str, Any]) -> base.Params | None:
+        return None if "reset_index" in kwargs else super().params_from_call(args, kwargs)
+
+    @classmethod
+    def finish(cls, params: Any, result: Any) -> Any:
+        if not params.reset_index:
+            return result
+        result = result.reset_index()
+        return result[params.columns] if cls._select_later(params) else result
+
+    @classmethod
+    def to_code(cls, params: Any, inputs: Sequence[str], output: str) -> str:
+        code = super().to_code(params, inputs, output)
+        if params.reset_index:
+            code += _RESET_INDEX
+        if cls._select_later(params):
+            code += f"[{base.literal(params.columns)}]"
+        return code
+
+    @classmethod
+    def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
+        assign = base.assignment(stmt)
+        if assign is None:
+            return None
+        output, value = assign
+        update: dict[str, Any] = {"reset_index": True}
+        if isinstance(value, ast.Subscript) and isinstance(value.slice, ast.List):
+            try:
+                update["columns"] = base.literal_value(value.slice)
+            except ValueError:
+                return None
+            value = value.value
+        read = base.strip_tail(value, _RESET_INDEX)
+        if read is None:
+            return super().from_code(stmt, bound)
+        plain = ast.Assign(targets=[ast.Name(id=output, ctx=ast.Store())], value=read)
+        match = super().from_code(plain, bound)
+        if match is None:
+            return None
+        params = cls.Params(**{**match.params.model_dump(), **update})
+        return series.confirm(cls, params, (), output, stmt)
+
+
+class ReadParquet(_FrameFileOp):
     id = "read_parquet"
     format_id = "parquet"
     title = _("Parquet file")
@@ -750,6 +828,7 @@ class ReadParquet(ReadOp):
             description=N_("Parquet reader library."),
             json_schema_extra={"choices": _PARQUET_ENGINES, "section": base.MORE_OPTIONS},
         )
+        reset_index: bool = _reset_index_field()
 
         @field_validator("columns", mode="before")
         @classmethod
@@ -779,12 +858,13 @@ class ReadParquet(ReadOp):
         return cls._call_on(params, buffer)
 
 
-class ReadFeather(ReadOp):
+class ReadFeather(_FrameFileOp):
     id = "read_feather"
     format_id = "feather"
     title = _("Feather / Arrow IPC file")
     description = _("Read an Arrow IPC (Feather v2) file.")
     function = "pd.read_feather"
+    index_with_columns = False
     extensions = (".feather", ".arrow", ".ipc")
 
     class Params(base.Params):
@@ -802,6 +882,7 @@ class ReadFeather(ReadOp):
             description=N_("Parallelise reading across CPU threads."),
             json_schema_extra={"section": base.MORE_OPTIONS},
         )
+        reset_index: bool = _reset_index_field()
 
         @field_validator("columns", mode="before")
         @classmethod
