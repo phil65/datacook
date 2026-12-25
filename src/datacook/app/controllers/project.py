@@ -36,7 +36,6 @@ the controller without modal dialogs.
 
 import pathlib
 from typing import TYPE_CHECKING, Any, Literal, cast
-lazy import json
 lazy import uuid
 
 from prettyqt.qt import QtCore, QtGui, QtWidgets
@@ -224,7 +223,7 @@ class ProjectController(QtCore.QObject):
         """
         registry = self.app.session.registry
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = project.read(path)
             with Session(registry=registry) as scratch:
                 converted = project.from_dict(scratch, data)
                 return data, trust.session_code_steps(scratch.nodes(), registry), converted

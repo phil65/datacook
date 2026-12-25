@@ -21,7 +21,6 @@ calling worker thread. Tree changes go through the backend:
 from dataclasses import dataclass
 import threading
 from typing import TYPE_CHECKING
-lazy import json
 lazy import pathlib
 
 from datacook.engine import project, trust
@@ -197,7 +196,7 @@ class HeadlessBackend(Backend):
 
         `run_code`: the user started the server with `--trust-project-code` for this file.
         """
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = project.read(path)
         registry = self.session.registry
         with Session(registry=registry) as scratch:  # a broken file leaves the tree alone
             converted = project.from_dict(scratch, data)

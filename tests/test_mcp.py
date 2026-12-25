@@ -528,6 +528,14 @@ async def test_project_code_stays_blocked(tmp_path: pathlib.Path) -> None:
     backend.session.close()
 
 
+async def test_deeply_nested_project_is_a_tool_error(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "deep.datacook"
+    path.write_text("[" * 100_000 + "]" * 100_000)
+    async with Client(create_server(HeadlessBackend())) as client:
+        with pytest.raises(ToolError, match=r"Cannot open .* not a DataCook project"):
+            await client.call_tool("open", {"path": str(path)})
+
+
 async def test_trusted_project_code_runs(tmp_path: pathlib.Path) -> None:
     marker = tmp_path / "ran"
     path = _code_project(tmp_path / "mine.datacook", marker)
