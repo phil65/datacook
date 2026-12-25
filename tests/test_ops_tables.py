@@ -14,6 +14,7 @@ import pytest
 from datacook.engine import Session, default_ops, formats, parser
 from datacook.engine.ops import (
     OpError,
+    categorical,
     columns,
     groups,
     missing,
@@ -245,3 +246,36 @@ def test_decimals_are_filled_with_values_they_can_hold() -> None:
 def test_other_columns_next_to_decimals_can_be_described() -> None:
     described = _run(stats.Describe.record(columns=["n"]), _prices(2))
     assert described["n"].tolist()[:2] == [4, 2.5]
+
+
+# --- categories that are no text ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("column", "old"),
+    [
+        (pd.array([1, 2, 1, None], dtype="int64[pyarrow]"), "1"),
+        ([True, False, True, True], "True"),
+        ([1.5, 2.5, 1.5, None], "1.5"),
+        (pd.cut([1, 2, 1, 1], [0, 1.5, 2]), "(0.0, 1.5]"),
+    ],
+    ids=["int", "bool", "float", "bins"],
+)
+def test_rename_categories_that_are_no_text(column: object, old: str) -> None:
+    table = pd.DataFrame({"c": column})
+    table["c"] = table["c"].astype("category")
+    rename = categorical.RenameCategories.record(column="c", new_categories={old: "new"})
+    with pytest.raises(OpError, match=r"'c' are no text .*text and then to category"):
+        categorical.RenameCategories.apply(rename.params, table)
+    for dtype in ("string[pyarrow]", "category"):
+        table = _run(columns.ChangeDtypes.record(dtype={"c": dtype}), table)
+    assert _run(rename, table)["c"].iloc[0] == "new"
+
+
+def test_rename_some_text_categories() -> None:
+    """A name that this table does not have is no error: a recipe runs on many files."""
+    table = pd.DataFrame({"c": ["a", "b"], "empty": [None, None]}, dtype="category")
+    rename = categorical.RenameCategories.record(column="c", new_categories={"a": "A", "z": "Z"})
+    assert _run(rename, table)["c"].tolist() == ["A", "b"]
+    empty = categorical.RenameCategories.record(column="empty", new_categories={"a": "A"})
+    assert _run(empty, table)["empty"].isna().all()

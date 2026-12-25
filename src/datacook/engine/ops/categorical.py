@@ -6,13 +6,19 @@ no `.cat` accessor: convert them to `category` first. Every op works on one colu
 replaces it in place: `df = df.assign(c=df["c"].cat.add_categories(["x"]))`.
 """
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import Field
 
 from datacook.engine import categories
 from datacook.engine.ops import base, series
 from datacook.i18n import N_, _
+
+
+if TYPE_CHECKING:
+    import pandas as pd
+
+    from datacook.engine.frames import Frame
 
 
 type Scalar = bool | int | float | str
@@ -67,6 +73,20 @@ class RenameCategories(_CategoryOp):
     class Params(base.Params):
         column: str = _column()
         new_categories: dict[str, Scalar] = Field(title=N_("New names"), min_length=1)
+
+    @classmethod
+    def series(cls, params: Params, frame: Frame, column: str) -> pd.Series:
+        """Refuses categories that are no text: pandas ignores names it does not find."""
+        found = frame[column].cat.categories
+        if len(found) and not any(isinstance(value, str) for value in found):
+            shown = ", ".join(map(str, found[:3])) + (", ..." if len(found) > 3 else "")  # noqa: PLR2004
+            msg = (
+                f"the categories of {column!r} are no text ({shown}: {found.dtype}), so no old"
+                " name can match. Convert the column to text and then to category first"
+                " (Change data type)"
+            )
+            raise base.OpError(msg)
+        return super().series(params, frame, column)
 
 
 class ReorderCategories(_CategoryOp):
