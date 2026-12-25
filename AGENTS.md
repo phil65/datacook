@@ -36,7 +36,8 @@ feature without a row saying where it went or which owner decision dropped it. O
     output)`, `from_code(stmt, bound)`; metadata `id`, `title`, `description`, `category`,
     `icon`, `n_inputs` (+ `variadic`: that many or more, concat), `imports`,
     `requires`/`extra`), frozen pydantic `Params`, `OpRecord`
-    (op id + params: what nodes and project files store). `CallOp` derives all three from
+    (op id + params: what nodes and project files store; `Op.upgrade_params` takes params older
+    versions saved, when a new check would refuse them). `CallOp` derives all three from
     one pandas call declaration (`method` or `function`, `positional`, `always`, `fixed`,
     `then` = a fixed tail like `.reset_index()` with `finish()` doing it in `apply`), so
     apply and generated code cannot drift. Per-column ops: `ops/series.py` (below).

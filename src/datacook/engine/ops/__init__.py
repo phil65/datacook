@@ -22,7 +22,10 @@ def record_from_json(
 ) -> OpRecord:
     registry = registry if registry is not None else default_ops()
     op = registry[data["op"]]
-    return OpRecord(op.id, op.Params.model_validate(data.get("params", {})))
+    params = data.get("params", {})
+    if isinstance(params, dict):  # else: refused by the model
+        params = op.upgrade_params(params)
+    return OpRecord(op.id, op.Params.model_validate(params))
 
 
 __all__ = [

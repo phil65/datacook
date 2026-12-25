@@ -13,7 +13,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from datacook.engine import Session, files, parser, probe
+from datacook.engine import Session, files, parser, probe, project
 from datacook.engine.formats import FormatRegistry
 from datacook.engine.ops import (
     OpRecord,
@@ -463,7 +463,7 @@ def test_merge_with_keys_that_are_all_missing() -> None:
     assert result["b"].isna().all()
 
 
-# --- the index in Parquet and Feather files --------------------------------------------------
+# --- the index in Parquet and Feather files -----------------------------------------------
 
 
 def opened(session: Session, path: pathlib.Path) -> pd.DataFrame:
@@ -536,7 +536,7 @@ def test_steps_of_older_projects_keep_the_index(session: Session, tmp_path: path
     assert frame.index.tolist() == ["a"]
 
 
-# --- categories in Parquet and Feather files -------------------------------------------------
+# --- categories in Parquet and Feather files ----------------------------------------------
 
 
 @pytest.mark.parametrize("suffix", [".parquet", ".feather"])
@@ -586,7 +586,7 @@ def test_categories_in_the_index_and_in_other_backends(
         sources.ReadParquet.Params(path=str(path), engine="fastparquet", categories=True)
 
 
-# --- column names ------------------------------------------------------------------------------
+# --- column names -------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("name", ["years.xlsx", "years.json", "split.json"])
@@ -626,7 +626,7 @@ def test_scripts_of_older_versions_read_excel_and_json(session: Session) -> None
     assert "rename" not in sources.ReadExcel.to_code(named, [], "df")
 
 
-# --- options from the extension ------------------------------------------------------------------
+# --- options from the extension -----------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -651,3 +651,32 @@ def test_exports_follow_the_extension(
     write(session, frame, tmp_path / f"{name}.gz", **options)
     zipped = gzip.decompress((tmp_path / f"{name}.gz").read_bytes()).decode()
     assert zipped.replace("\r\n", "\n") == text
+
+
+# --- files of older versions --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("op", ["groupby_aggregate", "resample"])
+def test_projects_with_two_aggregations_of_one_name_open(session: Session, op: str) -> None:
+    """Version 2.15.0 saved them; the second one won, in the place of the first."""
+    total = {"func": "sum", "name": "total"}
+    aggregations = [
+        {"column": "v", **total},
+        {"column": "v", "func": "max", "name": None},
+        {"column": "w", **total},
+    ]
+    keys = {"by": ["k"]} if op == "groupby_aggregate" else {"time_column": "t", "rule": "1D"}
+    data = {"k": ["x", "x"], "v": [1, 2], "w": [4, 5]}
+    step = {"id": "b", "op": op, "params": {**keys, "aggregations": aggregations}}
+    source = {"id": "a", "op": "inline_data", "params": {"data": data}, "parents": []}
+    nodes = [source, {**step, "parents": ["a"]}]
+    project.from_dict(session, {"format": project.FORMAT, "version": 1, "nodes": nodes})
+    params: Any = session["b"].record.params
+    assert [(a.output_name, a.column) for a in params.aggregations] == [
+        ("total", "w"),
+        ("v_max", "v"),
+    ]
+    if op == "groupby_aggregate":
+        assert session.materialize("b").to_dict("list") == {"k": ["x"], "total": [9], "v_max": [2]}
+    with pytest.raises(ValueError, match="same result name"):  # new steps: still refused
+        session.registry[op].record(**keys, aggregations=aggregations)

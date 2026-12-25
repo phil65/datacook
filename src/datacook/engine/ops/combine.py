@@ -343,6 +343,24 @@ def validate_aggregation_names(aggregations: list[Aggregation]) -> list[Aggregat
     return aggregations
 
 
+def last_of_each_name(params: Mapping[str, Any]) -> Mapping[str, Any]:
+    """`params` of a file without aggregations whose result a later one replaced.
+
+    Up to version 2.15.0 two aggregations could have the same result name: the second one won,
+    in the place of the first.
+    """
+    aggregations = params.get("aggregations")
+    if not isinstance(aggregations, list):
+        return params
+    named: dict[str, Any] = {}
+    for item in aggregations:
+        try:
+            named[Aggregation.model_validate(item).output_name] = item
+        except ValueError:
+            return params  # refused as it is
+    return {**params, "aggregations": list(named.values())}
+
+
 class GroupByAggregate(base.Op):
     id = "groupby_aggregate"
     title = _("Group and aggregate")
@@ -362,6 +380,10 @@ class GroupByAggregate(base.Op):
         @classmethod
         def _unique_aggregation_names(cls, aggregations: list[Aggregation]) -> list[Aggregation]:
             return validate_aggregation_names(aggregations)
+
+    @classmethod
+    def upgrade_params(cls, params: Mapping[str, Any]) -> Mapping[str, Any]:
+        return last_of_each_name(params)
 
     @classmethod
     def _named(cls, params: Params) -> dict[str, tuple[str, str]]:

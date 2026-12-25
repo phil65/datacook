@@ -117,6 +117,15 @@ class Op:
         """
         return None
 
+    @classmethod
+    def upgrade_params(cls, params: Mapping[str, Any]) -> Mapping[str, Any]:
+        """The params of a step in a project or recipe file, as this version takes them.
+
+        For params that an older version accepted and saved: the step must open and give the
+        same result. Everything else is left as it is (and refused if it is invalid).
+        """
+        return params
+
     # --- code ------------------------------------------------------------------------
     @classmethod
     def to_code(cls, params: Any, inputs: Sequence[str], output: str) -> str:

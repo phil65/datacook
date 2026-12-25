@@ -17,6 +17,7 @@ from datacook.engine.ops import base, series, values
 from datacook.engine.ops.combine import (
     Aggregation,
     apply_named_agg,
+    last_of_each_name,
     named_agg_code,
     result_rename,
     validate_aggregation_names,
@@ -142,6 +143,10 @@ class Resample(base.Op):
         @classmethod
         def _unique_aggregation_names(cls, aggregations: list[Aggregation]) -> list[Aggregation]:
             return validate_aggregation_names(aggregations)
+
+    @classmethod
+    def upgrade_params(cls, params: Mapping[str, Any]) -> Mapping[str, Any]:
+        return last_of_each_name(params)
 
     @classmethod
     def _options(cls, params: Params) -> dict[str, Any]:
