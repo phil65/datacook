@@ -178,3 +178,126 @@ def test_stops_with_the_app(qapp, qtbot) -> None:
     assert server.running
     win.close()
     assert not server.running
+
+
+def test_agent_server_starts_without_console_streams(
+    window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#140: GUI launches without stdout/stderr (pythonw.exe) still start uvicorn cleanly."""
+    import sys
+
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+    server = indicator(window).server
+    server.start()
+    try:
+        assert server.running
+    finally:
+        server.stop()
+
+
+def test_agent_save_to_other_project_path_keeps_open_project_and_dirty_state(
+    window: MainWindow, qtbot, tmp_path: pathlib.Path
+) -> None:
+    """#144 & #152: agent save writes a copy without switching the open project."""
+    from datacook.engine import Session, project as project_files
+    from datacook.engine.ops import rows, sources
+
+    app = window.app
+    mine = tmp_path / "mine.datacook"
+    agent_copy = tmp_path / "agent.datacook"
+    root = app.commands.add_node(sources.InlineData.record(data={"a": [3, 1, 2]}))
+    app.state.current = root
+    assert window.project.save_as(mine)
+    app.commands.add_node(rows.SortRows.record(by=["a"]), [root])  # unsaved work
+    assert window.project.dirty
+
+    server = indicator(window).server
+    server.start()
+    try:
+
+        async def work(client: Client) -> dict:
+            tools = {t.name: t.annotations for t in await client.list_tools()}
+            saved = await client.call_tool("save", {"path": str(agent_copy)})
+            return {"save_ann": tools["save"], "saved": saved.structured_content}
+
+        out = run_agent(qtbot, server, work)
+        # #152: save is declared destructive
+        assert out["save_ann"].destructive_hint is True
+        # #144: open project path, dirty state, and recent files are untouched
+        assert window.project.path == mine
+        assert window.project.dirty is True
+        assert str(agent_copy) not in app.state.settings.recent_files
+        assert agent_copy.exists()
+        with Session() as s:
+            project_files.load(s, agent_copy)
+            assert len(s) == 2
+        with Session() as s:
+            project_files.load(s, mine)
+            assert len(s) == 1
+    finally:
+        server.stop()
+
+
+@pytest.mark.parametrize("phase", ["adding", "computing", "committing"])
+def test_batch_timeout_never_leaves_duplicate_or_non_undoable_steps(
+    window: MainWindow, qtbot, monkeypatch: pytest.MonkeyPatch, phase: str
+) -> None:
+    """#153: busy GUI during add/compute/commit never duplicates steps or skips undo history."""
+    import time
+
+    from datacook.app import agentserver
+    from datacook.engine.edits import AddStep
+    from datacook.mcp.tools import Tools
+
+    monkeypatch.setattr(agentserver, "CALL_TIMEOUT", 0.3)
+    app = window.app
+    server = indicator(window).server
+    server.start()
+    steps = [{"op": "inline_data", "params": {"data": {"a": [1, 2]}}, "name": "raw"}]
+
+    def slow_once(target: Any, attr: str) -> None:
+        orig = getattr(target, attr)
+
+        def wrapped(*args: Any, **kwargs: Any) -> Any:
+            setattr(target, attr, orig)
+            res = orig(*args, **kwargs)
+            time.sleep(0.6)
+            return res
+
+        monkeypatch.setattr(target, attr, wrapped)
+
+    if phase == "adding":
+        slow_once(AddStep, "apply")
+    elif phase == "committing":
+        slow_once(app.commands, "push_applied")
+    elif phase == "computing":
+        orig_check = Tools._check
+
+        def busy_check(self: Any, planned: Any) -> Any:
+            monkeypatch.setattr(Tools, "_check", orig_check)
+            app.bridge.post(time.sleep, 0.6)
+            time.sleep(0.05)
+            return orig_check(self, planned)
+
+        monkeypatch.setattr(Tools, "_check", busy_check)
+
+    try:
+
+        async def work(client: Client) -> None:
+            for _ in range(4):
+                r = await client.call_tool("batch", {"steps": steps}, raise_on_error=False)
+                if not r.is_error:
+                    return
+                await asyncio.sleep(0.5)
+            pytest.fail("agent batch never succeeded after retry")
+
+        run_agent(qtbot, server, work)
+        qtbot.wait(50)
+        assert [n.name for n in app.session.nodes()] == ["raw"]
+        stack = app.commands.undo_stack
+        assert stack.count() == 1
+        stack.undo()
+        assert list(app.session.nodes()) == []
+    finally:
+        server.stop()

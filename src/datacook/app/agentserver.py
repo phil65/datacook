@@ -89,6 +89,9 @@ class AppBackend(Backend):
         """Called on the GUI thread with each committed batch and its undo command."""
         self._console: AgentConsole | None = None
         self._console_lock = threading.Lock()
+        self._pending: set[concurrent.futures.Future[Any]] = set()
+        self._pending_lock = threading.Lock()
+        self._closed = False
 
     def console(self) -> AgentConsole | None:
         """The Console dock (None if the window has none or the extra is missing)."""
@@ -104,6 +107,11 @@ class AppBackend(Backend):
             return self._console
 
     def close(self) -> None:
+        with self._pending_lock:
+            self._closed = True
+            pending = list(self._pending)
+        for future in pending:
+            future.cancel()
         with self._console_lock:
             console = self._console
         if console is not None:
@@ -112,6 +120,10 @@ class AppBackend(Backend):
     @property
     def allow_code(self) -> bool:
         return self.app.state.settings.agent_code
+
+    def post(self, fn: Callable[[], object]) -> None:
+        """Queue `fn` for the GUI thread without waiting (revert after a timed-out call)."""
+        self.app.bridge.post(fn)
 
     def call[T](self, fn: Callable[[], T]) -> T:
         if QtCore.QThread.currentThread() is self.app.thread():
@@ -126,13 +138,25 @@ class AppBackend(Backend):
             except BaseException as e:  # noqa: BLE001 - handed to the waiting thread
                 future.set_exception(e)
 
-        self.app.bridge.post(run)
+        with self._pending_lock:
+            if self._closed:
+                msg = "DataCook is closing"
+                raise RuntimeError(msg)
+            self._pending.add(future)
         try:
-            return future.result(timeout=CALL_TIMEOUT)
-        except concurrent.futures.TimeoutError:
-            future.cancel()
-            msg = "DataCook is busy (a dialog is open?): try again"
-            raise TimeoutError(msg) from None
+            self.app.bridge.post(run)
+            try:
+                return future.result(timeout=CALL_TIMEOUT)
+            except concurrent.futures.TimeoutError:
+                if not future.cancel():
+                    # `run()` already started on the GUI thread: cancelling has no effect,
+                    # so wait for its outcome instead of reporting failure while it runs.
+                    return future.result()
+                msg = "DataCook is busy (a dialog is open?): try again"
+                raise TimeoutError(msg) from None
+        finally:
+            with self._pending_lock:
+                self._pending.discard(future)
 
     def commit(self, applied: Sequence[Edit], label: str) -> None:
         """One undo step, unless the user removed every step of the batch meanwhile."""
@@ -205,8 +229,9 @@ class AppBackend(Backend):
 
     def save_project(self, path: pathlib.Path) -> None:
         project = self.window.project
+        current = getattr(project, "path", None)
         save_as = getattr(project, "save_as", None)
-        if save_as is None:
+        if save_as is None or (current is not None and current.resolve() != path.resolve()):
             super().save_project(path)
             return
         if not self.call(lambda: save_as(path)):
@@ -314,28 +339,33 @@ class AgentServer(QtCore.QObject):
             host_origin_protection=True,
             allowed_hosts=[HOST, "localhost"],
         )
-        sock = bind(self.app.state.settings.agent_port)
-        self.port = sock.getsockname()[1]
         config = uvicorn.Config(
             TokenGuard(asgi, self.token),
             lifespan="on",
+            log_config=None,
             log_level="warning",
             access_log=False,
             timeout_graceful_shutdown=GRACEFUL_TIMEOUT,
         )
         server = uvicorn.Server(config)
-        self._server = server
+        sock = bind(self.app.state.settings.agent_port)
+        try:
+            self.port = sock.getsockname()[1]
+            self._server = server
 
-        def serve() -> None:
-            try:
-                asyncio.run(server.serve(sockets=[sock]))
-            except Exception:
-                logger.exception("agent server stopped")
-            finally:
-                sock.close()
+            def serve() -> None:
+                try:
+                    asyncio.run(server.serve(sockets=[sock]))
+                except Exception:
+                    logger.exception("agent server stopped")
+                finally:
+                    sock.close()
 
-        self._thread = threading.Thread(target=serve, name="datacook-agents", daemon=True)
-        self._thread.start()
+            self._thread = threading.Thread(target=serve, name="datacook-agents", daemon=True)
+            self._thread.start()
+        except BaseException:
+            sock.close()
+            raise
         deadline = QtCore.QDeadlineTimer(int(START_TIMEOUT * 1000))
         while not server.started and self._thread.is_alive() and not deadline.hasExpired():
             self._thread.join(0.02)
@@ -512,7 +542,8 @@ def start(server: AgentServer) -> bool:
         msg = _("Serving to agents needs the extra 'mcp' (datacook-app[mcp]): {error}")
         server.app.notify(str(msg).format(error=e), "error")
         return False
-    except OSError as e:
+    except Exception as e:
+        logger.exception("cannot start agent server")
         msg = _("Cannot serve to agents: {error}")
         server.app.notify(str(msg).format(error=e), "error")
         return False
