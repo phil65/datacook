@@ -176,6 +176,10 @@ class LinePlot(PlotKind):
             return self
 
     @classmethod
+    def accepts(cls, dtype: str) -> bool:
+        return dtype_kind(dtype) != "other" and not is_bool(dtype)
+
+    @classmethod
     def prepare(cls, params: Params, source: PlotSource, view: View) -> PlotData:
         if params.x is None:
             x, x_kind = source.row_numbers(), "number"
@@ -183,6 +187,10 @@ class LinePlot(PlotKind):
         else:
             x, x_kind = source.values(params.x)
             x_bounds = source.range(params.x)
+        for column in params.y:
+            if is_bool(str(source.frame[column].dtype)):
+                msg = f"{column!r} is boolean: use a bar chart for its counts"
+                raise TypeError(msg)
         if params.color is not None:
             ordered = source.is_sorted(params.x)
             return cls._prepare_groups(params, source, view, x, x_kind, x_bounds, ordered)
@@ -192,8 +200,13 @@ class LinePlot(PlotKind):
         methods = set()
         shown = 0
         strided = _Strided()
+        y_kinds: set[AxisKind] = set()
         for column in params.y:
-            y, _kind = source.values(column)
+            y, col_kind = source.values(column)
+            y_kinds.add(col_kind)
+            if len(y_kinds) > 1:
+                msg = "cannot combine numeric and date / time columns on the y axis"
+                raise TypeError(msg)
             if raw:  # the GPU renderer draws every row: no copies, the memoized columns
                 red = reduce.Reduced(x, y, len(x))
             elif ordered:
@@ -204,11 +217,13 @@ class LinePlot(PlotKind):
             shown += len(red.x)
             strided.add(red)
             layers.append(XYLayer(column, red.x, red.y, "line"))
+        y_kind: AxisKind = next(iter(y_kinds))
         return PlotData(
             tuple(layers),
             x_label=params.x or str(_("row")),
             y_label=", ".join(params.y),
             x_kind=x_kind,
+            y_kind=y_kind,
             x_bounds=_expand(x_bounds),
             y_bounds=_expand(_union([source.range(c) for c in params.y])),
             rows=source.rows,
@@ -239,7 +254,7 @@ class LinePlot(PlotKind):
         assert params.color is not None
         groups = source.groups(params.color, params.groups)
         column = params.y[0]
-        y, _kind = source.values(column)
+        y, y_kind = source.values(column)
         start, stop = 0, len(x)
         if ordered and view.x_range is not None:
             start = int(np.searchsorted(x, view.x_range[0], side="left"))
@@ -282,6 +297,7 @@ class LinePlot(PlotKind):
             x_label=params.x or str(_("row")),
             y_label=column,
             x_kind=x_kind,
+            y_kind=y_kind,
             x_bounds=_expand(x_bounds),
             y_bounds=_expand(source.range(column)),
             rows=source.rows,
@@ -311,8 +327,9 @@ class LinePlot(PlotKind):
 
     @classmethod
     def defaults(cls, columns: Sequence[tuple[str, str]], selected: str | None) -> dict[str, Any]:
-        x = pick(columns, "time")
-        y = pick(columns, "number", prefer=selected, skip=[x] if x else ())
+        non_bool = [(name, dtype) for name, dtype in columns if not is_bool(dtype)]
+        x = pick(non_bool, "time")
+        y = pick(non_bool, "number", prefer=selected, skip=[x] if x else ())
         return {k: v for k, v in {"x": x, "y": [y] if y else None}.items() if v is not None}
 
 
@@ -371,11 +388,19 @@ class ScatterPlot(PlotKind):
         groups: int = _groups_field()
 
     @classmethod
+    def accepts(cls, dtype: str) -> bool:
+        return dtype_kind(dtype) != "other" and not is_bool(dtype)
+
+    @classmethod
     def prepare(cls, params: Params, source: PlotSource, view: View) -> PlotData:
+        for column in (params.x, params.y):
+            if is_bool(str(source.frame[column].dtype)):
+                msg = f"{column!r} is boolean: use a bar chart for its counts"
+                raise TypeError(msg)
         if params.color is not None:
             return cls._prepare_groups(params, source, view)
         x, x_kind = source.values(params.x)
-        y, _kind = source.values(params.y)
+        y, y_kind = source.values(params.y)
         x_bounds = _expand(source.range(params.x))
         y_bounds = _expand(source.range(params.y))
         x_range = view.x_range or x_bounds
@@ -405,6 +430,7 @@ class ScatterPlot(PlotKind):
             x_label=params.x,
             y_label=params.y,
             x_kind=x_kind,
+            y_kind=y_kind,
             x_bounds=x_bounds,
             y_bounds=y_bounds,
             rows=source.rows,
@@ -418,7 +444,7 @@ class ScatterPlot(PlotKind):
         """Markers per colour group, or one coloured points-per-pixel image."""
         assert params.color is not None
         x, x_kind = source.values(params.x)
-        y, _kind = source.values(params.y)
+        y, y_kind = source.values(params.y)
         groups = source.groups(params.color, params.groups)
         x_bounds = _expand(source.range(params.x))
         y_bounds = _expand(source.range(params.y))
@@ -460,6 +486,7 @@ class ScatterPlot(PlotKind):
             x_label=params.x,
             y_label=params.y,
             x_kind=x_kind,
+            y_kind=y_kind,
             x_bounds=x_bounds,
             y_bounds=y_bounds,
             rows=source.rows,
@@ -479,8 +506,9 @@ class ScatterPlot(PlotKind):
 
     @classmethod
     def defaults(cls, columns: Sequence[tuple[str, str]], selected: str | None) -> dict[str, Any]:
-        y = pick(columns, "number", prefer=selected)
-        x = pick(columns, "number", skip=[y] if y else ()) or pick(columns, "time")
+        non_bool = [(name, dtype) for name, dtype in columns if not is_bool(dtype)]
+        y = pick(non_bool, "number", prefer=selected)
+        x = pick(non_bool, "number", skip=[y] if y else ()) or pick(non_bool, "time")
         return {k: v for k, v in {"x": x, "y": y}.items() if v is not None}
 
 
@@ -524,7 +552,7 @@ class HistogramPlot(PlotKind):
 
     @classmethod
     def to_code(cls, params: Params, var: str) -> str:
-        return _figure(f"{var}[{literal(params.column)}].plot.hist(bins={params.bins}, ax=ax)")
+        return _figure(f"ax.hist({var}[{literal(params.column)}].dropna(), bins={params.bins})")
 
     @classmethod
     def defaults(cls, columns: Sequence[tuple[str, str]], selected: str | None) -> dict[str, Any]:
@@ -568,6 +596,14 @@ class BarPlot(PlotKind):
 
     @classmethod
     def prepare(cls, params: Params, source: PlotSource, view: View) -> PlotData:
+        if params.y is not None and params.agg != "count":
+            dtype = str(source.frame[params.y].dtype)
+            if dtype_kind(dtype) == "time":
+                msg = f"{params.y!r} is date / time: only 'count' is supported for bar charts"
+                raise TypeError(msg)
+            if params.agg in {"min", "max"} and is_bool(dtype):
+                msg = f"{params.y!r} is boolean: use 'count', 'sum' or 'mean'"
+                raise TypeError(msg)
         labels, heights = frames.category_values(
             source.frame, params.x, params.y, params.agg, params.top, params.order
         )
@@ -685,13 +721,16 @@ class BoxPlot(PlotKind):
     def to_code(cls, params: Params, var: str) -> str:
         column = literal(params.column)
         if params.by is None:
-            call = f"ax.boxplot([{var}[{column}].dropna()], tick_labels=[{column}])"
+            call = f"ax.boxplot([{var}[{column}].dropna().astype(float)], tick_labels=[{column}])"
             return _figure(call)
         by = literal(params.by)
         return "\n".join([
             "fig, ax = plt.subplots()",
             f"top = {var}[{by}].value_counts().index[:{params.groups}]",
-            f"boxes = [{var}.loc[{var}[{by}].isin([name]), {column}].dropna() for name in top]",
+            (
+                f"boxes = [{var}.loc[{var}[{by}].isin([name]), {column}].dropna().astype(float)"
+                " for name in top]"
+            ),
             "ax.boxplot(boxes, tick_labels=[str(name) for name in top])",
         ])
 
@@ -743,6 +782,11 @@ class HeatmapPlot(PlotKind):
         Same result as the generated `groupby([y, x])...unstack()`: axes sorted like
         `groupby` sorts keys, only values that have rows in some cell, NaN for empty cells.
         """
+        if params.value is not None and params.agg != "count":
+            dtype = str(source.frame[params.value].dtype)
+            if dtype_kind(dtype) == "time":
+                msg = f"{params.value!r} is date / time: only 'count' is supported for heatmaps"
+                raise TypeError(msg)
         xg = source.groups(params.x, params.top)
         yg = source.groups(params.y, params.top)
         nx, ny = len(xg.labels), len(yg.labels)

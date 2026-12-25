@@ -429,7 +429,7 @@ GOLDEN = [
     (LinePlot.record(y=["v"]), 'df.plot.line(y=["v"], use_index=False, ax=ax)'),
     (LinePlot.record(x="t", y=["v", "w"]), 'df.plot.line(x="t", y=["v", "w"], ax=ax)'),
     (ScatterPlot.record(x="v", y="w"), 'df.plot.scatter(x="v", y="w", s=2, ax=ax)'),
-    (HistogramPlot.record(column="w", bins=20), 'df["w"].plot.hist(bins=20, ax=ax)'),
+    (HistogramPlot.record(column="w", bins=20), 'ax.hist(df["w"].dropna(), bins=20)'),
     (BarPlot.record(x="g"), 'df["g"].value_counts().head(30).plot.bar(ax=ax)'),
     (
         BarPlot.record(x="g", y="v", agg="mean", top=2, order="label"),
@@ -464,7 +464,6 @@ def _run_code(record: PlotRecord, frame: pd.DataFrame) -> tuple[Any, str, dict[s
 @pytest.mark.parametrize(
     "record",
     [
-        HistogramPlot.record(column="w", bins=13),
         BarPlot.record(x="g"),
         BarPlot.record(x="g", y="w", agg="max", top=2),
         BarPlot.record(x="g", y="v", agg="sum", order="label"),
@@ -478,16 +477,27 @@ def test_code_draws_what_prepare_computes(record: PlotRecord) -> None:
     prepared = default_plots()[record.plot_id].prepare(record.params, PlotSource(frame), View())
     layer = prepared.layers[0]
     assert kwargs["ax"] == "ax"
-    if isinstance(layer, BinsLayer):
-        assert kind == "hist"
-        counts, edges = np.histogram(data.dropna().to_numpy(float), bins=kwargs["bins"])
-        np.testing.assert_array_equal(layer.edges, edges)
-        np.testing.assert_array_equal(layer.heights, counts)
-    else:
-        assert isinstance(layer, CategoryLayer)
-        assert kind == "bar"
-        assert layer.labels == tuple(str(v) for v in data.index)
-        np.testing.assert_allclose(layer.heights, data.to_numpy(float))
+    assert isinstance(layer, CategoryLayer)
+    assert kind == "bar"
+    assert layer.labels == tuple(str(v) for v in data.index)
+    np.testing.assert_allclose(layer.heights, data.to_numpy(float))
+
+
+def test_histogram_code_draws_what_prepare_computes() -> None:
+    """Histogram code calls `ax.hist` on the dropped-null series with the same bins."""
+    frame = _frame()
+    record = HistogramPlot.record(column="w", bins=13)
+    hist_calls: list[tuple[Any, dict[str, Any]]] = []
+    fake_ax = SimpleNamespace(hist=lambda data, **kw: hist_calls.append((data, kw)))
+    fake_plt = SimpleNamespace(subplots=lambda: (None, fake_ax))
+    exec(plot_code(record, "df"), {"df": frame, "plt": fake_plt})
+    [(data, kwargs)] = hist_calls
+    prepared = HistogramPlot.prepare(record.params, PlotSource(frame), View())
+    layer = prepared.layers[0]
+    assert isinstance(layer, BinsLayer)
+    counts, edges = np.histogram(data.to_numpy(float), bins=kwargs["bins"])
+    np.testing.assert_array_equal(layer.edges, edges)
+    np.testing.assert_array_equal(layer.heights, counts)
 
 
 def test_line_and_scatter_code_plot_the_frame_columns() -> None:
@@ -546,5 +556,139 @@ def test_plot_script_follows_the_node_variable() -> None:
     lines = text.splitlines()
     assert "import matplotlib.pyplot as plt" in lines[: lines.index("") + 1]
     var = script.variables[root.id]
-    assert f'{var}["a"].plot.hist(bins=50, ax=ax)' in lines
+    assert f'ax.hist({var}["a"].dropna(), bins=50)' in lines
     assert lines[-1] == "plt.show()"
+
+
+# --- regression tests (#146, #147) -------------------------------------------------------
+
+
+def test_exported_plot_code_matches_prepare_for_dates_and_decimals() -> None:
+    """#146: histogram of dates/decimals and box plot of decimals run and draw bars/boxes."""
+    matplotlib = pytest.importorskip("matplotlib")
+    matplotlib.use("Agg")
+    import decimal
+
+    from matplotlib import pyplot as plt
+    import pyarrow as pa
+
+    from datacook.engine.plots.kinds import BoxPlot
+
+    df = pd.DataFrame({
+        "time": pd.array(
+            pd.date_range("2024-01-01", periods=40, freq="h"), dtype="timestamp[us][pyarrow]"
+        ),
+        "day": pd.array(
+            pd.date_range("2024-01-01", periods=40, freq="D").date, dtype=pd.ArrowDtype(pa.date32())
+        ),
+        "price": pd.array(
+            [decimal.Decimal(i) / 4 for i in range(40)], dtype=pd.ArrowDtype(pa.decimal128(10, 2))
+        ),
+        "g": pd.array(["a", "b"] * 20, dtype="string[pyarrow]"),
+    })
+    for col in ("time", "day", "price"):
+        record = HistogramPlot.record(column=col, bins=10)
+        ns: dict[str, Any] = {"df": df, "plt": plt}
+        exec(plot_code(record, "df"), ns)
+        try:
+            assert sum(p.get_height() for p in ns["ax"].patches) == 40
+        finally:
+            plt.close(ns["fig"])
+
+    for record in (BoxPlot.record(column="price"), BoxPlot.record(column="price", by="g")):
+        ns = {"df": df, "plt": plt}
+        exec(plot_code(record, "df"), ns)
+        try:
+            assert len(ns["ax"].lines) > 0
+        finally:
+            plt.close(ns["fig"])
+
+
+def test_plots_reject_boolean_columns_where_exported_code_fails() -> None:
+    """#146: line, scatter, and bar(min/max) reject booleans like histogram and box."""
+    df = pd.DataFrame({
+        "flag": pd.array([True, False, True, False], dtype="bool[pyarrow]"),
+        "num": pd.array([1, 2, 3, 4], dtype="int64[pyarrow]"),
+        "g": pd.array(["a", "a", "b", "b"], dtype="string[pyarrow]"),
+    })
+    src = PlotSource(df)
+    with pytest.raises(TypeError, match="'flag'"):
+        LinePlot.prepare(LinePlot.Params(y=["flag"]), src, View())
+    with pytest.raises(TypeError, match="'flag'"):
+        ScatterPlot.prepare(ScatterPlot.Params(x="flag", y="num"), src, View())
+    with pytest.raises(TypeError, match="'flag'"):
+        ScatterPlot.prepare(ScatterPlot.Params(x="num", y="flag"), src, View())
+    for agg in ("min", "max"):
+        with pytest.raises(TypeError, match="'flag'"):
+            BarPlot.prepare(BarPlot.Params(x="g", y="flag", agg=agg), src, View())
+    # count / sum / mean on boolean work in both prepare and generated code
+    for agg in ("count", "sum", "mean"):
+        data = BarPlot.prepare(BarPlot.Params(x="g", y="flag", agg=agg), src, View())
+        assert data.layers
+    assert not LinePlot.accepts("bool[pyarrow]")
+    assert not ScatterPlot.accepts("bool[pyarrow]")
+    cols = [("flag", "bool[pyarrow]"), ("v", "double[pyarrow]")]
+    assert LinePlot.defaults(cols, "flag") == {"y": ["v"]}
+    assert ScatterPlot.defaults(cols, "flag") == {"y": "v"}
+
+
+def test_time_on_y_axis_sets_y_kind_and_rejects_invalid_combinations() -> None:
+    """#147: line/scatter set y_kind='time'; mixed line y and non-count bar/heatmap raise."""
+    import pyarrow as pa
+
+    from datacook.engine.plots import image
+    from datacook.engine.plots.kinds import HeatmapPlot
+
+    t = pd.date_range("2024-01-01", periods=10, freq="D")
+    df = pd.DataFrame({
+        "row": pd.array(range(10), dtype="int64[pyarrow]"),
+        "ordered": pd.array(t, dtype="timestamp[us][pyarrow]"),
+        "day": pd.array(t.date, dtype=pd.ArrowDtype(pa.date32())),
+        "g": pd.array(["a", "b"] * 5, dtype="string[pyarrow]"),
+        "h": pd.array(["x", "y"] * 5, dtype="string[pyarrow]"),
+    })
+    src = PlotSource(df)
+
+    line = LinePlot.prepare(LinePlot.Params(y=["ordered"]), src, View())
+    assert line.x_kind == "number"
+    assert line.y_kind == "time"
+
+    grouped_line = LinePlot.prepare(LinePlot.Params(y=["ordered"], color="g"), src, View())
+    assert grouped_line.y_kind == "time"
+
+    scatter = ScatterPlot.prepare(ScatterPlot.Params(x="row", y="day"), src, View())
+    assert scatter.x_kind == "number"
+    assert scatter.y_kind == "time"
+
+    grouped_scatter = ScatterPlot.prepare(
+        ScatterPlot.Params(x="row", y="ordered", color="g"), src, View()
+    )
+    assert grouped_scatter.y_kind == "time"
+
+    with pytest.raises(TypeError, match="cannot combine"):
+        LinePlot.prepare(LinePlot.Params(y=["row", "ordered"]), src, View())
+
+    for col in ("ordered", "day"):
+        with pytest.raises(TypeError, match="only 'count'"):
+            BarPlot.prepare(BarPlot.Params(x="g", y=col, agg="max"), src, View())
+        with pytest.raises(TypeError, match="only 'count'"):
+            HeatmapPlot.prepare(HeatmapPlot.Params(x="g", y="h", value=col, agg="max"), src, View())
+        # count of a time column is valid
+        assert BarPlot.prepare(BarPlot.Params(x="g", y=col, agg="count"), src, View()).layers
+        assert HeatmapPlot.prepare(
+            HeatmapPlot.Params(x="g", y="h", value=col, agg="count"), src, View()
+        ).layers
+
+    # headless matplotlib renderer formats y_kind='time' as dates, not epoch seconds
+    if image.available():
+        from matplotlib import dates
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+        from matplotlib.figure import Figure
+
+        fig = Figure(figsize=(8, 4))
+        FigureCanvasAgg(fig)
+        ax = fig.add_subplot()
+        image._draw(fig, ax, line)
+        assert isinstance(ax.yaxis.get_major_formatter(), dates.ConciseDateFormatter)
+        lo, hi = ax.get_ylim()
+        assert 19_000 < lo < hi < 21_000  # matplotlib date days around 2024, not ~1.7e9 seconds

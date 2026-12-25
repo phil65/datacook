@@ -301,6 +301,7 @@ class PlotDock(QtWidgets.QWidget):
     def _on_kind_chosen(self, index: int) -> None:
         kind_id = self.kind_combo.itemData(index)
         if kind_id and kind_id != self.kind.id:
+            self._flush_saved_edit()
             self.kind = self.registry[kind_id]
             self._build_form()
             self._commit()
@@ -389,7 +390,19 @@ class PlotDock(QtWidgets.QWidget):
         node = self.app.session.get(self._node) if self._node is not None else None
         return node.plots if node is not None else ()
 
+    def _flush_saved_edit(self) -> None:
+        """Commit a pending debounced edit to the shown saved plot before switching away."""
+        if self._display != "node" or self.saved_index is None or self.form is None:
+            return
+        if (params := self.form.get_value()) is not None:
+            record = self.kind.record(params)
+            if record != self.record:
+                self.record = record
+                self._commit()
+
     def _on_current_changed(self, _old: object, new: object) -> None:
+        self._flush_saved_edit()
+        self.saved_index = None
         self._node = new if isinstance(new, str) else None
         plots = self.node_plots()
         self.select_saved(0 if plots else None)
@@ -413,6 +426,8 @@ class PlotDock(QtWidgets.QWidget):
 
     def select_saved(self, index: int | None) -> None:
         """Show saved plot `index` of the current node (None: the unsaved plot)."""
+        if index != self.saved_index:
+            self._flush_saved_edit()
         plots = self.node_plots()
         self.saved_index = index if index is not None and 0 <= index < len(plots) else None
         if self.saved_index is not None:

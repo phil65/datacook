@@ -186,7 +186,7 @@ def test_without_pyqtgraph_the_dock_still_gives_the_code(qtbot, app, fake, monke
     assert "plots" in dock.placeholder.text()
     assert dock.record is not None
     dock.copy_code()
-    assert '["v"].plot.hist(bins=50, ax=ax)' in dock.last_code
+    assert 'ax.hist(df["v"].dropna(), bins=50)' in dock.last_code
 
 
 def test_bars_with_infinite_or_missing_heights_draw(qtbot, app, fake, dock) -> None:

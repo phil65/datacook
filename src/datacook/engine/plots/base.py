@@ -235,6 +235,8 @@ class PlotData:
     y_label: str = ""
     x_kind: AxisKind = "number"
     """`"time"`: x values are seconds since the epoch (a date axis)."""
+    y_kind: AxisKind = "number"
+    """`"time"`: y values are seconds since the epoch (a date axis)."""
     x_bounds: tuple[float, float] | None = None
     """Full data range in x (zoom to fit, pan limits); None for category axes."""
     y_bounds: tuple[float, float] | None = None

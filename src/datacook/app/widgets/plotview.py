@@ -15,7 +15,7 @@ the new ranges, so detail follows the zoom without ever handing all rows to the 
 Ranges set by `show_data(fit=True)` do not emit.
 """
 
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import numpy as np
 from prettyqt.qt import QtCore, QtGui, QtWidgets
@@ -68,7 +68,7 @@ class PlotView(QtWidgets.QWidget):
         self.plot_item.setMenuEnabled(False)
         self._apply_palette()
         self.legend = self.plot_item.addLegend(offset=(-10, 10), labelTextColor=self._text)
-        self._time_axis = False
+        self._time_axes: dict[Literal["bottom", "left"], bool] = {"bottom": False, "left": False}
         self._items: list[Any] = []
         self._colorbar: pg.ColorBarItem | None = None
         self._data: PlotData | None = None
@@ -158,7 +158,8 @@ class PlotView(QtWidgets.QWidget):
         """Replace the drawn layers; `fit`: set the ranges to the data bounds."""
         self.clear()
         self._data = data
-        self._set_time_axis(data.x_kind == "time")
+        self._set_time_axis("bottom", data.x_kind == "time")
+        self._set_time_axis("left", data.y_kind == "time")
         bottom = self.plot_item.getAxis("bottom")
         bottom.setTicks(None)
         left = self.plot_item.getAxis("left")
@@ -342,14 +343,18 @@ class PlotView(QtWidgets.QWidget):
         self._colorbar = bar
         return item
 
-    def _set_time_axis(self, time: bool) -> None:
-        if time == self._time_axis:
+    def _set_time_axis(self, orientation: Literal["bottom", "left"], time: bool) -> None:
+        if time == self._time_axes[orientation]:
             return
-        self._time_axis = time
-        axis = pg.DateAxisItem(orientation="bottom") if time else pg.AxisItem("bottom")
+        self._time_axes[orientation] = time
+        axis = (
+            pg.DateAxisItem(orientation=orientation, utcOffset=0)
+            if time
+            else pg.AxisItem(orientation)
+        )
         axis.setPen(self._text)
         axis.setTextPen(self._text)
-        self.plot_item.setAxisItems({"bottom": axis})
+        self.plot_item.setAxisItems({orientation: axis})
 
 
 def render_png(data: PlotData, width: int, height: int) -> bytes:

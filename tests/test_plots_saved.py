@@ -152,11 +152,8 @@ def test_exported_script_plots_each_node_on_its_own_frame(monkeypatch) -> None:
         assert lines[first - 1].startswith("# ")
         assert not lines[first - 1].startswith("# Plot")
     calls = _run(text)
-    assert plt_calls == ["subplots", "subplots", "subplots", "show"]
+    assert plt_calls == ["subplots", "ax.hist", "subplots", "subplots", "show"]
     by_kind = {kind: (data, kwargs) for data, kind, kwargs in calls}
-    raw_frame = session.materialize(raw)
-    hist_data, _kw = by_kind["hist"]
-    assert hist_data.tolist() == raw_frame["a"].tolist()
     line_data, line_kwargs = by_kind["line"]
     assert line_kwargs["y"] == ["b"]
     pd.testing.assert_frame_equal(line_data, session.materialize(ordered))
@@ -224,4 +221,4 @@ def test_plot_code_on_a_named_node_uses_its_variable() -> None:
     session, raw, _ordered, _big = _session()
     session.update(raw, plots=[HistogramPlot.record(column="a")])
     text = session.code([raw], plots=True)
-    assert 'df_raw["a"].plot.hist(bins=50, ax=ax)' in text
+    assert 'ax.hist(df_raw["a"].dropna(), bins=50)' in text
