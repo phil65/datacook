@@ -8,11 +8,13 @@ from typing import TYPE_CHECKING
 import pandas as pd
 import pytest
 
-from datacook.engine import default_ops, parser
-from datacook.engine.ops import OpError, columns, missing, values
+from datacook.engine import Session, default_ops, formats, parser
+from datacook.engine.ops import OpError, columns, missing, sources, stats, values
 
 
 if TYPE_CHECKING:
+    import pathlib
+
     from datacook.engine.ops import OpRecord
 
 
@@ -104,3 +106,26 @@ for name, column in out.select_dtypes(["inexact", "object"], exclude="str").item
 )
 def test_code_of_older_versions_is_still_read(code: str, record: OpRecord) -> None:
     assert parser.parse(code, default_ops(), inputs=["df"]).records == [record]
+
+
+# --- bins in Arrow files ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("extension", ["parquet", "feather"])
+def test_bins_are_exported_as_text_categories(tmp_path: pathlib.Path, extension: str) -> None:
+    session, registry = Session(), formats.FormatRegistry()
+    data = {"id": [1, 2, 3, 4], "v": [5.0, 1.0, None, 9.0]}
+    root = session.add(sources.InlineData.record(data=data))
+    bins = session.add(stats.Bin.record(columns=["v"], bins=[0, 2, 6, 9]), [root.id])
+    path = tmp_path / f"bins.{extension}"
+    registry.write(session, bins.id, path)
+    result = session.materialize(registry.read(session, path).id)
+    assert result["id"].tolist() == [1, 2, 3, 4]
+    labels = result["v_bin"].astype("string")
+    assert labels[[0, 1, 3]].tolist() == ["(2.0, 6.0]", "(0.0, 2.0]", "(6.0, 9.0]"]
+    assert labels.isna().tolist() == [False, False, True, False]
+    column = (pd.read_feather if extension == "feather" else pd.read_parquet)(path)["v_bin"]
+    assert column.cat.categories.tolist() == ["(0.0, 2.0]", "(2.0, 6.0]", "(6.0, 9.0]"]
+    assert column.cat.ordered
+    # the table itself keeps the intervals
+    assert session.materialize(bins.id)["v_bin"].iloc[0] == pd.Interval(2, 6)
