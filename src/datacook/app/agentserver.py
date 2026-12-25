@@ -9,8 +9,9 @@ dialog, with Stop). The tools are the headless server's (`datacook.mcp`) on an
   (`bridge.post`, the worker waits), so the Steps tree and the Code dock show them live;
 - an agent's batch is one step on the undo stack ("Agent: Filter rows, …"): the user can
   undo it like their own. While a batch computes (after its edits ran, before the push) its
-  steps are already in the tree; a failing batch removes them again. A user's edit of the
-  same steps in that moment can be overwritten by that revert (known limit);
+  steps are already in the tree; a failing batch removes them again. If the user changes
+  these steps or adds one after them in that moment, the batch goes onto the undo stack
+  before the user's change and stays, also if it fails (the agent is told);
 - `tree` / `inspect` tell the agent the user's selected step and column, and steps the agent
   adds go after the selected step unless it names others; the app selects the agent's new
   step only while the user looks at its line (the selected step is one of its inputs);
@@ -25,6 +26,7 @@ the server also checks Host / Origin (no DNS rebinding from a web page).
 
 import asyncio
 import contextlib
+from dataclasses import dataclass
 import hmac
 import importlib.util
 import json
@@ -42,7 +44,7 @@ from prettyqt.qt import QtCore, QtGui, QtWidgets
 
 from datacook.app import trust as app_trust
 from datacook.app.uimodules import DockSpec
-from datacook.engine.edits import AddStep, EditStep
+from datacook.engine.edits import AddStep, EditStep, RemoveSubtree
 from datacook.engine.recipes import RecipeLibrary
 from datacook.i18n import _
 from datacook.mcp.backend import Backend, Selection
@@ -72,6 +74,20 @@ GRACEFUL_TIMEOUT = 1
 """Seconds open requests (an agent's SSE stream) get when the server stops."""
 
 
+@dataclass
+class _Batch:
+    """An agent's batch whose steps are in the tree and compute."""
+
+    applied: Sequence[Edit]
+    label: str
+    added: set[str]
+    """The new steps."""
+    steps: set[str]
+    """All steps it adds or changes."""
+    kept: bool = False
+    """It is on the undo stack, because a later change there needs its steps."""
+
+
 class AppBackend(Backend):
     """The running app: changes on the GUI thread through the undo stack."""
 
@@ -87,6 +103,7 @@ class AppBackend(Backend):
         """Called on the GUI thread with the undo text of each committed batch."""
         self.committed: Callable[[Sequence[Edit], QtGui.QUndoCommand], None] | None = None
         """Called on the GUI thread with each committed batch and its undo command."""
+        self._batch: _Batch | None = None
         self._console: AgentConsole | None = None
         self._console_lock = threading.Lock()
         self._pending: set[concurrent.futures.Future[Any]] = set()
@@ -158,12 +175,54 @@ class AppBackend(Backend):
             with self._pending_lock:
                 self._pending.discard(future)
 
+    def begin(self, applied: Sequence[Edit], label: str) -> None:
+        self._batch = _Batch(
+            applied,
+            label,
+            added={e.node_id for e in applied if isinstance(e, AddStep)},
+            steps={e.node_id for e in applied},
+        )
+        if self._on_push not in self.app.commands.before_push:
+            self.app.commands.before_push.append(self._on_push)
+
+    def _on_push(self, applied: Sequence[Edit]) -> None:
+        """A change of the user (or of another agent) while the batch computes."""
+        batch = self._batch
+        if batch is None or batch.kept:
+            return
+        if any(
+            e.node_id in batch.steps
+            or (isinstance(e, AddStep) and batch.added.intersection(e.parents))
+            or (isinstance(e, RemoveSubtree) and batch.steps & e.removed())
+            for e in applied
+        ):
+            batch.kept = True  # first: `_push` comes back here
+            self._push(batch.applied, batch.label)
+
+    def _finish(self, applied: Sequence[Edit]) -> bool:
+        """The batch ends; whether it is on the undo stack already."""
+        batch = self._batch
+        if batch is None or batch.applied is not applied:
+            return False
+        self._batch = None
+        if self._on_push in self.app.commands.before_push:
+            self.app.commands.before_push.remove(self._on_push)
+        return batch.kept
+
+    def discard(self, applied: Sequence[Edit]) -> bool:
+        return not self._finish(applied) and super().discard(applied)
+
     def commit(self, applied: Sequence[Edit], label: str) -> None:
         """One undo step, unless the user removed every step of the batch meanwhile."""
+        if self._finish(applied):
+            return
         if all(
             isinstance(e, AddStep | EditStep) and e.node_id not in self.session for e in applied
         ):
             return
+        self._push(applied, label)
+
+    def _push(self, applied: Sequence[Edit], label: str) -> None:
         text = str(_("Agent: {steps}")).format(steps=label) if label else str(_("Agent changes"))
         command = self.app.commands.push_applied(applied, text)
         if self.changed is not None:

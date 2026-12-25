@@ -667,19 +667,28 @@ class Tools:
         `build` runs where the tree may change (`backend.call`) and applies the edits,
         raising `_StepError` (the edits before reverted); `describe(i)` names edit i in an
         error ("Step 2 (filter_rows)"). Then the steps are computed here; a failure reverts
-        everything. Kept: one undo step in the app (`label`, default: the op titles), the
+        everything (unless the user already works with the new steps: `Backend.discard`).
+        Kept: one undo step in the app (`label`, default: the op titles), the
         newest added step (or `follow`) becomes the current one, `then()` runs (mutation
         thread). The caller holds `backend.batch_lock`.
         """
         backend = self.backend
+
+        def start() -> tuple[list[_Planned], list[edits.Edit], str]:
+            planned = build()
+            applied = [p.edit for p in planned]
+            text = self._undo_text(planned) if label is None else label
+            backend.begin(applied, text)
+            return planned, applied, text
+
         try:
-            planned = backend.call(build)
+            planned, applied, text = backend.call(start)
         except _StepError as e:
             msg = f"{describe(e.index)} failed: {e.error}. Nothing was changed."
             raise ToolError(msg) from None
 
-        def revert() -> None:
-            edits.revert_all(self.session, [p.edit for p in planned])
+        def revert() -> bool:
+            return backend.discard(applied)
 
         try:
             failure = self._check(planned)
@@ -687,12 +696,20 @@ class Tools:
             backend.post(revert)
             raise
         if failure is not None:
+            index, error = failure
+            outcome = "Nothing was changed."
             try:
-                backend.call(revert)
+                reverted = backend.call(revert)
             except TimeoutError:
                 backend.post(revert)
-            index, text = failure
-            raise ToolError(f"{describe(index)} failed: {text}. Nothing was changed.")
+                reverted = True
+            if not reverted:
+                ids = ", ".join(dict.fromkeys(e.node_id for e in applied))
+                outcome = (
+                    "The user already works with these steps, so all of them stay in the "
+                    f"tree ({ids}): edit or remove them, do not add them again."
+                )
+            raise ToolError(f"{describe(index)} failed: {error}. {outcome}")
         if follow is None:
             added = [
                 p.edit.node_id
@@ -700,10 +717,9 @@ class Tools:
                 if isinstance(p.edit, edits.AddStep) and p.edit.node_id in self.session
             ]
             follow = added[-1] if added else None
-        text = self._undo_text(planned) if label is None else label
 
         def commit() -> None:
-            backend.commit([p.edit for p in planned], text)
+            backend.commit(applied, text)
             if follow is not None and follow in self.session:
                 backend.follow(follow)
             if then is not None:

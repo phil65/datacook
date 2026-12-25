@@ -137,7 +137,8 @@ feature without a row saying where it went or which owner decision dropped it. O
 - `src/datacook/mcp/` (extra `mcp`, fastmcp 4.x; Qt-free): the MCP server. `tools.py` = the
   tools (`find_ops`, `describe_op`, `open`, `batch`, `preview`, `inspect`, `tree`, `code`,
   `save`; outputs bounded by its `MAX_*` constants, English texts via `LazyText.msgid`;
-  `Tools.execute` / `execute_edits`: the all-or-nothing core every change goes through),
+  `Tools.execute` / `execute_edits`: the all-or-nothing core every change goes through; steps
+  of a failing batch that the user changed meanwhile stay: `Backend.discard`),
   `recipetools.py` (`recipes`, `save_recipe`, `apply_recipe`: library from
   `Backend.recipe_library()`, required columns checked first, code steps only if the user
   approved them (`Backend.approved`; `--trust-project-code` does not cover recipes) and

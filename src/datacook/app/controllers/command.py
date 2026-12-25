@@ -16,7 +16,7 @@ from datacook.i18n import _
 
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Sequence
+    from collections.abc import Callable, Generator, Sequence
 
     from datacook.app.protocols import SessionLike
     from datacook.engine import OpRecord
@@ -34,6 +34,9 @@ class CommandController(QtCore.QObject):
         super().__init__(parent)
         self.session = session
         self.undo_stack = gui.UndoStack(self)
+        self.before_push: list[Callable[[Sequence[edits.Edit]], None]] = []
+        """Called with the edits of each command that ran, before it goes on the stack: an
+        agent's batch these edits build on goes there first (`app.agentserver`)."""
 
     def push(self, command: commands.EditsCommand) -> commands.EditsCommand:
         """Run `command`, then put it on the stack; a failing command raises, stack untouched.
@@ -42,8 +45,13 @@ class CommandController(QtCore.QObject):
         reach it.
         """
         command.run()
+        self._announce(command.edits)
         self.undo_stack.push(command)
         return command
+
+    def _announce(self, applied: Sequence[edits.Edit]) -> None:
+        for listener in tuple(self.before_push):
+            listener(applied)
 
     def _push_edit(self, edit: edits.Edit, text: object, merge_key: object = None) -> None:
         self.push(commands.EditsCommand(self.session, (edit,), text, merge_key=merge_key))
@@ -82,6 +90,7 @@ class CommandController(QtCore.QObject):
 
     def push_applied(self, applied: Sequence[edits.Edit], text: object) -> commands.EditsCommand:
         """Put engine edits that already ran (an agent's batch) on the stack as one step."""
+        self._announce(applied)
         command = commands.EditsCommand(self.session, applied, text, ran=True)
         self.undo_stack.push(command)
         return command

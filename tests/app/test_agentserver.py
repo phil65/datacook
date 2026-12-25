@@ -14,11 +14,14 @@ pytest.importorskip("fastmcp")
 
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
+from fastmcp.exceptions import ToolError
 
-from datacook.app.agentserver import AgentDialog, AgentIndicator, AgentServer
+from datacook.app.agentserver import AgentDialog, AgentIndicator, AgentServer, AppBackend
 from datacook.app.controllers import AppController
 from datacook.app.mainwindow import MainWindow
 from datacook.app.settings import AppSettings
+from datacook.engine.ops import rows, sources
+from datacook.mcp.tools import AddSpec, Tools
 
 
 if TYPE_CHECKING:
@@ -301,3 +304,85 @@ def test_batch_timeout_never_leaves_duplicate_or_non_undoable_steps(
         assert list(app.session.nodes()) == []
     finally:
         server.stop()
+
+
+@pytest.mark.parametrize("fails", [True, False])
+@pytest.mark.parametrize("change", ["add", "rename", "delete before", "elsewhere"])
+def test_user_changes_while_a_batch_computes(qapp, qtbot, *, fails: bool, change: str) -> None:
+    """The user's change of the batch's steps keeps the batch, below it on the undo stack."""
+    app = AppController(settings=AppSettings(selection_debounce_ms=0))
+    window = MainWindow(app)
+    qtbot.addWidget(window)
+    backend = AppBackend(app, window)
+    tools = Tools(backend)
+    first = app.commands.add_node(sources.InlineData.record(data={"a": [1, 2, 3]}), name="data")
+    root = app.commands.add_node(rows.Head.record(n=3), [first], name="root")
+    computing, go_on = threading.Event(), threading.Event()
+    check = tools._check
+
+    def paused(planned: Any) -> Any:
+        computing.set()
+        assert go_on.wait(20)
+        return check(planned)
+
+    tools._check = paused  # ty: ignore[invalid-assignment]
+    code = "1 / 0" if fails else "df = df.head(1)"
+    steps = [
+        AddSpec(op="head", params={"n": 2}, inputs=[root], name="agent 1"),
+        AddSpec(op="custom_code", params={"code": code}, name="agent 2"),
+    ]
+    answer: list[object] = []
+
+    def batch() -> None:
+        try:
+            answer.append(tools.batch(steps))
+        except ToolError as e:
+            answer.append(str(e))
+
+    def names() -> list[str | None]:
+        return [node.name for node in app.session.nodes()]
+
+    thread = threading.Thread(target=batch)
+    thread.start()
+    try:
+        qtbot.waitUntil(computing.is_set, timeout=TIMEOUT)
+        agent_1 = next(n.id for n in app.session.nodes() if n.name == "agent 1")
+        match change:
+            case "add":
+                app.commands.add_node(rows.Head.record(n=1), [agent_1], name="mine")
+                seen = ["data", "root", "agent 1", "agent 2", "mine"]
+            case "rename":
+                app.commands.rename(agent_1, "mine")
+                seen = ["data", "root", "mine", "agent 2"]
+            case "delete before":
+                app.commands.remove_subtree(root)
+                seen = ["data"]
+            case _:
+                app.commands.add_node(rows.Head.record(n=1), [root], name="mine")
+                kept = [] if fails else ["agent 1", "agent 2"]
+                seen = ["data", "root", *kept, "mine"]
+    finally:
+        go_on.set()
+    qtbot.waitUntil(lambda: not thread.is_alive(), timeout=TIMEOUT)
+    assert names() == seen
+    if fails and change != "delete before":  # deleted steps are not computed
+        text = "Nothing was changed" if change == "elsewhere" else "all of them stay"
+        assert text in str(answer[0])
+    # undo and redo in the order of the changes
+    stack = app.commands.undo_stack
+    texts = [stack.command(i).text() for i in range(2, stack.count())]
+    if change == "elsewhere":
+        assert len(texts) == (1 if fails else 2)
+    else:
+        assert texts[0].startswith("Agent: ")
+        assert len(texts) == 2
+        app.commands.undo()
+        assert names() == ["data", "root", "agent 1", "agent 2"]
+    while stack.index() > 2:
+        app.commands.undo()
+    assert names() == ["data", "root"]
+    while app.commands.can_redo():
+        app.commands.redo()
+    assert sorted(map(str, names())) == sorted(map(str, seen))
+    assert app.commands.before_push == []
+    window.close()
