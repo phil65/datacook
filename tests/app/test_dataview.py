@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 from prettyqt.dataframes.pandasmodels import DataFrameModel
-from prettyqt.qt import QtCore
+from prettyqt.qt import QtCore, QtWidgets
 import pytest
 
 from datacook.app.docks.dataview import DataView
@@ -291,3 +291,23 @@ def test_copy_selection_copies_only_selected_cells_and_quotes_tsv(
     text = QtWidgets.QApplication.clipboard().text()
     parsed = list(csv.reader(io.StringIO(text), dialect="excel-tab"))
     assert parsed == [["10", "x\ty", "1"], ["20", "l1\nl2", "2"]]
+
+
+def test_copy_of_one_cell_and_of_missing_values(
+    qtbot, view: DataView, app: AppController, fake: FakeSession
+) -> None:
+    root = app.commands.add_node(sources.InlineData.record(data={"a": [1]}))
+    fake.put(root, pd.DataFrame({"a": ['{"k": "v"}', None, "x"]}))
+    app.state.current = root
+    drain(app)
+    table = view.page.viewer.table_data
+    clipboard = QtWidgets.QApplication.clipboard()
+    table.setCurrentIndex(table.model().index(0, 0))
+    table.copy()
+    assert clipboard.text() == '{"k": "v"}'
+    table.selectionModel().select(
+        QtCore.QItemSelection(table.model().index(1, 0), table.model().index(2, 0)),
+        QtCore.QItemSelectionModel.SelectionFlag.ClearAndSelect,
+    )
+    table.copy()
+    assert clipboard.text() == "\nx"

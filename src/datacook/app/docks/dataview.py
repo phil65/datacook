@@ -719,7 +719,10 @@ def _set_clipboard(text: str) -> None:
 
 
 def _copy_selection(table: Any) -> None:
-    """Copy only the selected rows and columns as Excel-tab CSV (quoting tabs / newlines)."""
+    """Copy only the selected rows and columns as Excel-tab CSV (quoting tabs / newlines).
+
+    A single cell is copied as it is, like "Copy value": it goes into text fields, too.
+    """
     indexes = table.selectionModel().selection().indexes()
     model = table.frame_model()
     if not indexes or model.source is None:
@@ -739,12 +742,19 @@ def _copy_selection(table: Any) -> None:
         chunks = model.fetch_window(start, end + 1, cols)
         for r in range(start, end + 1):
             offset = r - start
-            writer.writerow([
+            row = [
                 ""
                 if (r, c) not in selected or chunk.values[offset] is None
                 else str(chunk.values[offset])
                 for c, chunk in zip(cols, chunks, strict=True)
-            ])
+            ]
+            if len(selected) == 1:
+                _set_clipboard(row[0])
+                return
+            if row == [""]:  # csv writes `""` for it
+                buf.write("\n")
+            else:
+                writer.writerow(row)
     _set_clipboard(buf.getvalue().removesuffix("\n"))
 
 
