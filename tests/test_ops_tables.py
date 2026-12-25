@@ -18,6 +18,7 @@ from datacook.engine.ops import (
     columns,
     groups,
     missing,
+    reshape,
     sources,
     stats,
     values,
@@ -312,3 +313,43 @@ def test_value_counts_with_the_empty_combinations_stay_code() -> None:
         "df = df.value_counts().reset_index()", default_ops(), inputs=["df"]
     ).records
     assert record.op_id == "custom_code"
+
+
+# --- pivot tables with totals -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("dtype", ["int64[pyarrow]", "Float64", "float64", "string[pyarrow]"])
+@pytest.mark.parametrize(
+    ("func", "expected"),
+    [
+        ("first", {"x": [None, 3, 3], "y": [2, None, 2], "All": [2, 3, 2]}),
+        ("last", {"x": [None, 4, 4], "y": [2, None, 2], "All": [2, 4, 4]}),
+    ],
+)
+def test_pivot_first_and_last_with_totals(
+    dtype: str, func: str, expected: dict[str, list[object]]
+) -> None:
+    table = pd.DataFrame({
+        "k": ["a", "a", "b", "b"],
+        "c": ["x", "y", "x", "x"],
+        "v": pd.Series([None, 2, 3, 4], dtype="Int64").astype(dtype),  # the first is missing
+    })
+    options = {"index": ["k"], "columns": "c", "values": "v", "aggfunc": func}
+    result = _run(reshape.Pivot.record(**options, margins=True), table)
+    assert result["k"].tolist() == ["a", "b", "All"]
+    shown = {c: [None if pd.isna(v) else int(v) for v in result[c]] for c in ("x", "y", "All")}
+    assert shown == expected
+    plain = _run(reshape.Pivot.record(**options), table)  # the same without the totals
+    pd.testing.assert_frame_equal(result.iloc[:2, :3], plain, check_dtype=False)
+    if dtype != "string[pyarrow]":
+        _run(reshape.Pivot.record(**options, margins=True, fill_value=0.5), table)
+
+
+def test_pivot_with_the_users_function_stays_code() -> None:
+    call = 'df.pivot_table(index=["k"], columns="c", values="v", aggfunc={}, margins={})'
+    tail = ".reset_index().rename(columns=str).rename_axis(columns=None)"
+    first = reshape.FIRST_LAST["first"].code
+    for function, margins in ((first, False), ("lambda s: s.iloc[0]", True)):
+        text = f"df = {call.format(function, margins)}{tail}"
+        [record] = parser.parse(text, default_ops(), inputs=["df"]).records
+        assert record.op_id == "custom_code"

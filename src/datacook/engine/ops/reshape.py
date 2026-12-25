@@ -7,8 +7,10 @@ the labels came from) is dropped (`.rename_axis(columns=None)`): pandas would ca
 e.g. as `melt`'s default var_name.
 """
 
-from typing import TYPE_CHECKING, Any, Literal, Self
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Literal, Self, cast
 lazy import ast
+lazy import copy
 
 from pydantic import Field, model_validator
 lazy import pandas as pd
@@ -19,7 +21,7 @@ from datacook.i18n import N_, _
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from datacook.engine.frames import Frame
 
@@ -54,6 +56,30 @@ class Unpivot(base.CallOp):
         )
         var_name: str = Field("variable", title=N_("Name of the column-name column"))
         value_name: str = Field("value", title=N_("Name of the value column"))
+
+
+@dataclass(frozen=True, slots=True)
+class _Function:
+    """A function argument: called in `apply`, written as `code` in the generated call."""
+
+    code: str
+    call: Callable[[Any], Any]
+
+    def __call__(self, values: Any) -> Any:
+        return self.call(values)
+
+    def __repr__(self) -> str:
+        return self.code
+
+
+FIRST_LAST = {
+    "first": _Function("lambda s: s.bfill().iloc[0]", lambda s: s.bfill().iloc[0]),
+    "last": _Function("lambda s: s.ffill().iloc[-1]", lambda s: s.ffill().iloc[-1]),
+}
+"""`"first"` / `"last"` (the first / last value that is not missing) of a series.
+
+For a pivot table with totals: pandas gets the grand total from the method of that name,
+which a series does not have."""
 
 
 class Pivot(base.CallOp):
@@ -97,6 +123,13 @@ class Pivot(base.CallOp):
         return result.reset_index().rename(columns=str).rename_axis(columns=None)
 
     @classmethod
+    def call_args(cls, params: Any) -> tuple[list[Any], dict[str, Any]]:
+        args, kwargs = super().call_args(params)
+        if params.margins and params.aggfunc in FIRST_LAST:
+            kwargs["aggfunc"] = FIRST_LAST[params.aggfunc]
+        return args, kwargs
+
+    @classmethod
     def float_columns(cls, params: Params) -> values.FloatColumns:
         """A fractional fill value turns an integer value column into floats first."""
         return [params.values] if values.is_fraction(params.fill_value) else None
@@ -115,11 +148,28 @@ class Pivot(base.CallOp):
 
     @classmethod
     def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
-        return values.match_ints_to_floats(cls, stmt, bound, super().from_code)
+        return values.match_ints_to_floats(cls, stmt, bound, cls._from_code)
 
     @classmethod
     def from_block(cls, stmts: Sequence[ast.stmt], bound: Mapping[str, Any]) -> base.Match | None:
-        return values.match_ints_to_floats_block(cls, stmts, bound, super().from_code)
+        return values.match_ints_to_floats_block(cls, stmts, bound, cls._from_code)
+
+    @classmethod
+    def _from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
+        """`CallOp.from_code`, with the names for the functions of `FIRST_LAST`."""
+        names = {ast.dump(ast.parse(f.code, mode="eval").body): n for n, f in FIRST_LAST.items()}
+        named = copy.deepcopy(stmt)
+        functions = 0
+        for node in ast.walk(named):
+            if isinstance(node, ast.keyword) and node.arg == "aggfunc":
+                name = names.get(ast.dump(node.value))
+                if name is not None:
+                    node.value = ast.Constant(name)
+                    functions += 1
+        found = super().from_code(named, bound)
+        if found is None or (functions and not cast("Pivot.Params", found.params).margins):
+            return None
+        return found
 
 
 class Crosstab(base.Op):
