@@ -353,3 +353,61 @@ def test_trusted_code_fingerprints_newest_first_and_capped() -> None:
     assert settings.trusted_code[0] == fingerprint(steps("a"))
     many = AppSettings(trusted_code=tuple(str(i) for i in range(app_trust.MAX_TRUSTED)))
     assert len(app_trust.remembered(many, steps("c"))) == app_trust.MAX_TRUSTED
+
+
+def test_settings_load_recovers_valid_fields_and_backs_up_file(tmp_path) -> None:
+    """#145: one invalid or extra value in settings.json keeps other settings and saves a backup."""
+    import json
+
+    from datacook.app.settings import AppSettings
+
+    base = {
+        "trusted_code": ["abc"],
+        "agent_token": "secret",
+        "recipe_folder": "/data/recipes",
+        "recent_files": ["/data/a.datacook"],
+        "preview_rows": 500,
+        "custom_agents": {"mine": {"name": "Mine", "command": ["my-agent"]}},
+        "agent_env": {"custom:mine": {"own_login": True, "drop": ["FOO"]}},
+    }
+
+    # Case 1: unknown field inside CustomAgent (from a newer DataCook version)
+    newer = json.loads(json.dumps(base))
+    newer["custom_agents"]["mine"]["icon"] = "robot"
+    p1 = tmp_path / "newer" / "settings.json"
+    p1.parent.mkdir()
+    p1.write_text(json.dumps(newer), encoding="utf-8")
+    loaded1 = AppSettings.load(p1)
+    assert loaded1.trusted_code == ("abc",)
+    assert loaded1.agent_token == "secret"
+    assert loaded1.preview_rows == 500
+    assert "mine" in loaded1.custom_agents
+    assert loaded1.custom_agents["mine"].command == ("my-agent",)
+    assert p1.with_name("settings.json.bak").read_text(encoding="utf-8") == p1.read_text(
+        encoding="utf-8"
+    )
+
+    # Case 2: invalid numeric field resets only that field
+    typo = json.loads(json.dumps(base))
+    typo["preview_rows"] = 0
+    p2 = tmp_path / "typo" / "settings.json"
+    p2.parent.mkdir()
+    p2.write_text(json.dumps(typo), encoding="utf-8")
+    loaded2 = AppSettings.load(p2)
+    assert loaded2.preview_rows == 200
+    assert loaded2.trusted_code == ("abc",)
+    assert loaded2.agent_token == "secret"
+    assert loaded2.recent_files == ("/data/a.datacook",)
+    assert p2.with_name("settings.json.bak").exists()
+
+    # Case 3: corrupt agent_env entry fails closed (own_login=True) rather than leaking API keys
+    corrupt_env = json.loads(json.dumps(base))
+    corrupt_env["agent_env"]["custom:mine"] = {"own_login": "not-a-bool"}
+    corrupt_env["agent_code"] = "not-a-bool"
+    p3 = tmp_path / "env" / "settings.json"
+    p3.parent.mkdir()
+    p3.write_text(json.dumps(corrupt_env), encoding="utf-8")
+    loaded3 = AppSettings.load(p3)
+    assert loaded3.agent_env["custom:mine"].own_login is True
+    assert loaded3.agent_code is False
+    assert loaded3.trusted_code == ("abc",)

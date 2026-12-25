@@ -217,3 +217,37 @@ def test_new_time_series_step_starts_with_the_time_column(
     assert panel.form is not None
     value = panel.form.get_value()
     assert value is None or value.time_column is None  # ty: ignore[unresolved-attribute]
+
+
+@pytest.mark.parametrize("locale_name", ["de_DE", "en_US"])
+@pytest.mark.parametrize(
+    ("typed", "expected"), [("0.5", 0.5), ("0,5", 0.5), ("1.234", 1.234), ("1,234", 1.234)]
+)
+def test_decimal_spinbox_accepts_dot_and_comma_regardless_of_locale(
+    qtbot, locale_name: str, typed: str, expected: float
+) -> None:
+    """#137: typing '.' or ',' in float spin boxes never drops the separator as thousands."""
+    from prettyqt.qt import QtCore, QtTest, QtWidgets
+
+    from datacook.app.widgets.paramsform import ParamsForm
+    from datacook.engine.ops import values
+
+    previous = QtCore.QLocale()
+    QtCore.QLocale.setDefault(QtCore.QLocale(locale_name))
+    try:
+        form = ParamsForm(values.Clip.Params, debounce_ms=0)
+        qtbot.addWidget(form)
+        form.show()
+        editor = form.get_editor("upper")
+        checkbox = editor.findChild(QtWidgets.QCheckBox)
+        spin = editor.findChild(QtWidgets.QDoubleSpinBox)
+        assert checkbox is not None
+        assert spin is not None
+        checkbox.click()
+        spin.setFocus()
+        spin.selectAll()
+        QtTest.QTest.keyClicks(spin, typed)
+        spin.interpretText()
+        assert spin.value() == pytest.approx(expected)
+    finally:
+        QtCore.QLocale.setDefault(previous)

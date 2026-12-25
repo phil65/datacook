@@ -237,3 +237,57 @@ def test_sort_superseded_by_new_frame_is_redone(
     assert list(view.page.model.row_order) == [1, 0]
     assert app.state.sort == SortSpec("x")
     assert "Sorted by x" in view.sort_bar.get_text()
+
+
+def test_copy_selection_copies_only_selected_cells_and_quotes_tsv(
+    qtbot, view: DataView, app: AppController, fake: FakeSession
+) -> None:
+    """#142: non-contiguous selection excludes unselected rows/cols and quotes tabs/newlines."""
+    import csv
+    import io
+
+    from prettyqt.qt import QtCore, QtTest, QtWidgets
+
+    root = app.commands.add_node(sources.InlineData.record(data={"a": [10]}))
+    fake.put(
+        root,
+        pd.DataFrame({"a": [10, 20, 30, 40], "b": ["B1", "B2", "B3", "B4"], "c": [1, 2, 3, 4]}),
+    )
+    app.state.current = root
+    drain(app)
+    view.resize(600, 400)
+    view.show()
+    table = view.page.viewer.table_data
+    model = table.model()
+    sel = table.selectionModel()
+    select = QtCore.QItemSelectionModel.SelectionFlag.Select
+    clear_select = QtCore.QItemSelectionModel.SelectionFlag.ClearAndSelect
+
+    # Non-contiguous rows: a1 + a4
+    sel.select(model.index(0, 0), clear_select)
+    sel.select(model.index(3, 0), select)
+    QtTest.QTest.keyClick(table, QtCore.Qt.Key.Key_C, QtCore.Qt.KeyboardModifier.ControlModifier)
+    assert QtWidgets.QApplication.clipboard().text() == "10\n40"
+
+    # Non-contiguous columns: a1 + c1
+    sel.select(model.index(0, 0), clear_select)
+    sel.select(model.index(0, 2), select)
+    table.copy()
+    assert QtWidgets.QApplication.clipboard().text() == "10\t1"
+
+    # Diagonal selection leaves unselected cells in the grid empty
+    sel.select(model.index(0, 0), clear_select)
+    sel.select(model.index(2, 2), select)
+    table.copy()
+    assert QtWidgets.QApplication.clipboard().text() == "10\t\n\t3"
+
+    # Tabs and newlines inside cells are properly CSV-quoted for spreadsheets
+    second = app.commands.add_node(sources.InlineData.record(data={"a": [10]}))
+    fake.put(second, pd.DataFrame({"a": [10, 20], "t": ["x\ty", "l1\nl2"], "c": [1, 2]}))
+    app.state.current = second
+    drain(app)
+    table.selectAll()
+    table.copy()
+    text = QtWidgets.QApplication.clipboard().text()
+    parsed = list(csv.reader(io.StringIO(text), dialect="excel-tab"))
+    assert parsed == [["10", "x\ty", "1"], ["20", "l1\nl2", "2"]]
