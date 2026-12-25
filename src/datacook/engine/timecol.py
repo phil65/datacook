@@ -16,13 +16,15 @@ The app pre-fills time-role fields of a new step with `time_column(session, inpu
 
 from typing import TYPE_CHECKING, Any, Protocol
 
+lazy from datacook.engine.ops.base import OpError
+
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     import pydantic
 
-    from datacook.engine.frames import Column, FrameSummary
+    from datacook.engine.frames import Column, Frame, FrameSummary
     from datacook.engine.node import Node
 
 
@@ -67,6 +69,20 @@ def infer(columns: Sequence[Column]) -> str | None:
 
 def _is_date(dtype: str) -> bool:
     return dtype.startswith(("date32", "date64"))
+
+
+def check_timestamps(frame: Frame, column: str) -> None:
+    """Refuse a column of Arrow dates where pandas needs date / time values.
+
+    (Intervals, windows of a duration: pandas' own errors do not name the column.)
+    """
+    dtype = str(frame.dtypes.get(column))
+    if _is_date(dtype):
+        msg = (
+            f"{column!r} holds dates without a time ({dtype}): convert it to date / time first"
+            " (Convert to date / time)"
+        )
+        raise OpError(msg)
 
 
 def time_column(session: NodeSource, node_id: str) -> str | None:

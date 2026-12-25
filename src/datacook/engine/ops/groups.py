@@ -41,7 +41,7 @@ from datacook.engine import categories, frames
 from datacook.engine.ops import base, expressions, rows, scalars, series, stats
 from datacook.engine.ops.timeseries import FREQ_DESCRIPTION
 from datacook.engine.ops.values import check_decimal_mean
-from datacook.engine.timecol import TIME_COLUMN
+from datacook.engine.timecol import TIME_COLUMN, check_timestamps
 from datacook.i18n import N_, _
 
 
@@ -207,6 +207,8 @@ def keys_code(keys: GroupKeys) -> str:
 def grouped(frame: Frame, keys: GroupKeys) -> Any:
     """`frame.groupby(<keys>)` after checking that the key columns exist."""
     check_columns(frame, keys.key_columns())
+    if keys.time_column is not None:
+        check_timestamps(frame, keys.time_column)
     return frame.groupby(group_keys(keys))
 
 
@@ -497,6 +499,8 @@ class GetGroups(base.Op):
     @classmethod
     def _mask(cls, params: Params, frame: Frame) -> Any:
         check_columns(frame, params.key_columns())
+        if params.time_column is not None:
+            check_timestamps(frame, params.time_column)
         keys = cls._keys(params, frame)
         if params.time_column is None:
             assert params.by is not None
@@ -1539,6 +1543,8 @@ def summarize(
     """
     named = (span_column, stats_column, corr_column)
     check_columns(frame, [*keys.key_columns(), *filter(None, named)])
+    if keys.time_column is not None:
+        check_timestamps(frame, keys.time_column)
     group = frame.groupby(group_keys(keys), sort=True, observed=True)
     all_sizes = group.size()
     sizes = all_sizes[all_sizes > 0]

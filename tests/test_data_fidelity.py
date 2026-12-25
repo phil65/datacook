@@ -17,6 +17,7 @@ from datacook.engine import Session, files, parser, probe, project
 from datacook.engine.formats import FormatRegistry
 from datacook.engine.ops import (
     OpRecord,
+    base,
     columns,
     combine,
     dates,
@@ -680,3 +681,51 @@ def test_projects_with_two_aggregations_of_one_name_open(session: Session, op: s
         assert session.materialize("b").to_dict("list") == {"k": ["x"], "total": [9], "v_max": [2]}
     with pytest.raises(ValueError, match="same result name"):  # new steps: still refused
         session.registry[op].record(**keys, aggregations=aggregations)
+
+
+# --- dates without a time ---------------------------------------------------------------------
+
+
+def days(**params: Any) -> dict[str, Any]:
+    return {"time_column": "day", **params}
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        timeseries.Resample.record(**days(rule="1W", aggregations=[{"column": "v"}])),
+        timeseries.Resample.record(**days(rule="1W", by=["g"], aggregations=[{"column": "v"}])),
+        timeseries.Upsample.record(**days(rule="1D")),
+        timeseries.Rolling.record(**days(window="7D", columns=["v"])),
+        timeseries.ToleranceBands.record(**days(window="7D", columns=["v"])),
+        groups.GroupTransform.record(**days(freq="7D", columns=["v"], func="sum")),
+        groups.FilterGroups.record(**days(freq="7D", value=0)),
+        groups.GetGroups.record(**days(freq="7D", keys=[["2024-01-01"]], key_types=["timestamp"])),
+    ],
+    ids=lambda record: record.op_id,
+)
+def test_steps_that_need_times_name_a_date_column(
+    session: Session, tmp_path: pathlib.Path, record: OpRecord
+) -> None:
+    table = load(
+        session,
+        tmp_path,
+        pd.DataFrame({"day": KEYS["date"], "g": ["a", "a"], "v": arrow([1, 2], pa.int64())}),
+    )
+    with pytest.raises(OpError, match=r"'day' holds dates .*Convert to date / time"):
+        session.materialize(session.add(record, [table.id]).id)
+    convert = dates.ToDatetime.record(columns=["day"])
+    compute(session, convert, table)
+    compute(session, record, session.add(convert, [table.id]))
+
+
+def test_dates_can_be_converted_from_the_column_menu() -> None:
+    target = base.column_target(dates.ToDatetime)
+    assert target is not None
+    assert target.accepts("datetime")
+
+
+def test_windows_of_rows_take_a_date_column(session: Session, tmp_path: pathlib.Path) -> None:
+    table = load(session, tmp_path, pd.DataFrame({"day": KEYS["date"], "v": [1, 2]}))
+    record = timeseries.Rolling.record(**days(window=2, columns=["v"], func="sum"))
+    assert compute(session, record, table)["v"].iloc[1] == 3

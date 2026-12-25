@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 class ToDatetime(series.SeriesOp):
     id = "to_datetime"
-    column_kinds = ("text", "number")
+    column_kinds = ("text", "number", "datetime")  # dates without a time
     title = _("Convert to date / time")
     description = _("Parse text or numbers (epoch values) into date / time values.")
     category = categories.DATETIME
