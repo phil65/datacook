@@ -18,7 +18,7 @@ from datacook.engine.ops import Params as BaseParams, sources
 from datacook.engine.ops.base import MORE_OPTIONS
 from datacook.engine.registry import WRITERS_GROUP, Registry
 from datacook.i18n import N_, LazyText, _
-lazy from datacook.engine import notebooks, project
+lazy from datacook.engine import files, notebooks, project
 lazy from datacook.engine.ops import default_ops
 
 
@@ -112,7 +112,8 @@ class _FrameWriter(Writer):
     @classmethod
     def write(cls, session: Session, node_id: str, path: str | pathlib.Path, params: Any) -> None:
         frame = session.materialize(node_id)
-        getattr(frame, cls.method)(path, **params.model_dump())
+        with files.replacing(path) as target:
+            getattr(frame, cls.method)(target, **params.model_dump())
 
 
 class WriteCsv(_FrameWriter):
@@ -340,7 +341,11 @@ class WriteParquet(_FrameWriter):
         kwargs = params.model_dump()
         if kwargs.get("engine") is None:
             kwargs.pop("engine", None)
-        frame.to_parquet(path, **kwargs)
+        if params.partition_cols:  # a folder of files
+            frame.to_parquet(path, **kwargs)
+            return
+        with files.replacing(path) as target:
+            frame.to_parquet(target, **kwargs)
 
 
 class WriteFeather(_FrameWriter):
@@ -360,7 +365,8 @@ class WriteFeather(_FrameWriter):
     def write(cls, session: Session, node_id: str, path: str | pathlib.Path, params: Any) -> None:
         frame = session.materialize(node_id)
         kwargs = {k: v for k, v in params.model_dump().items() if v is not None}
-        frame.to_feather(path, **kwargs)
+        with files.replacing(path) as target:
+            frame.to_feather(target, **kwargs)
 
 
 class WriteExcel(_FrameWriter):
@@ -440,7 +446,7 @@ class WriteScript(Writer):
     @classmethod
     def write(cls, session: Session, node_id: str, path: str | pathlib.Path, params: Any) -> None:
         code = session.code(None if params.whole_tree else [node_id], plots=params.plots)
-        pathlib.Path(path).write_text(code, encoding="utf-8")
+        files.write_text(path, code)
 
 
 class NotebookWriter(Writer):
@@ -461,7 +467,7 @@ class NotebookWriter(Writer):
     @classmethod
     def write(cls, session: Session, node_id: str, path: str | pathlib.Path, params: Any) -> None:
         text = cls.text(session, None if params.whole_tree else [node_id])
-        pathlib.Path(path).write_text(text, encoding="utf-8")
+        files.write_text(path, text)
 
 
 class WriteMarimo(NotebookWriter):

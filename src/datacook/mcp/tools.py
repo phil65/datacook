@@ -30,7 +30,7 @@ from datacook.mcp.console import (
     as_content,
     execution_result,
 )
-lazy from datacook.engine import probe
+lazy from datacook.engine import files, probe
 
 
 if TYPE_CHECKING:
@@ -1087,10 +1087,10 @@ class Tools:
             raise ToolError(f"{writer.id} options: {validation_text(e)}") from None
         try:
             if node is None and issubclass(writer, NotebookWriter):  # the whole tree
-                file.write_text(writer.text(self.session, None), encoding="utf-8")
+                files.write_text(file, writer.text(self.session, None))
             elif node is None:  # the whole tree's script
                 plots = bool(getattr(params, "plots", False))
-                file.write_text(self.session.code(plots=plots), encoding="utf-8")
+                files.write_text(file, self.session.code(plots=plots))
             else:
                 writer.write(self.session, node.id, file, params)
         except Exception as e:  # noqa: BLE001 - OS errors, a failing step: tell the agent

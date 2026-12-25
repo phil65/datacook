@@ -2,12 +2,16 @@
 
 import gzip
 import json
+import os
+import sys
 from typing import TYPE_CHECKING, Any
+import zipfile
 
 import pandas as pd
 import pytest
 
-from datacook.engine import Session, parser, probe
+from datacook.engine import Session, files, parser, probe
+from datacook.engine.formats import FormatRegistry
 from datacook.engine.ops import OpRecord, sources
 from datacook.engine.ops.base import OpError
 
@@ -120,3 +124,88 @@ def test_json_engine_is_proposed_for_long_ids_only(tmp_path: pathlib.Path) -> No
     ):
         path.write_text(json.dumps(rows), encoding="utf-8")
         assert probe.detect_json(path).engine == engine, rows
+
+
+# --- exports ------------------------------------------------------------------------------
+
+
+def write(session: Session, frame: pd.DataFrame, path: pathlib.Path, **options: Any) -> None:
+    """Export `frame` (through a Parquet file, which keeps the types)."""
+    source = path.with_name("source.parquet")
+    frame.to_parquet(source)
+    node = session.add(sources.ReadParquet.record(path=str(source)))
+    FormatRegistry().write(session, node.id, path, **options)
+
+
+def names(folder: pathlib.Path) -> list[str]:
+    return sorted(p.name for p in folder.iterdir())
+
+
+def test_a_failed_csv_export_keeps_the_source_file(
+    session: Session, tmp_path: pathlib.Path
+) -> None:
+    """The file the first step reads: without it the project cannot be computed again."""
+    path = tmp_path / "orders.csv"
+    old = "id,name\n1,Müller\n2,Łukasz\n".encode()
+    path.write_bytes(old)
+    node = session.add(sources.ReadCsv.record(path=str(path)))
+    with pytest.raises(UnicodeEncodeError):
+        FormatRegistry().write(session, node.id, path, encoding="cp1252")
+    assert path.read_bytes() == old
+    assert names(tmp_path) == ["orders.csv"]  # no temporary files left
+
+
+def test_a_failed_excel_export_keeps_the_workbook(session: Session, tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "report.xlsx"
+    pd.DataFrame({"keep": [1, 2, 3]}).to_excel(path, index=False)
+    old = path.read_bytes()
+    frame = pd.DataFrame({"t": pd.to_datetime(["2024-01-01"]).tz_localize("UTC")})
+    with pytest.raises(ValueError, match="timezones"):
+        write(session, frame, path)
+    assert path.read_bytes() == old
+    assert names(tmp_path) == ["report.xlsx", "source.parquet"]
+
+
+@pytest.mark.parametrize("name", ["x.csv", "x.csv.zip", "x.json", "x.parquet", "x.feather"])
+def test_exports_replace_the_old_file(session: Session, tmp_path: pathlib.Path, name: str) -> None:
+    path = tmp_path / name
+    path.write_bytes(b"old" * 10_000)
+    write(session, pd.DataFrame({"a": [1, 2]}), path)
+    op = FormatRegistry().reader_for(path)
+    assert session.materialize(session.add(op.record(path=str(path))).id)["a"].tolist() == [1, 2]
+    assert names(tmp_path) == sorted(["source.parquet", name])
+    if name.endswith(".zip"):
+        with zipfile.ZipFile(path) as archive:
+            assert archive.namelist() == ["x.csv"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions and links")
+def test_exports_keep_permissions_and_links(session: Session, tmp_path: pathlib.Path) -> None:
+    real = tmp_path / "data" / "real.csv"
+    real.parent.mkdir()
+    real.write_text("old", encoding="utf-8")
+    real.chmod(0o640)
+    link = tmp_path / "link.csv"
+    link.symlink_to(real)
+    write(session, pd.DataFrame({"a": [1]}), link)
+    assert link.is_symlink()
+    assert real.read_text(encoding="utf-8") == "a\n1\n"
+    assert real.stat().st_mode & 0o777 == 0o640
+    twin = tmp_path / "twin.csv"
+    os.link(real, twin)
+    write(session, pd.DataFrame({"a": [2]}), real)
+    assert twin.read_text(encoding="utf-8") == "a\n2\n"
+    new = tmp_path / "new.csv"
+    write(session, pd.DataFrame({"a": [3]}), new)
+    plain = tmp_path / "plain"
+    plain.touch()
+    assert new.stat().st_mode == plain.stat().st_mode
+
+
+def test_export_to_a_folder_that_does_not_exist(tmp_path: pathlib.Path) -> None:
+    with pytest.raises(FileNotFoundError, match="nowhere"):
+        files.write_text(tmp_path / "nowhere" / "x.py", "x = 1")
+    files.write_text(tmp_path / "x.py", "x = 1")
+    with pytest.raises(UnicodeEncodeError):
+        files.write_text(tmp_path / "x.py", "x = '\ud800'")
+    assert (tmp_path / "x.py").read_text(encoding="utf-8") == "x = 1"

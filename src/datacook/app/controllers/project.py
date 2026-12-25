@@ -49,7 +49,7 @@ lazy from datacook.app.widgets.codetrust import ask_code_trust
 lazy from datacook.app.widgets.paramsform import ParamsForm
 lazy from datacook.app.widgets.readerdialog import ReaderDialog
 lazy from datacook.app.widgets.sampledialog import SampleDatasetDialog
-lazy from datacook.engine import edits, notebooks, project, trust
+lazy from datacook.engine import edits, files, notebooks, project, trust
 lazy from datacook.engine.formats import COMPRESSION_EXTENSIONS, FormatRegistry
 lazy from datacook.engine.ops.sources import ReadVegaDataset
 lazy from datacook.engine.session import Session
@@ -450,7 +450,7 @@ class ProjectController(QtCore.QObject):
         session = cast("Session", self.app.session)
         try:
             text = writer.text(session, None if whole_tree or node_id is None else [node_id])
-            target.write_text(text, encoding="utf-8")
+            files.write_text(target, text)
         except OSError as e:
             msg = str(_("Export to {path} failed: {error}")).format(path=target, error=e)
             self.app.notify(msg, "error")
@@ -542,7 +542,7 @@ class ProjectController(QtCore.QObject):
         target = pathlib.Path(path)
         script = self.app.session.render_code(None if whole_tree else [node_id], plots=True)  # ty: ignore[invalid-argument-type]
         try:
-            target.write_text(script.text, encoding="utf-8")
+            files.write_text(target, script.text)
         except OSError as e:
             msg = str(_("Export to {path} failed: {error}")).format(path=target, error=e)
             self.app.notify(msg, "error")
