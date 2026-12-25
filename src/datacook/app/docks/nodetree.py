@@ -774,7 +774,7 @@ class NodeTreeWidget(QtWidgets.QWidget):
         if self._syncing:
             return
         nid = self.model.node_id(current)
-        if nid is not None:
+        if nid is not None and nid in self.app.session:
             self.app.state.current = nid
 
     def _on_current_changed(self, _old: object, new: str | None) -> None:

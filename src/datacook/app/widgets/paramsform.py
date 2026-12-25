@@ -31,6 +31,7 @@ import typing
 from typing import TYPE_CHECKING, Any
 lazy import json
 
+from prettyqt import widgets
 from prettyqt.custom_widgets.pydanticform import (
     ChoiceEditor,
     CollapsibleSection,
@@ -39,7 +40,7 @@ from prettyqt.custom_widgets.pydanticform import (
     PydanticForm,
     StringListEditor,
 )
-from prettyqt.qt import QtCore, QtWidgets
+from prettyqt.qt import QtCore, QtGui, QtWidgets
 
 from datacook.app import errortext
 from datacook.app.widgets.columnchooser import (
@@ -298,6 +299,36 @@ class FileColumnsEditor(QtWidgets.QStackedWidget):
         return current.minimumSizeHint() if current is not None else super().minimumSizeHint()
 
 
+class _DecimalSpinBox(widgets.DoubleSpinBox):
+    """DoubleSpinBox accepting both `.` and `,` as decimal separator without group separators."""
+
+    def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setGroupSeparatorShown(False)
+        self.setLocale(QtCore.QLocale.c())
+
+    def _normalize(self, text: str) -> str:
+        prefix, suffix = self.prefix(), self.suffix()
+        body = text
+        if prefix and body.startswith(prefix):
+            body = body.removeprefix(prefix)
+        else:
+            prefix = ""
+        if suffix and body.endswith(suffix):
+            body = body.removesuffix(suffix)
+        else:
+            suffix = ""
+        return f"{prefix}{body.replace(',', '.')}{suffix}"
+
+    @typing.override
+    def validate(self, text: str, pos: int) -> tuple[QtGui.QValidator.State, str, int]:
+        return super().validate(self._normalize(text), pos)
+
+    @typing.override
+    def valueFromText(self, text: str) -> float:
+        return super().valueFromText(self._normalize(text))
+
+
 class ParamsForm(PydanticForm):
     """DataCook parameter form: DataCook's editors, column choosers and error texts."""
 
@@ -349,6 +380,21 @@ class ParamsForm(PydanticForm):
             )
             if wrap_long_rows:
                 layout.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows)
+
+    @staticmethod
+    def _number_editor(spec: FieldSpec, is_int: bool) -> QtWidgets.QWidget:
+        editor = PydanticForm._number_editor(spec, is_int)
+        if is_int or not isinstance(editor, widgets.DoubleSpinBox):
+            return editor
+        spin = _DecimalSpinBox()
+        spin.setDecimals(editor.decimals())
+        spin.setRange(editor.minimum(), editor.maximum())
+        spin.setSingleStep(editor.singleStep())
+        if prefix := editor.prefix():
+            spin.setPrefix(prefix)
+        if suffix := editor.suffix():
+            spin.setSuffix(suffix)
+        return spin
 
     def create_editor(self, spec: FieldSpec) -> QtWidgets.QWidget:  # noqa: PLR0911
         hints = spec.hints

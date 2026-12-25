@@ -1,8 +1,10 @@
 """App settings (pydantic, JSON in the platformdirs config dir; Qt-free)."""
 
+import contextlib
+import json
 import logging
 import os
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import platformdirs
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -86,17 +88,115 @@ class AppSettings(BaseModel):
 
     @classmethod
     def load(cls, path: pathlib.Path | None = None) -> AppSettings:
-        """Read the settings file; defaults if it is missing or invalid."""
+        """Read the settings file; recover valid fields on partial errors, backup if damaged."""
         path = path or default_path()
         try:
-            return cls.model_validate_json(path.read_bytes())
+            raw = path.read_bytes()
         except FileNotFoundError:
             return cls()
-        except (OSError, ValidationError, ValueError) as e:
+        except OSError as e:
+            logger.warning("ignoring unreadable settings file %s: %s", path, e)
+            return cls()
+        try:
+            return cls.model_validate_json(raw)
+        except ValidationError as e:
+            return cls._recover(path, raw, e)
+        except ValueError as e:
+            _backup(path, raw)
             logger.warning("ignoring invalid settings file %s: %s", path, e)
             return cls()
+
+    @classmethod
+    def _recover(cls, path: pathlib.Path, raw: bytes, first_error: ValidationError) -> AppSettings:
+        """Back up `path`, drop or clamp only invalid entries, and preserve valid settings."""
+        _backup(path, raw)
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            logger.warning("ignoring invalid settings file %s: %s", path, first_error)
+            return cls()
+        if not isinstance(data, dict):
+            logger.warning("ignoring invalid settings file %s: %s", path, first_error)
+            return cls()
+        error: ValidationError | None = first_error
+        dropped: list[str] = []
+        for _ in range(10):
+            if error is None:
+                break
+            changed = _strip_invalid(data, error, dropped)
+            if not changed:
+                break
+            try:
+                recovered = cls.model_validate(data)
+            except ValidationError as next_error:
+                error = next_error
+            else:
+                logger.warning(
+                    "recovered settings from %s (backup saved; ignored %s)",
+                    path,
+                    ", ".join(dropped),
+                )
+                return recovered
+        logger.warning("ignoring invalid settings file %s: %s", path, first_error)
+        return cls()
 
     def save(self, path: pathlib.Path | None = None) -> None:
         path = path or default_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(self.model_dump_json(indent=2), encoding="utf-8")
+
+
+def _backup(path: pathlib.Path, raw: bytes) -> None:
+    """Save a copy of a damaged settings file next to it (best effort)."""
+    backup = path.with_name(f"{path.name}.bak")
+    with contextlib.suppress(OSError):
+        backup.write_bytes(raw)
+
+
+def _strip_invalid(data: dict[str, Any], error: ValidationError, dropped: list[str]) -> bool:
+    """Remove or fail-close only the invalid entries named in `error`."""
+    changed = False
+    for err in error.errors():
+        loc = err.get("loc", ())
+        if not loc:
+            continue
+        field = loc[0]
+        if not isinstance(field, str) or field not in data:
+            continue
+        if (
+            field in {"custom_agents", "agent_env"}
+            and len(loc) >= 2  # noqa: PLR2004
+            and isinstance(data[field], dict)
+        ):
+            key = loc[1]
+            if not isinstance(key, str) or key not in data[field]:
+                continue
+            entry = data[field][key]
+            if (
+                err.get("type") == "extra_forbidden"
+                and len(loc) == 3  # noqa: PLR2004
+                and isinstance(entry, dict)
+                and isinstance(loc[2], str)
+                and loc[2] in entry
+            ):
+                del entry[loc[2]]
+                dropped.append(f"{field}.{key}.{loc[2]}")
+                changed = True
+            elif field == "agent_env":
+                # Fail-closed: an unreadable env policy must not silently pass API keys on.
+                data[field][key] = {"own_login": True}
+                dropped.append(f"{field}.{key}")
+                changed = True
+            else:
+                del data[field][key]
+                dropped.append(f"{field}.{key}")
+                changed = True
+            continue
+        if field == "agent_code":
+            # Fail-closed: an invalid agent_code must not silently re-enable code execution.
+            data[field] = False
+        else:
+            del data[field]
+        dropped.append(field)
+        changed = True
+    return changed
