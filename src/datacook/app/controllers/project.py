@@ -100,7 +100,9 @@ class ProjectController(QtCore.QObject):
         self.ask_open_path: Callable[[str, str], str | None] = self._ask_open_path
         self.ask_save_path: Callable[[str, str], str | None] = self._ask_save_path
         self.exec_dialog: Callable[[QtWidgets.QDialog], bool] = self._exec_dialog
-        self.ask_writer_params: Callable[[type[Writer]], Params | None] = self._ask_writer_params
+        self.ask_writer_params: Callable[[type[Writer], pathlib.Path], Params | None] = (
+            self._ask_writer_params
+        )
         self.ask_code_trust: Callable[[list[trust.CodeStep], str, bool], TrustChoice] = (
             self._ask_code_trust
         )
@@ -487,7 +489,7 @@ class ProjectController(QtCore.QObject):
             if not path.suffix:
                 path = path.with_suffix(writer.extensions[0])
         if params is None:
-            params = self.ask_writer_params(writer)
+            params = self.ask_writer_params(writer, pathlib.Path(path))
             if params is None:
                 return False
         target = pathlib.Path(path)
@@ -601,7 +603,7 @@ class ProjectController(QtCore.QObject):
     ) -> TrustChoice:
         return ask_code_trust(self.parent_widget(), steps, source, allow_hold=allow_hold)
 
-    def _ask_writer_params(self, writer: type[Writer]) -> Params | None:
+    def _ask_writer_params(self, writer: type[Writer], path: pathlib.Path) -> Params | None:
         if not writer.Params.model_fields:
             return writer.Params()
         dialog = _WriterParamsDialog(
@@ -609,6 +611,8 @@ class ProjectController(QtCore.QObject):
             title=str(_("Export {title}")).format(title=writer.title),
             parent=self.parent_widget(),
         )
+        if options := writer.options_for(path, {}):
+            dialog.form.set_raw_value(options)
         try:
             params = dialog.get_value() if self.exec_dialog(dialog) else None
         finally:

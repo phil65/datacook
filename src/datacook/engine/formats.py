@@ -28,6 +28,8 @@ lazy from datacook.engine.ops import default_ops
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from datacook.engine.frames import Frame
     from datacook.engine.ops import Op
     from datacook.engine.session import Session
@@ -101,6 +103,11 @@ class Writer:
         raise NotImplementedError
 
     @classmethod
+    def options_for(cls, path: str | pathlib.Path, options: Mapping[str, Any]) -> dict[str, Any]:
+        """`options` plus those the extension of `path` stands for (`.tsv`: tabs)."""
+        return dict(options)
+
+    @classmethod
     def available(cls) -> bool:
         return all(importlib.util.find_spec(mod) is not None for mod in cls.requires)
 
@@ -121,6 +128,10 @@ class WriteCsv(_FrameWriter):
     extensions = (".csv", ".tsv", ".txt")
     method = "to_csv"
     supports_file_compression = True
+
+    @classmethod
+    def options_for(cls, path: str | pathlib.Path, options: Mapping[str, Any]) -> dict[str, Any]:
+        return {"sep": "\t", **options} if _data_suffix(path) == ".tsv" else dict(options)
 
     class Params(BaseParams):
         sep: str = Field(
@@ -225,6 +236,14 @@ class WriteJson(_FrameWriter):
     extensions = (".json", ".jsonl", ".ndjson")
     method = "to_json"
     supports_file_compression = True
+
+    @classmethod
+    def options_for(cls, path: str | pathlib.Path, options: Mapping[str, Any]) -> dict[str, Any]:
+        """JSON lines for their extensions, unless other options rule them out."""
+        lines = _data_suffix(path) in (".jsonl", ".ndjson")
+        if not lines or options.get("orient", "records") != "records" or options.get("indent"):
+            return dict(options)
+        return {"lines": True, **options}
 
     class Params(BaseParams):
         orient: sources.JsonOrient = Field(
@@ -633,6 +652,12 @@ def _compound_base_suffix(path: pathlib.Path) -> str | None:
     return None
 
 
+def _data_suffix(path: str | pathlib.Path) -> str:
+    """The extension that names the format: `".tsv"` for `x.TSV` and `x.tsv.gz`."""
+    path = pathlib.Path(path)
+    return _compound_base_suffix(path) or path.suffix.lower()
+
+
 class FormatRegistry:
     def __init__(
         self,
@@ -703,4 +728,5 @@ class FormatRegistry:
         **options: Any,
     ) -> None:
         writer = self.writer_for(path)
-        writer.write(session, node_id, path, writer.Params(**options))
+        params = writer.Params(**writer.options_for(path, options))
+        writer.write(session, node_id, path, params)

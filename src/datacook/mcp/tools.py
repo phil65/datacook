@@ -1082,7 +1082,7 @@ class Tools:
         else:
             node = self.step_or_current(step)
         try:
-            params = writer.Params.model_validate(values)
+            params = writer.Params.model_validate(writer.options_for(file, values))
         except pydantic.ValidationError as e:
             raise ToolError(f"{writer.id} options: {validation_text(e)}") from None
         try:

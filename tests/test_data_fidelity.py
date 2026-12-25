@@ -269,7 +269,7 @@ def test_json_export_of_plain_numbers_looks_as_before(
         b'{"x":0.1}',
     ]
     write(session, pd.DataFrame({"x": [2 / 3]}), path, double_precision=2)
-    assert gzip.decompress(path.read_bytes()) == b'[{"x":0.67}]'
+    assert gzip.decompress(path.read_bytes()) == b'{"x":0.67}\n'
 
 
 @pytest.mark.parametrize(
@@ -624,3 +624,30 @@ def test_scripts_of_older_versions_read_excel_and_json(session: Session) -> None
     assert parser.parse(code, session.registry).records == [sources.ReadJson.record(path="x.json")]
     named = sources.ReadExcel.Params(path="x.xlsx", names=["a", "b"])
     assert "rename" not in sources.ReadExcel.to_code(named, [], "df")
+
+
+# --- options from the extension ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "options", "text"),
+    [
+        ("x.tsv", {}, "a\tb\n1\tx\n2\ty\n"),
+        ("x.TSV", {"sep": ";"}, "a;b\n1;x\n2;y\n"),
+        ("x.csv", {}, "a,b\n1,x\n2,y\n"),
+        ("x.jsonl", {}, '{"a":1,"b":"x"}\n{"a":2,"b":"y"}\n'),
+        ("x.ndjson", {}, '{"a":1,"b":"x"}\n{"a":2,"b":"y"}\n'),
+        ("x.jsonl", {"lines": False}, '[{"a":1,"b":"x"},{"a":2,"b":"y"}]'),
+        ("x.jsonl", {"orient": "values"}, '[[1,"x"],[2,"y"]]'),
+        ("x.json", {}, '[{"a":1,"b":"x"},{"a":2,"b":"y"}]'),
+    ],
+)
+def test_exports_follow_the_extension(
+    session: Session, tmp_path: pathlib.Path, name: str, options: dict[str, Any], text: str
+) -> None:
+    frame = pd.DataFrame({"a": [1, 2], "b": ["x", "y"]})
+    write(session, frame, tmp_path / name, **options)
+    assert (tmp_path / name).read_text(encoding="utf-8") == text
+    write(session, frame, tmp_path / f"{name}.gz", **options)
+    zipped = gzip.decompress((tmp_path / f"{name}.gz").read_bytes()).decode()
+    assert zipped.replace("\r\n", "\n") == text
