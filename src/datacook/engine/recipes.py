@@ -39,7 +39,7 @@ from datacook.i18n import _
 lazy import datacook
 lazy from datacook.engine import node as node_mod, trust
 lazy from datacook.engine.formats import FormatRegistry
-lazy from datacook.engine.ops import OpRecord, default_ops, expressions
+lazy from datacook.engine.ops import OpRecord, dates, default_ops, expressions, groups, rows
 lazy from datacook.engine.ops.base import column_refs, string_values
 
 
@@ -300,25 +300,23 @@ _OPAQUE_SCHEMA_OPS = frozenset({
     "add_prefix",
     "add_suffix",
     "apply_model",
-    "clean_names",
     "corr",
     "cov",
     "crosstab",
     "custom_code",
-    "date_parts",
     "describe",
     "drop_missing_columns",
     "group_corr",
     "groupby_aggregate",
-    "one_hot_encode",
     "pca",
     "pivot",
-    "pivot_table",
     "resample",
     "select_dtypes",
     "tolerance_bands",
+    "transpose",
     "unpivot",
     "value_counts",
+    "var",
 })
 """Ops whose output columns cannot be inferred simply from `Params` alone."""
 
@@ -393,9 +391,10 @@ def _step_columns(
 def _next_origin(step: RecipeStep, parent: set[str] | None, assigned: set[str]) -> set[str] | None:
     """Subset of recipe-input columns still originating from the input after `step`."""
     op_id = step.record.op_id
-    if parent is None or op_id in _OPAQUE_SCHEMA_OPS:
-        return None
     params = step.record.params
+    index_made_columns = isinstance(params, rows.ResetIndex.Params) and not params.drop
+    if parent is None or op_id in _OPAQUE_SCHEMA_OPS or index_made_columns:
+        return None
     cur = set(parent)
     if op_id == "select_columns":
         return cur & set(getattr(params, "columns", ()))
@@ -413,11 +412,17 @@ def _next_origin(step: RecipeStep, parent: set[str] | None, assigned: set[str]) 
             cols = [col]
         if cols is not None:
             cur -= {f"{c}{suffix}" for c in cols}
+        else:  # every column that fits
+            cur = {c for c in cur if not c.endswith(suffix)}
     for attr in ("name", "output", "column_name", "new_column"):
         out_name = getattr(params, attr, None)
         if isinstance(out_name, str) and out_name:
             cur.discard(out_name)
-    if op_id in {"str_split", "str_extract", "split_column", "extract_regex"}:
+    if isinstance(params, groups.GroupTransform.Params):
+        cur -= set(groups.GroupTransform.results(params).values())
+    if isinstance(params, dates.DatetimeParts.Params):
+        cur -= {f"{params.column}_{part}" for part in params.parts}
+    if op_id in {"str_split", "str_extract"}:
         names = getattr(params, "names", None)
         if not (isinstance(names, (list, tuple)) and names):
             return None
