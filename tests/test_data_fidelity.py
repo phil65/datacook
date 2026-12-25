@@ -1,5 +1,6 @@
 """No value changes or gets lost without a word: readers, writers, column types."""
 
+import datetime as dt
 import decimal
 import gzip
 import json
@@ -14,7 +15,16 @@ import pytest
 
 from datacook.engine import Session, files, parser, probe
 from datacook.engine.formats import FormatRegistry
-from datacook.engine.ops import OpRecord, columns, combine, groups, reshape, sources, timeseries
+from datacook.engine.ops import (
+    OpRecord,
+    columns,
+    combine,
+    dates,
+    groups,
+    reshape,
+    sources,
+    timeseries,
+)
 from datacook.engine.ops.base import OpError
 
 
@@ -389,3 +399,64 @@ def test_other_aggregates_of_decimals(session: Session, tmp_path: pathlib.Path) 
     assert compute(session, record, load(session, tmp_path, fine))["price_mean"].tolist() == [
         decimal.Decimal("1.005")
     ]
+
+
+# --- merge keys ---------------------------------------------------------------------------
+
+DAYS = [dt.date(2024, 1, 1), dt.date(2024, 1, 2)]
+TIMES = [pd.Timestamp(day) for day in DAYS]
+KEYS = {
+    "text": arrow([str(day) for day in DAYS], pa.string()),
+    "large text": arrow([str(day) for day in DAYS], pa.large_string()),
+    "category": pd.Categorical([str(day) for day in DAYS]),
+    "date": arrow(DAYS, pa.date32()),
+    "time": arrow(TIMES, pa.timestamp("us")),
+    "utc": arrow([t.tz_localize("UTC") for t in TIMES], pa.timestamp("us", "UTC")),
+    "berlin": arrow([t.tz_localize("UTC") for t in TIMES], pa.timestamp("ns", "Europe/Berlin")),
+    "numpy": pd.Series(TIMES),
+    "int": arrow([1, 2], pa.int64()),
+    "float": arrow([1.0, 2.0], pa.float64()),
+    "duration": arrow([dt.timedelta(1), dt.timedelta(2)], pa.duration("us")),
+}
+MATCHING = [
+    {"text", "large text", "category"},
+    {"date", "time"},
+    {"utc", "berlin"},
+    {"int", "float"},
+]
+
+
+@pytest.mark.parametrize("left", KEYS)
+def test_merge_matches_or_says_why_not(left: str) -> None:
+    for right, key in KEYS.items():
+        frames = [
+            pd.DataFrame({"k": KEYS[left], "a": [1, 2]}),
+            pd.DataFrame({"key": key, "b": [3, 4]}),
+        ]
+        params = combine.Merge.Params(left_on=["k"], right_on=["key"])
+        if left == right or any({left, right} <= group for group in MATCHING):
+            assert combine.Merge.apply(params, *frames)["b"].tolist() == [3, 4], right
+            continue
+        with pytest.raises(OpError, match=r"key columns: 'k' is .*'key' is .*Convert one"):
+            combine.Merge.apply(params, *frames)
+
+
+def test_merge_after_converting_the_text_keys(session: Session, tmp_path: pathlib.Path) -> None:
+    (tmp_path / "orders.csv").write_text("day,n\n2024-01-01,5\n2024-01-02,6\n", encoding="utf-8")
+    orders = session.add(sources.ReadCsv.record(path=str(tmp_path / "orders.csv")))
+    days = load(session, tmp_path, pd.DataFrame({"day": KEYS["time"], "w": [1, 2]}))
+    record = combine.Merge.record(how="left", on=["day"])
+    with pytest.raises(OpError, match="Convert to date / time"):
+        session.materialize(session.add(record, [orders.id, days.id]).id)
+    converted = session.add(dates.ToDatetime.record(columns=["day"]), [orders.id])
+    with pytest.raises(OpError, match="Infer data types"):
+        session.materialize(session.add(record, [converted.id, days.id]).id)
+    inferred = session.add(columns.ConvertDtypes.record(), [converted.id])
+    assert compute(session, record, inferred, days)["w"].tolist() == [1, 2]
+
+
+def test_merge_with_keys_that_are_all_missing() -> None:
+    left = pd.DataFrame({"k": KEYS["text"]})
+    right = pd.DataFrame({"k": arrow([None], pa.timestamp("us")), "b": [1]})
+    result = combine.Merge.apply(combine.Merge.Params(how="left"), left, right)
+    assert result["b"].isna().all()

@@ -7,7 +7,7 @@ lazy import keyword
 from pydantic import Field, field_validator
 lazy import pandas as pd
 
-from datacook.engine import categories
+from datacook.engine import categories, frames
 from datacook.engine.ops import base, series, values
 from datacook.i18n import N_, _
 
@@ -166,6 +166,63 @@ class Merge(base.CallOp):
         )
         suffixes: tuple[str, str] = Field(("_x", "_y"), title=N_("Suffixes"))
         indicator: bool = Field(False, title=N_("Add indicator column"))
+
+    @classmethod
+    def apply(cls, params: Params, *inputs: Frame) -> Frame:
+        left, right = inputs
+        if params.how != "cross":
+            common = [c for c in left.columns if c in right.columns]
+            for a, b in zip(
+                params.on or params.left_on or common, params.on or params.right_on or common
+            ):
+                check_key_types(left, a, right, b)
+        return super().apply(params, *inputs)
+
+
+def _key_type(column: Any) -> tuple[str, str]:
+    """`(kind, variant)`: keys with other kinds or variants never match in a merge.
+
+    The variant tells times with a time zone from others, and NumPy's from Arrow's.
+    """
+    dtype = column.dtype
+    if isinstance(dtype, pd.CategoricalDtype):
+        dtype = dtype.categories.dtype
+    kind = frames.kind_of_dtype(str(dtype))
+    if kind == "bool":
+        return "number", ""  # True matches 1
+    if kind not in ("datetime", "timedelta"):
+        return kind, ""
+    arrow = isinstance(dtype, pd.ArrowDtype)
+    zone = dtype.pyarrow_dtype if arrow else dtype
+    zoned = " with time zone" if getattr(zone, "tz", None) else ""
+    return kind, zoned + ("" if arrow else " (NumPy)")
+
+
+def check_key_types(left: Frame, a: str, right: Frame, b: str) -> None:
+    """Refuse key columns whose types cannot match (a missing column is left to pandas).
+
+    pandas raises for NumPy types; with Arrow types text and dates, or times with and
+    without a time zone, just never match: an empty result, or missing columns.
+    """
+    keys = [(f, name) for f, name in ((left, a), (right, b)) if name in f.columns]
+    columns = [f[name] for f, name in keys]
+    if len(columns) != 2 or any(isinstance(c, pd.DataFrame) for c in columns):  # noqa: PLR2004
+        return
+    (kind, variant), (other, other_variant) = map(_key_type, columns)
+    known = {"text", "number", "datetime", "timedelta"}
+    if (kind, variant) == (other, other_variant) or not {kind, other} <= known:
+        return
+    if not all(column.notna().any() for column in columns):
+        return  # nothing to match, whatever the type
+    if kind != other:
+        hint = "Convert to date / time" if "datetime" in (kind, other) else "Change data type"
+        why = "columns of these types never match"
+    elif variant.removesuffix(" (NumPy)") != other_variant.removesuffix(" (NumPy)"):
+        hint, why = "Set time zone", "only one of them has a time zone"
+    else:
+        hint, why = "Infer data types", "one is a NumPy type, the other an Arrow type"
+    types = f"{a!r} is {columns[0].dtype}, {b!r} is {columns[1].dtype}"
+    raise base.OpError(f"key columns: {types}: {why}. Convert one of them first ({hint})")
 
 
 class Concat(base.Op):
