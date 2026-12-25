@@ -505,6 +505,8 @@ class AgentController(QtCore.QObject):
         self._history_key: str | None = None
         self._resume: agenthistory.Conversation | None = None
         """A conversation to continue: the next session is `session/resume` of it."""
+        self._opening = False
+        """A session was asked for and the agent did not answer yet: `pending` waits for it."""
         self.listed: dict[str, frozenset[str]] = {}
         """The running agent's saved sessions per folder (`session/list`)."""
         self.confirm_clear: Callable[[int], bool] = self._confirm_clear
@@ -556,7 +558,7 @@ class AgentController(QtCore.QObject):
         self.pending.append(text)
         if self.phase in ("off", "ended"):
             self.start()
-        elif self.phase == "connected":
+        elif self.phase == "connected" and not self._opening:
             self._open_session()
 
     def start(self) -> None:
@@ -590,6 +592,8 @@ class AgentController(QtCore.QObject):
             self.phase = "connected"
         self.session_id = None
         self.tools = None
+        if self._resume is not None:  # its answer is dropped; a new session is taken over
+            self._opening = False
         self._resume = None
         self._watch_http(False)
         self.pending.clear()
@@ -691,9 +695,11 @@ class AgentController(QtCore.QObject):
                 self.resume_failed(event)
             case acpclient.SessionStarted():
                 resume = self._resume
-                if event.resumed and (resume is None or resume.session_id != event.session_id):
+                wanted = resume.session_id if resume is not None else None
+                if event.session_id != wanted and (event.resumed or wanted):
                     self.client.close_session(event.session_id)  # left meanwhile
                     return
+                self._opening = False
                 self.phase = "session"
                 self.session_id = event.session_id
                 self.adapter.sessions += 1
@@ -727,6 +733,7 @@ class AgentController(QtCore.QObject):
                     self.client.prompt(text)
                 self.chat.set_state("running" if pending else "idle")
             case acpclient.AuthRequired():
+                self._opening = False
                 self.chat.set_state("idle")
                 self.auth_card(event)
             case acpclient.LoggedIn():
@@ -762,6 +769,7 @@ class AgentController(QtCore.QObject):
         self.status_changed.emit()
 
     def _open_session(self) -> None:
+        self._opening = True
         http: tuple[str, dict[str, str]] | None = None
         if "acp" not in self.transports and "http" in self.transports:
             http = self._http_server()
@@ -813,6 +821,7 @@ class AgentController(QtCore.QObject):
             case "session":
                 title = str(_("{agent} could not start a chat")).format(agent=name)
                 self.error_card(title, event.text, restart=False)
+                self._opening = False
                 self.pending.clear()
             case "login":
                 self.view.add_message(
@@ -1267,6 +1276,9 @@ class AgentController(QtCore.QObject):
         self.history.clear(key)
         if self._resume is not None and self._resume.session_id in ids:
             self._resume = None  # a resume still on its way: not of a deleted conversation
+            self._opening = False
+            if self.phase == "connected" and self.pending:  # they waited for it
+                self._open_session()
         if self.conversation is not None:  # the live one starts again from here
             self.conversation = None
             self._recorder = None
