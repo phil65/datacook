@@ -13,7 +13,7 @@ from pydantic import Field, field_validator, model_validator
 lazy import pandas as pd
 
 from datacook.engine import categories
-from datacook.engine.ops import base, series
+from datacook.engine.ops import base, series, values
 from datacook.engine.ops.combine import (
     Aggregation,
     apply_named_agg,
@@ -155,6 +155,8 @@ class Resample(base.Op):
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
         frame = inputs[0]
         _check_column(frame, params.time_column)
+        for aggregation in params.aggregations:
+            values.check_decimal_mean(frame, aggregation.column, aggregation.func)
         if params.by:
             grouper = pd.Grouper(key=params.time_column, freq=params.rule, **cls._options(params))
             grouped: Any = frame.groupby([*params.by, grouper])

@@ -8,7 +8,7 @@ from pydantic import Field, field_validator
 lazy import pandas as pd
 
 from datacook.engine import categories
-from datacook.engine.ops import base, series
+from datacook.engine.ops import base, series, values
 from datacook.i18n import N_, _
 
 
@@ -321,6 +321,8 @@ class GroupByAggregate(base.Op):
 
     @classmethod
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
+        for aggregation in params.aggregations:
+            values.check_decimal_mean(inputs[0], aggregation.column, aggregation.func)
         grouped = inputs[0].groupby(params.by, **cls._groupby_kwargs(params))
         return apply_named_agg(grouped, cls._named(params), params.by)
 

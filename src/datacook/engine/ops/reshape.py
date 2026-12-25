@@ -103,6 +103,7 @@ class Pivot(base.CallOp):
 
     @classmethod
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
+        values.check_decimal_mean(inputs[0], params.values, params.aggfunc)
         return super().apply(params, values.ints_to_floats(inputs[0], cls.float_columns(params)))
 
     @classmethod

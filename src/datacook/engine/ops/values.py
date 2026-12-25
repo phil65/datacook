@@ -7,6 +7,10 @@ replace, pivot fill value) therefore turn the integer columns they work on into 
 the same backend first (`ints_to_floats()`, `double[pyarrow]` / `Float64` / `float64`), in
 `apply` and in the code alike (a shallow copy and a loop before the op's statement, which
 works on the copy: `ints_to_floats_code()`). Whole numbers keep integer columns as they are.
+
+**Means of decimal columns.** Arrow gives the mean of a `decimal128(p, s)` column that same
+type, rounded to `s` places (1, 2, 2 with 0 places: 2). Ops that take means refuse such a
+column (`check_decimal_mean()`) and name the way out; sums and differences are exact.
 """
 
 import ast
@@ -16,6 +20,7 @@ lazy import math
 import pydantic
 from pydantic import Field
 lazy import pandas as pd
+lazy import pyarrow as pa
 
 from datacook.engine import categories
 from datacook.engine.ops import base, series
@@ -37,6 +42,27 @@ type Scalar = bool | int | float | str
 def is_fraction(value: object) -> bool:
     """Whether `value` is a float an integer column cannot hold (1.5, NaN, inf; not 2.0)."""
     return isinstance(value, float) and not value.is_integer()
+
+
+ENOUGH_PLACES = 15
+"""Decimal places from which a rounded mean is as good as that of 64-bit floats."""
+
+
+def check_decimal_mean(frame: Frame, column: str, func: str) -> None:
+    """Refuse a mean (`func`: also what is computed from one) that would be rounded."""
+    if func not in ("mean", "zscore", "share", "prod"):
+        return
+    dtype = frame.dtypes.get(column)
+    if (
+        isinstance(dtype, pd.ArrowDtype)
+        and pa.types.is_decimal(kind := dtype.pyarrow_dtype)
+        and kind.scale < ENOUGH_PLACES
+    ):
+        msg = (
+            f"{column!r} is {kind}: Arrow computes its {func} with too few decimal places"
+            f" ({kind.scale}). Convert the column to double[pyarrow] first (Change data type)"
+        )
+        raise base.OpError(msg)
 
 
 type FloatColumns = list[str] | Literal["all"] | None

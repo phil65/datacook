@@ -1,5 +1,6 @@
 """No value changes or gets lost without a word: readers, writers, column types."""
 
+import decimal
 import gzip
 import json
 import os
@@ -13,7 +14,7 @@ import pytest
 
 from datacook.engine import Session, files, parser, probe
 from datacook.engine.formats import FormatRegistry
-from datacook.engine.ops import OpRecord, columns, sources
+from datacook.engine.ops import OpRecord, columns, combine, groups, reshape, sources, timeseries
 from datacook.engine.ops.base import OpError
 
 
@@ -327,3 +328,64 @@ def test_select_text_code_that_selects_none_stays_custom_code(session: Session) 
         'df = df.select_dtypes(include=["string"])\n'
     )
     assert parser.parse(code, session.registry).records[1].op_id == "custom_code"
+
+
+# --- decimals -----------------------------------------------------------------------------
+
+
+def aggregation(func: str) -> list[dict[str, str]]:
+    return [{"column": "price", "func": func}]
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        combine.GroupByAggregate.record(by=["g"], aggregations=aggregation("mean")),
+        timeseries.Resample.record(time_column="t", rule="1D", aggregations=aggregation("mean")),
+        reshape.Pivot.record(index=["g"], columns="g", values="price"),
+        groups.GroupTransform.record(by=["g"], columns=["price"], func="mean"),
+        groups.GroupTransform.record(by=["g"], columns=["price"], func="zscore"),
+        groups.GroupTransform.record(by=["g"], columns=["price"], func="share"),
+        groups.FilterGroups.record(
+            by=["g"], column="price", func="mean", comparison=">", value=1.5
+        ),
+        groups.FilterGroupsByExpression.record(by=["g"], expr="price_mean > 1.5"),
+    ],
+    ids=lambda record: record.op_id,
+)
+def test_means_of_decimals_are_not_rounded(
+    session: Session, tmp_path: pathlib.Path, record: OpRecord
+) -> None:
+    """1, 2, 2 without decimal places: the mean is 1.67, Arrow gives 2."""
+    prices = [decimal.Decimal(n) for n in (1, 2, 2)]
+    table = load(
+        session,
+        tmp_path,
+        pd.DataFrame({
+            "g": arrow(["a"] * 3, pa.string()),
+            "t": arrow([pd.Timestamp("2024-01-01")] * 3, pa.timestamp("us")),
+            "price": arrow(prices, pa.decimal128(10, 0)),
+        }),
+    )
+    with pytest.raises(OpError, match=r"'price' is decimal128\(10, 0\).*places \(0\).*double"):
+        session.materialize(session.add(record, [table.id]).id)
+    floats = session.add(
+        columns.ChangeDtypes.record(dtype={"price": "double[pyarrow]"}), [table.id]
+    )
+    compute(session, record, floats)
+
+
+def test_other_aggregates_of_decimals(session: Session, tmp_path: pathlib.Path) -> None:
+    prices = [decimal.Decimal("1.00"), decimal.Decimal("1.01"), decimal.Decimal("1.01")]
+    frame = pd.DataFrame({"g": arrow(["a"] * 3, pa.string()), "price": prices})
+    frame["price"] = arrow(prices, pa.decimal128(10, 2))
+    table = load(session, tmp_path, frame)
+    record = combine.GroupByAggregate.record(by=["g"], aggregations=aggregation("sum"))
+    assert compute(session, record, table)["price_sum"].tolist() == [decimal.Decimal("3.02")]
+    summary = groups.summarize(frame, groups.GroupKeys(by=["g"]), stats_column="price")
+    assert summary.frame["mean"].tolist() == [pytest.approx(1.0066666)]
+    fine = pd.DataFrame({"g": ["a"] * 2, "price": arrow(prices[:2], pa.decimal128(38, 18))})
+    record = combine.GroupByAggregate.record(by=["g"], aggregations=aggregation("mean"))
+    assert compute(session, record, load(session, tmp_path, fine))["price_mean"].tolist() == [
+        decimal.Decimal("1.005")
+    ]
