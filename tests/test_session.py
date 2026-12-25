@@ -745,3 +745,31 @@ def test_readers_are_not_kept(session: Session) -> None:
     record = sources.InlineData.record(data={"k": [1, 2]})
     session.evaluate(record, [])
     assert session.memory().used == 0
+
+
+def test_update_distinguishes_int_and_bool_param_values(session: Session, tmp_path) -> None:
+    """#111: editing a step param from 0/1 to False/True must update, invalidate, and recompute."""
+    import pandas as pd
+
+    from datacook.engine.ops import missing
+
+    path = tmp_path / "flags.parquet"
+    pd.DataFrame({"b": pd.array([True, None, False], dtype="bool[pyarrow]")}).to_parquet(path)
+    src = session.add(sources.ReadParquet.record(path=str(path)))
+    step = session.add(missing.FillMissing.record(value={"b": 0}), [src.id])
+    with pytest.raises(OpError):
+        session.materialize(step.id)
+
+    # Updating 0 -> False must not be ignored even though 0 == False in Python
+    session.update(step.id, params=missing.FillMissing.Params(value={"b": False}))
+    assert session[step.id].record.params.value == {"b": False}  # ty: ignore[unresolved-attribute]
+    assert type(session[step.id].record.params.value["b"]) is bool  # ty: ignore[unresolved-attribute]
+    assert session.materialize(step.id)["b"].tolist() == [True, False, False]
+
+    # Same for 1 -> True and cached preview reuse (_take_evaluated)
+    session.evaluate(missing.FillMissing.record(value={"b": True}), [src.id])
+    step2 = session.add(missing.FillMissing.record(value={"b": 1}), [src.id])
+    with pytest.raises(OpError):
+        session.materialize(step2.id)
+    session.update(step2.id, params=missing.FillMissing.Params(value={"b": True}))
+    assert session.materialize(step2.id)["b"].tolist() == [True, True, False]
