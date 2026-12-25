@@ -25,6 +25,7 @@ from datacook.engine.ops import (
     reshape,
     rows as row_ops,
     sources,
+    strings,
     timeseries,
 )
 from datacook.engine.ops.base import OpError
@@ -729,3 +730,28 @@ def test_windows_of_rows_take_a_date_column(session: Session, tmp_path: pathlib.
     table = load(session, tmp_path, pd.DataFrame({"day": KEYS["date"], "v": [1, 2]}))
     record = timeseries.Rolling.record(**days(window=2, columns=["v"], func="sum"))
     assert compute(session, record, table)["v"].iloc[1] == 3
+
+
+# --- splitting text ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("dtype", ["arrow", "str"])
+def test_split_at_whitespace_ignores_it_at_the_ends(dtype: str) -> None:
+    texts = [" Anna Lee", "Bo Ray ", "\tCy  Ng\n", None]
+    column = arrow(texts, pa.string()) if dtype == "arrow" else pd.Series(texts, dtype="str")
+    frame = pd.DataFrame({"name": column})
+    for n in (-1, 1):
+        result = strings.Split.apply(strings.Split.Params(column="name", n=n), frame)
+        assert list(result.columns) == ["name", "name_0", "name_1"]
+        assert result["name_0"].tolist()[:3] == ["Anna", "Bo", "Cy"]
+        assert result["name_1"].tolist()[:3] == ["Lee", "Ray", "Ng"]
+    comma = strings.Split.apply(strings.Split.Params(column="name", pat=" "), frame)
+    assert comma["name_0"].iloc[0] == ""  # a given separator counts everywhere
+
+
+def test_split_code_without_strip_stays_custom_code(session: Session) -> None:
+    code = (
+        'df = pd.read_csv("x.csv", dtype_backend="pyarrow")\n\n'
+        'df = df.assign(**df["s"].str.split(expand=True).add_prefix("s_"))\n'
+    )
+    assert parser.parse(code, session.registry).records[1].op_id == "custom_code"

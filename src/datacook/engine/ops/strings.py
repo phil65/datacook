@@ -280,6 +280,11 @@ class _ExpandOp(base.Op):
         raise NotImplementedError
 
     @classmethod
+    def strips(cls, params: Any) -> bool:
+        """Whether white space at both ends goes first (`.str.strip()`)."""
+        return False
+
+    @classmethod
     def prefix(cls, params: Any) -> str:
         return f"{params.column}_" if params.prefix is None else params.prefix
 
@@ -287,7 +292,10 @@ class _ExpandOp(base.Op):
     def apply(cls, params: Any, *inputs: Frame) -> Frame:
         frame = inputs[0]
         args, kwargs = cls.call(params)
-        parts = getattr(frame[params.column].str, cls.method)(*args, **kwargs)
+        column = frame[params.column]
+        if cls.strips(params):
+            column = column.str.strip()
+        parts = getattr(column.str, cls.method)(*args, **kwargs)
         if prefix := cls.prefix(params):
             parts = parts.add_prefix(prefix)
         return base.assign_columns(frame, parts)
@@ -301,7 +309,8 @@ class _ExpandOp(base.Op):
     def to_code(cls, params: Any, inputs: Sequence[str], output: str) -> str:
         var = inputs[0]
         args, kwargs = cls.call(params)
-        func = f"{series.column_code(var, params.column)}.str.{cls.method}"
+        strip = ".str.strip()" if cls.strips(params) else ""
+        func = f"{series.column_code(var, params.column)}{strip}.str.{cls.method}"
         parts = base.format_call(func, list(map(base.literal, args)), kwargs)
         if prefix := cls.prefix(params):
             parts += f".add_prefix({base.literal(prefix)})"
@@ -330,6 +339,8 @@ class _ExpandOp(base.Op):
             return None
         column = series.chain_column(*inner, var)
         parts = inner[1]
+        if parts[2:4] == [series.Link("call", "strip"), series.Link("attr", "str")]:
+            parts = [*parts[:2], *parts[4:]]  # `strips()`; checked with the regenerated code
         if column is None or len(parts) not in (3, 4) or parts[1] != series.Link("attr", "str"):
             return None
         call = parts[2]
@@ -430,6 +441,11 @@ class Split(_ExpandOp):
             min_length=1,
             description=N_("Default: the column name and '_'."),
         )
+
+    @classmethod
+    def strips(cls, params: Params) -> bool:
+        """At white space, Arrow would split off an empty part at each end that has some."""
+        return params.pat is None
 
     @classmethod
     def call(cls, params: Params) -> tuple[list[Any], dict[str, Any]]:
