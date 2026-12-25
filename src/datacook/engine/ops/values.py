@@ -255,6 +255,10 @@ class ReplaceValues(base.Op):
         _check_nan = pydantic.field_validator("to_replace")(_no_nan)
 
     @classmethod
+    def value_columns(cls, field: str, values: Mapping[str, Any]) -> Sequence[str] | None:
+        return (values.get("columns") or []) if field == "value" else None
+
+    @classmethod
     def _call(cls, params: Params) -> tuple[Any, Any]:
         old: Any = params.to_replace[0] if len(params.to_replace) == 1 else params.to_replace
         if params.columns is not None:

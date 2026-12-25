@@ -518,6 +518,11 @@ _VALUE_FIELDS = ("values", "value", "left", "right")
 """Param names holding typed values (`TypedValues`)."""
 
 
+def _compared_column(field: str, values: Mapping[str, Any]) -> list[str] | None:
+    """`Op.value_columns` of the filters that compare one column."""
+    return [column] if field in _VALUE_FIELDS and (column := values.get("column")) else None
+
+
 def _column_field() -> Any:
     return Field(title=N_("Column"), json_schema_extra={"widget": "column"})
 
@@ -681,6 +686,10 @@ class FilterCompare(base.Op):
         value_type: scalars.ValueType = scalars.value_type_field()
 
     @classmethod
+    def value_columns(cls, field: str, values: Mapping[str, Any]) -> Sequence[str] | None:
+        return _compared_column(field, values)
+
+    @classmethod
     def imports_for(cls, params: Params) -> tuple[str, ...]:
         return (*cls.imports, *scalars.imports(params.value_type))
 
@@ -767,6 +776,10 @@ class FilterBetween(base.Op):
             },
         )
         value_type: scalars.ValueType = scalars.value_type_field()
+
+    @classmethod
+    def value_columns(cls, field: str, values: Mapping[str, Any]) -> Sequence[str] | None:
+        return _compared_column(field, values)
 
     @classmethod
     def imports_for(cls, params: Params) -> tuple[str, ...]:

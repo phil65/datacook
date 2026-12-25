@@ -4,7 +4,7 @@ Row editor for aggregations, columns by kind, deferred plain-worded errors, cond
 fields, list heights.
 """
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 from prettyqt.custom_widgets import pydanticform
@@ -15,7 +15,7 @@ from datacook import i18n
 from datacook.app.docks.params import ParamsPanel
 from datacook.app.widgets.columnchooser import ColumnChooser, ColumnsChooser, form_factories
 from datacook.app.widgets.paramsform import PRETTYQT_LABELS, ParamsForm
-from datacook.engine.ops import combine, sources
+from datacook.engine.ops import combine, groups, rows as row_ops, sources, values
 from tests.app.conftest import drain
 
 
@@ -364,3 +364,89 @@ def test_values_inside_a_column_map_get_their_own_error(qapp) -> None:
     empty = {"type": "too_short", "loc": ("columns",), "msg": "", "input": {}}
     empty["ctx"] = {"min_length": 1}
     assert form.error_text(empty, spec) == "Fill in at least one row."  # ty: ignore[invalid-argument-type]
+
+
+# --- values: number or text --------------------------------------------------------------
+
+TEXTS = ["10115", "01067", "1.50", "true", "null", "NaN", "[1]", '"quoted"', "", " a", "a"]
+
+
+@pytest.mark.parametrize("value", [*TEXTS, 10115, 1.0, 0.1, True])
+@pytest.mark.parametrize(
+    ("params", "field"),
+    [
+        (row_ops.FilterCompare.Params(column="plz", value="x"), "value"),
+        (row_ops.FilterBetween.Params(column="plz", left="x", right="x"), "right"),
+        (groups.FilterGroups.Params(by=["g"], func="max", column="plz", value="x"), "value"),
+        (values.ReplaceValues.Params(to_replace=["y"], value="x"), "value"),
+    ],
+    ids=["compare", "between", "groups", "replace"],
+)
+def test_values_of_a_step_stay_text_or_number(qapp, params: Any, field: str, value: object) -> None:
+    params = params.model_copy(update={field: value})
+    form = ParamsForm(type(params), debounce_ms=0, widget_factories=form_factories(lambda _i: []))
+    form.set_raw_value(params)
+    result = form.get_value()
+    assert result == params
+    assert type(getattr(result, field)) is type(value)
+
+
+def _type(form: ParamsForm, field: str, text: str) -> None:
+    editor: Any = form.get_editor(field)
+    getattr(editor, "editor", editor).lineedit.setText(text)
+
+
+@pytest.mark.parametrize("dtype", ["str", "string[pyarrow]", "category"])
+def test_what_is_typed_for_a_text_column_is_text(
+    app: AppController, fake: FakeSession, panel: ParamsPanel, dtype: str
+) -> None:
+    root = app.commands.add_node(sources.InlineData.record(data={"g": ["a"]}))
+    fake.put(root, pd.DataFrame({"plz": pd.Series(["10115", "01067"], dtype=dtype), "n": [1, 2]}))
+    drain(app)
+    app.preview.start_add(row_ops.FilterCompare.id, [root])
+    form = panel.form
+    assert form is not None
+    _type(form, "value", "10115")
+    form.get_editor("column").set_value("n")  # ty: ignore[missing-attribute]
+    assert form.get_raw_value()["value"] == 10115
+    form.get_editor("column").set_value("plz")  # ty: ignore[missing-attribute]
+    assert form.get_raw_value()["value"] == "10115"
+    for text, value in {'"10115"': "10115", "true": "true", "1.50": "1.50", "x": "x"}.items():
+        _type(form, "value", text)
+        assert form.get_raw_value()["value"] == value
+    app.preview.cancel()
+
+    app.preview.start_add(groups.FilterGroups.id, [root], prefill={"column": "plz"})
+    form = panel.form
+    assert form is not None
+    _type(form, "value", "2")
+    for func, value in {"nunique": 2, "max": "2"}.items():  # a count is a number
+        form.get_editor("func").set_value(func)  # ty: ignore[missing-attribute]
+        assert form.get_raw_value()["value"] == value
+    app.preview.cancel()
+
+    app.preview.start_add(values.ReplaceValues.id, [root], prefill={"value": "x"})
+    form = panel.form
+    assert form is not None
+    _type(form, "value", "1")
+    for names, value in ((None, 1), (["plz"], "1"), (["plz", "n"], 1)):
+        form.set_raw_value({"columns": names})
+        assert form.get_raw_value()["value"] == value
+    app.preview.cancel()
+
+
+def test_a_number_in_a_text_filter_is_text_once_it_is_typed_again(
+    app: AppController, fake: FakeSession, panel: ParamsPanel
+) -> None:
+    root = app.commands.add_node(sources.InlineData.record(data={"g": ["a"]}))
+    fake.put(root, pd.DataFrame({"plz": ["10115", "01067"]}))
+    node = app.commands.add_node(row_ops.FilterCompare.record(column="plz", value=10115), [root])
+    drain(app)
+    app.preview.start_edit(node)
+    form = panel.form
+    assert form is not None
+    assert form.get_raw_value()["value"] == 10115  # nothing changes just by opening it
+    _type(form, "value", "1011")
+    _type(form, "value", "10115")
+    assert form.get_raw_value()["value"] == "10115"
+    app.preview.cancel()

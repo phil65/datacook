@@ -65,7 +65,7 @@ from datacook.i18n import _
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from prettyqt.qt.QtCore import QAbstractAnimation
 
@@ -337,6 +337,18 @@ class ParamsPanel(QtWidgets.QWidget):
             return {}
         return {c.name: frames.kind_of_dtype(c.dtype) for c in summary.columns}
 
+    def _is_text_value(self, field: str, values: Mapping[str, object]) -> bool:
+        """Whether the value `field` is for text columns only: 10115 is text then."""
+        spec, op = self.app.state.preview, self.op
+        if spec is None or op is None or not spec.inputs:
+            return False
+        names = op.value_columns(field, values)
+        summary = self.app.session.summary(spec.inputs[0])
+        if names is None or summary is None:
+            return False
+        kinds = {c.value_kind for c in summary.columns if not names or c.name in names}
+        return kinds == {"text"}
+
     def retranslate(self, _language: object = None) -> None:
         self.apply_button.setText(str(_("Apply")))
         self.apply_button.setToolTip(str(_("Apply the step (Enter)")))
@@ -429,6 +441,7 @@ class ParamsPanel(QtWidgets.QWidget):
             widget_factories=factories,
             translate=i18n.translate,
             defer_errors=spec.mode == "add",
+            text_value=self._is_text_value,
         )
         form.setObjectName("params-form")
         form.configure_layout(

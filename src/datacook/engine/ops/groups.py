@@ -70,6 +70,9 @@ AGGREGATES: Mapping[str, str] = MappingProxyType({
 })
 """A value per group: `transform(<name>)`; "range" = `transform("max") - transform("min")`."""
 
+COUNTS = ("size", "count", "nunique")
+"""Aggregates that are numbers for every column."""
+
 WITHIN: Mapping[str, str] = MappingProxyType({
     "share": N_("share of the group's sum"),
     "zscore": N_("z-score within the group"),
@@ -807,6 +810,12 @@ class FilterGroups(base.Op):
             if self.func != "size" and self.column is None:
                 raise ValueError(str(_("Choose the column to aggregate.")))
             return self
+
+    @classmethod
+    def value_columns(cls, field: str, values: Mapping[str, Any]) -> Sequence[str] | None:
+        if field != "value" or values.get("func") in COUNTS or not values.get("column"):
+            return None
+        return [values["column"]]
 
     @classmethod
     def imports_for(cls, params: Params) -> tuple[str, ...]:
