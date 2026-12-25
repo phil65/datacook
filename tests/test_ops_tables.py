@@ -4,6 +4,7 @@ Two columns of the same name (joined tables), decimals, dates next to numbers, c
 """
 
 import datetime as dt
+import decimal
 from typing import TYPE_CHECKING
 
 import pandas as pd
@@ -198,3 +199,49 @@ df = df.groupby(["g"]).cov(numeric_only=True).reset_index(names=["g", "column"])
         f'{other}.reset_index(names="column")', default_ops(), inputs=["df"]
     ).records
     assert record.op_id == "custom_code"
+
+
+# --- decimals -----------------------------------------------------------------------------
+
+
+def _prices(places: int) -> pd.DataFrame:
+    prices = [decimal.Decimal(n) for n in (1, 2, 2)]
+    dtype = pd.ArrowDtype(pa.decimal128(10 + places, places))
+    return pd.DataFrame({
+        "price": pd.array([*prices, None], dtype=dtype),
+        "n": pd.array([4, 3, 2, 1], dtype="int64[pyarrow]"),
+    })
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        missing.FillWithStatistic.record(columns=["n", "price"]),
+        missing.FillWithStatistic.record(columns=["price"], statistic="median"),
+        stats.Describe.record(columns=["price"]),
+        stats.Describe.record(include="all"),
+        stats.CorrelationWith.record(),
+    ],
+    ids=["fill_mean", "fill_median", "describe", "describe_all", "corrwith"],
+)
+@pytest.mark.parametrize("places", [0, 2])
+def test_decimals_are_refused_with_the_way_out(record: OpRecord, places: int) -> None:
+    op = default_ops()[record.op_id]
+    table = _prices(places)
+    with pytest.raises(OpError, match=r"'price'.*double\[pyarrow\] first \(Change data type\)"):
+        op.apply(record.params, *[table] * op.n_inputs)
+    converted = columns.ChangeDtypes.record(dtype={"price": "double[pyarrow]"})
+    _run(record, *[_run(converted, table)] * op.n_inputs)
+
+
+def test_decimals_are_filled_with_values_they_can_hold() -> None:
+    for statistic, expected in (("min", 1), ("max", 2), ("mode", 2)):
+        record = missing.FillWithStatistic.record(columns=["price"], statistic=statistic)
+        assert _run(record, _prices(2))["price"].tolist() == [1, 2, 2, expected]
+    mean = _run(missing.FillWithStatistic.record(columns=["price"]), _prices(18))["price"].iloc[3]
+    assert float(mean) == pytest.approx(5 / 3)
+
+
+def test_other_columns_next_to_decimals_can_be_described() -> None:
+    described = _run(stats.Describe.record(columns=["n"]), _prices(2))
+    assert described["n"].tolist()[:2] == [4, 2.5]

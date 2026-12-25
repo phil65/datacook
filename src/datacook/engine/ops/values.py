@@ -10,10 +10,12 @@ works on the copy: `ints_to_floats_code()`). Whole numbers keep integer columns 
 
 **Means of decimal columns.** Arrow gives the mean of a `decimal128(p, s)` column that same
 type, rounded to `s` places (1, 2, 2 with 0 places: 2). Ops that take means refuse such a
-column (`check_decimal_mean()`) and name the way out; sums and differences are exact.
+column (`check_decimal_mean()`) and name the way out; sums and differences are exact. Where
+pandas fails on decimals with an Arrow error, `naming_decimals()` says so.
 """
 
 import ast
+import contextlib
 from typing import TYPE_CHECKING, Any, Literal
 lazy import math
 
@@ -28,7 +30,7 @@ from datacook.i18n import N_, _
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Generator, Mapping, Sequence
 
     from datacook.engine.frames import Frame
 
@@ -48,20 +50,47 @@ ENOUGH_PLACES = 15
 """Decimal places from which a rounded mean is as good as that of 64-bit floats."""
 
 
+def _decimal_type(dtype: Any) -> Any:
+    """The Arrow type of a decimal column, else None."""
+    if isinstance(dtype, pd.ArrowDtype) and pa.types.is_decimal(dtype.pyarrow_dtype):
+        return dtype.pyarrow_dtype
+    return None
+
+
+CONVERT_FIRST = "Convert the column to double[pyarrow] first (Change data type)"
+
+
+@contextlib.contextmanager
+def naming_decimals(*inputs: Frame) -> Generator[None]:
+    """Replace an Arrow error by one that names the decimal columns of `inputs`, if any."""
+    try:
+        yield
+    except pa.ArrowException as e:
+        dtypes = [item for frame in inputs for item in frame.dtypes.items()]
+        names = dict.fromkeys(repr(name) for name, t in dtypes if _decimal_type(t) is not None)
+        if not names:
+            raise
+        msg = f"this does not work with decimal columns ({', '.join(names)}). {CONVERT_FIRST}"
+        raise base.OpError(msg) from e
+
+
 def check_decimal_mean(frame: Frame, column: str, func: str) -> None:
     """Refuse a mean (`func`: also what is computed from one) that would be rounded."""
     if func not in ("mean", "zscore", "share", "prod"):
         return
-    dtype = frame.dtypes.get(column)
-    if (
-        isinstance(dtype, pd.ArrowDtype)
-        and pa.types.is_decimal(kind := dtype.pyarrow_dtype)
-        and kind.scale < ENOUGH_PLACES
-    ):
+    kind = _decimal_type(frame.dtypes.get(column))
+    if kind is not None and kind.scale < ENOUGH_PLACES:
         msg = (
             f"{column!r} is {kind}: Arrow computes its {func} with too few decimal places"
-            f" ({kind.scale}). Convert the column to double[pyarrow] first (Change data type)"
+            f" ({kind.scale}). {CONVERT_FIRST}"
         )
+        raise base.OpError(msg)
+
+
+def check_decimal_median(frame: Frame, column: str) -> None:
+    """Refuse to fill a decimal column with its median, a float it cannot hold."""
+    if (kind := _decimal_type(frame.dtypes.get(column))) is not None:
+        msg = f"{column!r} is {kind}: it cannot hold its median, a float. {CONVERT_FIRST}"
         raise base.OpError(msg)
 
 

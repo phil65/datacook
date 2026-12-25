@@ -14,7 +14,7 @@ lazy import copy
 from pydantic import BeforeValidator, Field, model_validator
 
 from datacook.engine import categories, frames
-from datacook.engine.ops import base, series
+from datacook.engine.ops import base, series, values
 from datacook.i18n import N_, _
 
 
@@ -155,6 +155,11 @@ class Describe(SubsetCallOp):
         percentiles: list[float] | None = Field(
             None, title=N_("Percentiles"), description=N_("Between 0 and 1; empty: quartiles.")
         )
+
+    @classmethod
+    def apply(cls, params: Any, *inputs: Frame) -> Frame:
+        with values.naming_decimals(cls.select(params, inputs[0])):
+            return super().apply(params, *inputs)
 
     @classmethod
     def finish(cls, params: Any, result: Any) -> Any:
@@ -353,7 +358,8 @@ class CorrelationWith(base.Op):
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
         left = inputs[0].reset_index(drop=True)
         right = inputs[1].reset_index(drop=True)
-        result = left.corrwith(right, **cls._kwargs(params))
+        with values.naming_decimals(left, right):
+            result = left.corrwith(right, **cls._kwargs(params))
         return result.rename_axis("column").reset_index(name="correlation")
 
     @classmethod

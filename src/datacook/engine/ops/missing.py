@@ -141,6 +141,10 @@ class FillWithStatistic(base.Op):
     @classmethod
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
         base.check_unique(inputs[0], params.columns)
+        for column in params.columns:
+            values.check_decimal_mean(inputs[0], column, params.statistic)
+            if params.statistic == "median":
+                values.check_decimal_median(inputs[0], column)
         floats = cls.float_columns(params)
         frame = values.ints_to_floats(inputs[0], floats)  # the statistic of the floats
         if params.statistic == "mode":
