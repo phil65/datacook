@@ -90,6 +90,19 @@ def _alias(stmt: ast.stmt, bound: dict[str, int]) -> tuple[str, str] | None:
     return None
 
 
+def _other_kind(error: Exception) -> bool:
+    """Whether an op's params reject the kind of an argument, not its value.
+
+    pandas takes several kinds for many arguments (a list of new values, `labels=False`): valid
+    code that the op cannot express, so it is not this op. `kind="bogus"` is an error.
+    """
+    return isinstance(error, pydantic.ValidationError) and any(
+        e["type"].endswith("_type")
+        or (e["type"] == "literal_error" and isinstance(e["input"], (list, tuple, dict)))
+        for e in error.errors(include_url=False, include_context=False)
+    )
+
+
 def parse(
     text: str,
     registry: Registry[type[Op]],
@@ -153,7 +166,7 @@ def parse(
             try:
                 found = op.from_code(stmt, scope)
             except (ValueError, TypeError, pydantic.ValidationError) as e:
-                if error is None:
+                if error is None and not _other_kind(e):
                     error = ParseError(f"{op.id}: {e}", stmt.lineno)
                     error.__cause__ = e
                 continue
@@ -173,7 +186,7 @@ def parse(
             try:
                 found = op.from_block(block, scope)
             except (ValueError, TypeError, pydantic.ValidationError) as e:
-                if error is None:
+                if error is None and not _other_kind(e):
                     error = ParseError(f"{op.id}: {e}", block[0].lineno)
                     error.__cause__ = e
                 continue

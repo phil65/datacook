@@ -8,7 +8,7 @@ e.g. as `melt`'s default var_name.
 """
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal, Self, cast
+from typing import TYPE_CHECKING, Any, Literal, Self, cast, get_args
 lazy import ast
 lazy import copy
 
@@ -153,6 +153,12 @@ class Pivot(base.CallOp):
     @classmethod
     def from_block(cls, stmts: Sequence[ast.stmt], bound: Mapping[str, Any]) -> base.Match | None:
         return values.match_ints_to_floats_block(cls, stmts, bound, cls._from_code)
+
+    @classmethod
+    def params_from_call(cls, args: list[Any], kwargs: dict[str, Any]) -> base.Params | None:
+        if kwargs.get("aggfunc", "mean") not in get_args(Aggregation.__value__):
+            return None  # pandas takes every method (`"nunique"`), a list or a dict
+        return super().params_from_call(args, kwargs)
 
     @classmethod
     def _from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:

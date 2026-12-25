@@ -157,6 +157,12 @@ class Describe(SubsetCallOp):
         )
 
     @classmethod
+    def params_from_call(cls, args: list[Any], kwargs: dict[str, Any]) -> base.Params | None:
+        if kwargs.get("include") not in (None, "all"):
+            return None  # data types (`include="number"`): custom code
+        return super().params_from_call(args, kwargs)
+
+    @classmethod
     def apply(cls, params: Any, *inputs: Frame) -> Frame:
         with values.naming_decimals(cls.select(params, inputs[0])):
             return super().apply(params, *inputs)

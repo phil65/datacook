@@ -303,7 +303,8 @@ Docs: `documentation.yml` -> GitHub Pages.
   the first match wins. A call the op cannot express is no match and becomes custom code (a
   `CallOp` with keywords its Params lack, more positional arguments than it declares or
   without its `fixed` keywords; a `ColumnOp` expression with keywords its Params lack); a
-  matched call with an invalid value is a `ParseError`. One column name for a
+  matched call with an invalid value is a `ParseError`, one with a value of another kind
+  (`labels=False` for a list) is custom code, too. One column name for a
   `columns`-widget list param is read as a one-element list (pandas treats both alike).
 - No defensive copies: pandas 3 copy-on-write. Ops never mutate inputs (`CustomCode` gets a
   shallow copy). Ops that use randomness take a seed (`Sample.random_state`, default 0) so a

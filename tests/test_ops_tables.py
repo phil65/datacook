@@ -353,3 +353,33 @@ def test_pivot_with_the_users_function_stays_code() -> None:
         text = f"df = {call.format(function, margins)}{tail}"
         [record] = parser.parse(text, default_ops(), inputs=["df"]).records
         assert record.op_id == "custom_code"
+
+
+# --- valid calls that the ops cannot express ----------------------------------------------
+
+LABELS = ".reset_index().rename(columns=str).rename_axis(columns=None)"
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "df.replace([1, 2], [2, 1])",
+        "df.replace({1: 5, 2: 6}, 0)",
+        'df.describe(include=["number"]).reset_index(names="statistic")',
+        'df.describe(include="number").reset_index(names="statistic")',
+        f'df.pivot_table(index=["k"], columns=["c"], values="v"){LABELS}',
+        f'df.pivot_table(index=["k"], columns="c", values="v", aggfunc="nunique"){LABELS}',
+        'df.assign(v_bin=pd.cut(df["v"], 3, labels=False))',
+        'df.assign(v_bin=pd.cut(df["v"], 3, labels=[1, 2, 3]))',
+        'df.assign(r=df["r"].cat.rename_categories({1: "low", 2: "high"}))',
+        'df.assign(r=df["r"].cat.rename_categories(["low", "high"]))',
+    ],
+)
+def test_valid_calls_that_an_op_cannot_express_are_custom_code(call: str) -> None:
+    """They made the import of the whole script fail."""
+    text = f"df = {call}"
+    table = pd.DataFrame({"k": [1, 1, 2, 2], "c": list("xyxy"), "v": [1.0, 2.0, 3.0, 4.0]})
+    table["r"] = pd.Categorical([1, 2, 1, 2])
+    exec(text, {"df": table, "pd": pd})  # valid pandas
+    [record] = parser.parse(text, default_ops(), inputs=["df"]).records
+    assert record.op_id == "custom_code"
