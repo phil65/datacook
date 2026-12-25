@@ -60,7 +60,12 @@ class FilterRows(base.CallOp):
         """The `eval` result `query` selects with; None: leave it to `query` itself."""
         if frame.columns.has_duplicates:  # query's own resolution
             return None
-        return frame.eval(params.expr, target=None, **cls.apply_kwargs(params))
+        try:
+            return frame.eval(params.expr, target=None, **cls.apply_kwargs(params))
+        except NotImplementedError as e:
+            if (hint := expressions.arrow_mod_hint(e)) is not None:
+                raise base.OpError(hint) from e
+            raise
 
     @classmethod
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
@@ -68,7 +73,12 @@ class FilterRows(base.CallOp):
         frame = inputs[0]
         mask = cls._mask(params, frame)
         if mask is None:
-            return super().apply(params, *inputs)
+            try:
+                return super().apply(params, *inputs)
+            except NotImplementedError as e:
+                if (hint := expressions.arrow_mod_hint(e)) is not None:
+                    raise base.OpError(hint) from e
+                raise
         result = frames.mask_rows(frame, mask)
         if result is not None:
             return result
@@ -432,6 +442,89 @@ class NLargest(base.CallOp):
             title=N_("Columns"), min_length=1, json_schema_extra={"widget": "columns"}
         )
         keep: Literal["first", "last", "all"] = Field("first", title=N_("Ties"))
+
+    @classmethod
+    def apply(cls, params: Params, *inputs: Frame) -> Frame:
+        assert cls.method is not None
+        frame = inputs[0]
+        cols = list(dict.fromkeys(params.columns))
+        args, kwargs = cls.call_args(params)
+        ranked = frame[cols].reset_index(drop=True).rank(method="min")
+        picked = getattr(ranked, cls.method)(*args, **kwargs)
+        return frame.iloc[picked.index]
+
+    @classmethod
+    def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
+        frame = inputs[0]
+        cols = base.literal(list(dict.fromkeys(params.columns)))
+        args, kwargs = cls.call_args(params)
+        call = base.format_call(
+            f'{frame}[{cols}].reset_index(drop=True).rank(method="min").{cls.method}',
+            [base.literal(a) for a in args],
+            kwargs,
+        )
+        return f"{output} = {frame}.iloc[{call}.index]"
+
+    @classmethod
+    def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
+        if (plain := super().from_code(stmt, bound)) is not None:
+            return plain
+        assign = base.assignment(stmt)
+        if assign is None:
+            return None
+        output, value = assign
+        match value:
+            case ast.Subscript(
+                value=ast.Attribute(value=ast.Name(id=frame), attr="iloc"),
+                slice=ast.Attribute(
+                    value=ast.Call(
+                        func=ast.Attribute(
+                            value=ast.Call(
+                                func=ast.Attribute(
+                                    value=ast.Call(
+                                        func=ast.Attribute(
+                                            value=ast.Subscript(value=ast.Name(id=key_frame)),
+                                            attr="reset_index",
+                                        ),
+                                        args=[],
+                                        keywords=[
+                                            ast.keyword(arg="drop", value=ast.Constant(value=True))
+                                        ],
+                                    ),
+                                    attr="rank",
+                                ),
+                                args=[],
+                                keywords=[
+                                    ast.keyword(arg="method", value=ast.Constant(value="min"))
+                                ],
+                            ),
+                            attr=method,
+                        ),
+                        args=call_args,
+                        keywords=call_kws,
+                    ),
+                    attr="index",
+                ),
+            ) if frame in bound and key_frame == frame and method == cls.method:
+                pass
+            case _:
+                return None
+        synthetic = ast.Assign(
+            targets=[ast.Name(id=output, ctx=ast.Store())],
+            value=ast.Call(
+                func=ast.Attribute(
+                    value=ast.Name(id=frame, ctx=ast.Load()), attr=cls.method, ctx=ast.Load()
+                ),
+                args=call_args,
+                keywords=call_kws,
+            ),
+        )
+        ast.copy_location(synthetic, stmt)
+        matched = super().from_code(synthetic, bound)
+        if matched is None or not isinstance(matched.params, cls.Params):
+            return None
+        expected = cls.to_code(matched.params, [frame], output)
+        return matched if base.same_block([stmt], expected) else None
 
 
 class NSmallest(NLargest):

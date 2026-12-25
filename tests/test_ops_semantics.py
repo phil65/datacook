@@ -613,3 +613,72 @@ def test_float_year_before_1000() -> None:
     result = dates.FloatYearToDatetime.apply(dates.FloatYearToDatetime.Params(columns=["y"]), frame)
     assert result["y"].tolist()[:2] == [pd.Timestamp("0500-01-01"), pd.Timestamp("1999-01-01")]
     assert result["y"].isna().tolist() == [False, False, True, False]
+
+
+def test_arrow_modulo_raises_helpful_op_error() -> None:
+    """#117: % / .mod on Arrow columns raises OpError naming the cast/floor-div workaround."""
+    from datacook.engine.ops.base import OpError
+
+    df = pd.DataFrame({"x": [1, 2, 3, 4]}).convert_dtypes(dtype_backend="pyarrow")
+    for expr in ("x % 2 == 0", "x.mod(2) == 0"):
+        with pytest.raises(OpError, match=r"astype\('Int64'\)"):
+            rows.FilterRows.apply(rows.FilterRows.Params(expr=expr), df)
+    with pytest.raises(OpError, match=r"astype\('Int64'\)"):
+        columns.CalculateColumns.apply(columns.CalculateColumns.Params(expr="y = x % 2"), df)
+    # Workarounds keep working cleanly
+    filtered = rows.FilterRows.apply(rows.FilterRows.Params(expr="x.astype('Int64') % 2 == 0"), df)
+    assert filtered["x"].tolist() == [2, 4]
+
+
+@pytest.mark.parametrize("op", [rows.NLargest, rows.NSmallest])
+@pytest.mark.parametrize("keep", ["first", "last", "all"])
+def test_nlargest_nsmallest_work_on_arrow_temporal_columns(op, keep: str) -> None:
+    """#119: NLargest / NSmallest work on Arrow timestamps, tz timestamps, dates, and durations."""
+    ts = pd.date_range("2024-01-01", periods=5, freq="D")
+    df = pd.DataFrame(
+        {
+            "ts_np": pd.to_datetime([ts[0], pd.NaT, ts[2], ts[2], ts[1]]),
+            "ts_a": pd.array([ts[0], None, ts[2], ts[2], ts[1]], dtype="timestamp[us][pyarrow]"),
+            "ts_tz": pd.array(
+                [
+                    ts[0].tz_localize("UTC"),
+                    None,
+                    ts[2].tz_localize("UTC"),
+                    ts[2].tz_localize("UTC"),
+                    ts[1].tz_localize("UTC"),
+                ],
+                dtype="timestamp[us, tz=UTC][pyarrow]",
+            ),
+            "date_a": pd.array(
+                [ts[0].date(), None, ts[2].date(), ts[2].date(), ts[1].date()],
+                dtype=pd.ArrowDtype(pa.date32()),
+            ),
+            "dur_a": pd.array(
+                [
+                    pd.Timedelta(1, "D"),
+                    None,
+                    pd.Timedelta(3, "D"),
+                    pd.Timedelta(3, "D"),
+                    pd.Timedelta(2, "D"),
+                ],
+                dtype="duration[us][pyarrow]",
+            ),
+            "v": [10, 20, 30, 40, 50],
+        },
+        index=[100, 100, 200, 200, 300],
+    )
+    expected = getattr(df, op.method)(2, columns=["ts_np"], keep=keep)
+    for col in ("ts_a", "ts_tz", "date_a", "dur_a"):
+        params = op.Params(n=2, columns=[col], keep=keep)
+        actual = op.apply(params, df)
+        assert actual["v"].tolist() == expected["v"].tolist()
+        assert actual.index.tolist() == expected.index.tolist()
+        # Generated code produces identical DataFrame and parses back cleanly
+        code_text = op.to_code(params, ["df"], "df")
+        ns: dict = {"df": df}
+        exec(code_text, ns)
+        pd.testing.assert_frame_equal(ns["df"], actual)
+        assert _parse_one(code_text) == op.record(params)
+    # Plain df.nlargest / df.nsmallest in imported scripts still parses cleanly
+    plain = f'df = df.{op.method}(2, columns=["v"], keep={keep!r})'
+    assert _parse_one(plain) == op.record(n=2, columns=["v"], keep=keep)
