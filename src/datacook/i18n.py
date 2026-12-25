@@ -6,6 +6,7 @@ runs after import. Pydantic field titles must be plain strings: mark them with `
 no-op marker the gettext scan picks up) and translate them in the UI with `translate()`.
 """
 
+import functools
 import gettext
 import pathlib
 import threading
@@ -32,6 +33,32 @@ def set_language(language: str | None) -> None:
 def translate(text: str) -> str:
     """Translate a message id with the active language ("" stays "", not the PO header)."""
     return _translation.gettext(text) if text else text
+
+
+@functools.cache
+def _all_catalogs() -> tuple[gettext.GNUTranslations, ...]:
+    """Every compiled translation catalog shipped in `LANG_DIR`."""
+    catalogs: list[gettext.GNUTranslations] = []
+    if LANG_DIR.is_dir():
+        for entry in sorted(LANG_DIR.iterdir()):
+            if not entry.is_dir():
+                continue
+            try:
+                catalog = gettext.translation(
+                    DOMAIN, localedir=str(LANG_DIR), languages=[entry.name]
+                )
+            except OSError:
+                continue
+            if isinstance(catalog, gettext.GNUTranslations):
+                catalogs.append(catalog)
+    return tuple(catalogs)
+
+
+def all_translations(msgid: str) -> frozenset[str]:
+    """`msgid` plus its translation in every language shipped by DataCook."""
+    if not msgid:
+        return frozenset({""})
+    return frozenset({msgid, *(cat.gettext(msgid) for cat in _all_catalogs())})
 
 
 class LazyText:

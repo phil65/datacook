@@ -429,13 +429,20 @@ _HEADING_RE = re.compile(r"^#{1,6}\s+(.+?)\s*#*\s*$")
 _MAGIC_RE = re.compile(r"^[%!].*$", re.MULTILINE)
 
 
+def _percent_starts(text: str) -> list[int]:
+    """0-based line indices of `# %%` markers outside multi-line strings."""
+    lines = text.split("\n")
+    inside = _string_lines(text)
+    return [i for i, line in enumerate(lines) if (i + 1) not in inside and _PERCENT_RE.match(line)]
+
+
 def detect(text: str, suffix: str = ".py") -> Format:
     """The notebook format of a file's text (`suffix`: its extension)."""
     if suffix.lower() == ".ipynb":
         return "ipynb"
     if _MARIMO_RE.search(text):
         return "marimo"
-    if _PERCENT_RE.search(text):
+    if _percent_starts(text):
         return "percent"
     return "script"
 
@@ -591,7 +598,7 @@ def read_percent(text: str) -> list[SourceCell]:
     """The cells of a py:percent script (`# %%` / `# %% [markdown]`; a title names the cell)."""
     result: list[SourceCell] = []
     lines = text.split("\n")
-    starts = [i for i, line in enumerate(lines) if _PERCENT_RE.match(line)]
+    starts = _percent_starts(text)
     if not starts or starts[0] > 0:
         starts.insert(0, -1)  # code before the first marker
     for number, (begin, end) in enumerate(zip(starts, [*starts[1:], len(lines)], strict=True), 1):

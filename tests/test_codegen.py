@@ -270,3 +270,137 @@ def test_invalid_value_of_a_recognised_call_is_an_error(session: Session) -> Non
     """The op's call with a value its params reject is still reported, not custom code."""
     with pytest.raises(parser.ParseError, match="line 1: sort_rows"):
         parser.parse('df = df.sort_values(by=["a"], kind="bogus")', session.registry, ["df"])
+
+
+# --- regression tests (#122, #123, #127, #132, #136) -------------------------------------
+
+
+def test_custom_code_helper_colliding_with_script_var_or_import_uses_function(
+    session: Session,
+) -> None:
+    """#122: custom code binding a script variable (e.g. df2) or import (pd) stays isolated."""
+    a = session.add(sources.InlineData.record(data={"amount": [50, None, 60]}))
+    b = session.add(sources.InlineData.record(data={"amount": [400, 440]}))
+    step = session.add(
+        code.CustomCode.record(code='df2 = df.dropna()\ndf = df2[df2["amount"] > 10]'),
+        [a.id],
+    )
+    both = session.add(combine.Concat.record(), [step.id, b.id])
+    script = session.code()
+    assert "def custom_step(df):" in script
+    ns: dict = {}
+    exec(script, ns)
+    assert ns["df"]["amount"].sum() == session.materialize(both.id)["amount"].sum() == 950
+    with Session() as other:
+        nodes = other.import_script(script)
+        assert other.materialize(nodes[-1].id)["amount"].sum() == 950
+
+    # Also protect imported module aliases like pd / np
+    with Session() as s2:
+        src = s2.add(sources.InlineData.record(data={"a": [1, 2]}))
+        c = s2.add(code.CustomCode.record(code='pd = 42\ndf["x"] = pd'), [src.id])
+        s2.add(rows.Head.record(n=1), [c.id])
+        out = s2.code()
+        assert "def custom_step(df):" in out
+        ns2: dict = {}
+        exec(out, ns2)
+        assert ns2["df"]["x"].tolist() == [42]
+
+
+def test_import_custom_code_on_non_df_variables_and_rejects_multi_table(
+    session: Session, tmp_path
+) -> None:
+    """#123: custom blocks reading/assigning non-df variables follow the real table flow."""
+    csv_path = tmp_path / "sales.csv"
+    pd.DataFrame({"item": list("abcd"), "price": [5, 20, 30, 40], "qty": [1, 2, 3, 4]}).to_csv(
+        csv_path, index=False
+    )
+    read = f"import pandas as pd\n\ndf = pd.read_csv({str(csv_path)!r})\n\n"
+
+    # Case 1: result assigned to a new variable
+    script1 = read + 'result = df[df["price"] * df["qty"] > 50]\n'
+    ns1: dict = {}
+    exec(script1, ns1)
+    with Session() as s1:
+        nodes1 = s1.import_script(script1)
+        assert s1.materialize(nodes1[-1].id).to_dict("list") == ns1["result"].to_dict("list")
+
+    # Case 2: in-place mutation of another table variable
+    script2 = (
+        read
+        + "clean = df.dropna()\n\n"
+        + 'clean["price"] = clean["price"] * 2\n\n'
+        + 'result = clean.sort_values(by=["price"])\n'
+    )
+    ns2: dict = {}
+    exec(script2, ns2)
+    with Session() as s2:
+        nodes2 = s2.import_script(script2)
+        assert s2.materialize(nodes2[-1].id).to_dict("list") == ns2["result"].to_dict("list")
+
+    # Case 3: non-DataFrame assignment keeps df intact
+    script3 = read + 'total = df["price"].sum()\n\ndf = df.head(2)\n'
+    with Session() as s3:
+        nodes3 = s3.import_script(script3)
+        assert s3.materialize(nodes3[-1].id)["price"].tolist() == [5, 20]
+
+    # Case 4: custom block reading two tables raises ParseError instead of silently dropping one
+    script4 = (
+        read
+        + f"other = pd.read_csv({str(csv_path)!r})\n\n"
+        + 'both = df[df["price"] > other["price"].mean()]\n'
+    )
+    with pytest.raises(parser.ParseError, match="multiple tables"):
+        parser.parse(script4, session.registry)
+
+
+def test_import_preserves_lines_after_unicode_line_separator_and_form_feed(
+    session: Session,
+) -> None:
+    """#127: U+2028 / form feed in comments or strings must not desync AST line numbers."""
+    a = session.add(sources.InlineData.record(data={"b": ["x", "y"]}))
+    c = session.add(
+        code.CustomCode.record(code='df["b"] = df["b"].str.upper()  # note\u2028continued\fok'),
+        [a.id],
+    )
+    d = session.add(code.CustomCode.record(code='df["d"] = 1\ndf["e"] = 2'), [c.id])
+    script = session.code()
+    with Session() as other:
+        nodes = other.import_script(script)
+        assert list(other.materialize(nodes[-1].id).columns) == list(
+            session.materialize(d.id).columns
+        )
+        assert nodes[-1].record.params.code == 'df["d"] = 1\ndf["e"] = 2'  # ty: ignore[unresolved-attribute]
+
+
+def test_nfkc_equivalent_step_names_get_distinct_variables(session: Session) -> None:
+    """#132: look-alike Unicode names (U+00B5 vs U+03BC) must not collide as Python identifiers."""
+    a = session.add(sources.InlineData.record(data={"w": [10, 20]}), name="Weight \u00b5g")
+    b = session.add(sources.InlineData.record(data={"w": [7, 8]}), name="Weight \u03bcg")
+    both = session.add(combine.Concat.record(), [a.id, b.id])
+    rendered = session.render_code()
+    assert rendered.variables[a.id] != rendered.variables[b.id]
+    ns: dict = {}
+    exec(rendered.text, ns)
+    out_var = rendered.variables[both.id]
+    assert ns[out_var]["w"].tolist() == session.materialize(both.id)["w"].tolist() == [10, 20, 7, 8]
+
+
+def test_german_exported_script_keeps_unnamed_steps_unnamed_in_english() -> None:
+    """#136: op titles in any shipped language are recognised as default titles, not step names."""
+    from datacook import i18n
+
+    try:
+        i18n.set_language("de")
+        with Session() as s:
+            a = s.add(sources.InlineData.record(data={"a": [1, 2]}))
+            s.add(rows.Head.record(n=1), [a.id])
+            script = s.code()
+
+        for lang in ("de", "en"):
+            i18n.set_language(lang)
+            with Session() as s:
+                nodes = s.import_script(script)
+                assert [n.name for n in nodes] == [None, None]
+    finally:
+        i18n.set_language(None)
