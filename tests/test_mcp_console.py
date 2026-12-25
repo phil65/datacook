@@ -181,6 +181,59 @@ def test_variables_of_a_request_that_did_not_run() -> None:
         kernel.parse_variables({"status": "aborted"})
 
 
+def test_a_cell_behind_a_stuck_one_does_not_run_later(tmp_path: pathlib.Path) -> None:
+    release, log = tmp_path / "release", tmp_path / "log.txt"
+    stuck = (
+        "import pathlib, time\n"
+        f"release = pathlib.Path({str(release)!r})\n"
+        "while not release.exists():\n"
+        "    try:\n"
+        "        time.sleep(0.05)\n"
+        "    except KeyboardInterrupt:\n"
+        "        pass\n"
+    )
+    append = f"n = open({str(log)!r}, 'a').write('x')"
+    console = kernel.HeadlessKernel()
+    try:
+        console.run("n = 0", timeout=60)
+        first = console.run(stuck, timeout=1, grace=0.5)
+        assert console_mod.execution_result(first)[0]["status"].startswith("still running")
+        second = console.run(append, timeout=1, grace=0.5)
+        nothing_ran = {"status": "not started (the console was busy); nothing ran"}
+        assert console_mod.execution_result(second)[0] == nothing_ran
+        with pytest.raises(kernel.KernelBusy):
+            console.evaluate("n", timeout=0.5)
+        release.touch()  # the first cell ends now
+        assert console.run("n", timeout=60).result == {"text/plain": "0"}
+        assert not log.exists()
+        assert console.run(append, timeout=60).status == "ok"
+        assert log.read_text(encoding="utf-8") == "x"
+    finally:
+        console.shutdown()
+
+
+def test_a_console_that_ends_under_a_stuck_cell_is_reported(tmp_path: pathlib.Path) -> None:
+    release = tmp_path / "release"
+    stuck = (
+        "import os, pathlib, time\n"
+        f"while not pathlib.Path({str(release)!r}).exists():\n"
+        "    try:\n"
+        "        time.sleep(0.05)\n"
+        "    except KeyboardInterrupt:\n"
+        "        pass\n"
+        "os._exit(1)"
+    )
+    console = kernel.HeadlessKernel()
+    try:
+        assert console.run(stuck, timeout=1, grace=0.5).status is None
+        release.touch()
+        lost = console.run("1", timeout=60)  # its variables are gone: not run in a new one
+        assert (lost.error or {})["ename"] == "KernelLost"
+        assert console.run("1", timeout=60).result == {"text/plain": "1"}
+    finally:
+        console.shutdown()
+
+
 def test_execution_results_are_bounded() -> None:
     execution = kernel.Execution("x", msg_id="m")
     execution.started = True
@@ -197,3 +250,5 @@ def test_execution_results_are_bounded() -> None:
     assert console_mod.execution_result(queued)[0] == {
         "status": "not started (the console was busy); nothing ran"
     }
+    queued.msg_id = "m"  # the kernel has it
+    assert "it may still run" in console_mod.execution_result(queued)[0]["status"]
