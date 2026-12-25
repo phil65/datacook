@@ -80,7 +80,7 @@ async def test_save_list_describe_and_apply(
     )
     assert saved["steps"] == 2
     assert saved["applies_to"] == "step"
-    assert saved["required_columns"] == ["region", "price"]
+    assert saved["required_columns"] == ["quantity", "region", "price"]
     assert saved["code"] == "none"
     listed = await agent.call("recipes")
     assert listed["recipes"] == [
@@ -88,7 +88,7 @@ async def test_save_list_describe_and_apply(
             "name": "Revenue by region",
             "steps": 2,
             "applies_to": "step",
-            "required_columns": ["region", "price"],
+            "required_columns": ["quantity", "region", "price"],
             "code": "none",
             "description": "per region",
         }
@@ -136,7 +136,7 @@ async def test_missing_columns_change_nothing(
     assert f"step {jan}" not in message  # it has them
     assert "Nothing was changed" in message
     assert len(backend.session) == before
-    # a step that fails on a table with the columns: all or nothing as well
+    # a filter expression's columns are checked upfront too (#129)
     positive = await agent.call(
         "batch", steps=[{"op": "filter_rows", "params": {"expr": "cost > 0"}, "inputs": bad}]
     )
@@ -145,6 +145,21 @@ async def test_missing_columns_change_nothing(
     )
     before = len(backend.session)
     message = await agent.fail("apply_recipe", recipe="Positive", steps=jan)
+    assert "needs the columns cost" in message
+    assert "Nothing was changed" in message
+    assert len(backend.session) == before
+    # a step that fails on a table that DOES have the columns: all or nothing as well
+    numeric_region = tmp_path / "numeric_region.csv"
+    pd.DataFrame({"region": [1, 2]}).to_csv(numeric_region, index=False)
+    num = (await agent.call("open", path=str(numeric_region)))["id"]
+    type_mismatch = await agent.call(
+        "batch", steps=[{"op": "filter_rows", "params": {"expr": "region > 0"}, "inputs": num}]
+    )
+    await agent.call(
+        "save_recipe", name="NumRegion", step=type_mismatch["steps"][0]["id"], following=True
+    )
+    before = len(backend.session)
+    message = await agent.fail("apply_recipe", recipe="NumRegion", steps=jan)
     assert message.startswith(f"Recipe step 1 (filter_rows) on step {jan} failed")
     assert "Nothing was changed" in message
     assert len(backend.session) == before

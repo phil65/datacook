@@ -104,4 +104,9 @@ def save(session: Session, path: str | pathlib.Path) -> None:
 
 def load(session: Session, path: str | pathlib.Path) -> list[str]:
     """Add the project's nodes to `session` (usually an empty one); see `from_dict`."""
-    return from_dict(session, json.loads(pathlib.Path(path).read_text(encoding="utf-8")))
+    try:
+        data = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, RecursionError) as e:
+        msg = f"not a DataCook project: {e}"
+        raise ProjectError(msg) from e
+    return from_dict(session, data)
