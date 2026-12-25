@@ -1,7 +1,7 @@
 """Column ops: select, drop, rename, move, sort, change dtypes, copy, combine, calculate."""
 
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal, Self
+from typing import TYPE_CHECKING, Any, Literal, Self, cast
 lazy import ast
 
 import pydantic
@@ -230,6 +230,11 @@ class AddSuffix(base.CallOp):
 
 
 DTYPE_KINDS = ["number", "integer", "floating", "string", "bool", "datetime", "category"]
+TEXT_DTYPES = frozenset({"string", "str", "string[pyarrow]"})
+"""Names of text types; for pandas they mean only its own `StringDtype`."""
+LARGE_TEXT = "large_string[pyarrow]"
+ARROW_TEXT_CODE = "pd.ArrowDtype(pa.string())"
+"""The readers' text type; no name stands for it (`"string[pyarrow]"` is pandas' own)."""
 
 
 class SelectDtypes(base.CallOp):
@@ -253,6 +258,68 @@ class SelectDtypes(base.CallOp):
                 msg = "include or exclude must name at least one type"
                 raise ValueError(msg)
             return self
+
+        @property
+        def names_text(self) -> bool:
+            return not TEXT_DTYPES.isdisjoint([*(self.include or ()), *(self.exclude or ())])
+
+    @classmethod
+    def imports_for(cls, params: Params) -> tuple[str, ...]:
+        return (*cls.imports, "import pyarrow as pa") if params.names_text else cls.imports
+
+    @classmethod
+    def apply(cls, params: Params, *inputs: Frame) -> Frame:
+        types: dict[str, list[Any]] = cls.call_args(params)[1]
+        for names in types.values():
+            if not TEXT_DTYPES.isdisjoint(names):
+                names += [LARGE_TEXT, pd.ArrowDtype(pa.string())]
+        return inputs[0].select_dtypes(**types)
+
+    @classmethod
+    def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
+        if not params.names_text:
+            return super().to_code(params, inputs, output)
+        parts = []
+        for key, names in cls.call_args(params)[1].items():
+            items = [base.literal(name) for name in names]
+            if not TEXT_DTYPES.isdisjoint(names):
+                items += [base.literal(LARGE_TEXT), ARROW_TEXT_CODE]
+            parts.append(f"{key}=[{', '.join(items)}]")
+        line = f"{output} = {inputs[0]}.select_dtypes({', '.join(parts)})"
+        if len(line) <= base.LINE_LENGTH:
+            return line
+        inner = "".join(f"    {part},\n" for part in parts)
+        return f"{output} = {inputs[0]}.select_dtypes(\n{inner})"
+
+    @classmethod
+    def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
+        """The names without the types `to_code` adds to those of text columns.
+
+        `select_dtypes(include=["string"])` alone does not select them: custom code.
+        """
+        assign = base.assignment(stmt)
+        if assign is None or not (
+            isinstance(call := assign[1], ast.Call)
+            and isinstance(call.func, ast.Attribute)
+            and call.func.attr == cls.method
+            and isinstance(frame := call.func.value, ast.Name)
+        ):
+            return None
+        keywords = [
+            ast.keyword(kw.arg, ast.List(kw.value.elts[:-2], ast.Load()))
+            if isinstance(kw.value, ast.List)
+            and kw.value.elts
+            and ast.unparse(kw.value.elts[-1]) == ARROW_TEXT_CODE
+            else kw
+            for kw in call.keywords
+        ]
+        plain = ast.Assign(
+            [ast.Name(assign[0], ast.Store())], ast.Call(call.func, call.args, keywords)
+        )
+        match = super().from_code(plain, bound)
+        if match is None or not cast("SelectDtypes.Params", match.params).names_text:
+            return match
+        return series.confirm(cls, match.params, [frame.id], assign[0], stmt)
 
 
 class ConvertDtypes(base.CallOp):

@@ -8,11 +8,12 @@ from typing import TYPE_CHECKING, Any
 import zipfile
 
 import pandas as pd
+import pyarrow as pa
 import pytest
 
 from datacook.engine import Session, files, parser, probe
 from datacook.engine.formats import FormatRegistry
-from datacook.engine.ops import OpRecord, sources
+from datacook.engine.ops import OpRecord, columns, sources
 from datacook.engine.ops.base import OpError
 
 
@@ -280,3 +281,49 @@ def test_json_export_keeps_fractions_of_seconds(
     write(session, frame, path, date_format="epoch")
     epoch = json.loads(path.read_text(encoding="utf-8"))[0]["t"]
     assert epoch == pd.Timestamp(time).value // 1_000_000  # milliseconds, as pandas
+
+
+# --- column types -------------------------------------------------------------------------
+
+
+def arrow(values: list[Any], dtype: pa.DataType) -> Any:
+    return pd.array(values, dtype=pd.ArrowDtype(dtype))
+
+
+def load(session: Session, folder: pathlib.Path, frame: pd.DataFrame) -> Any:
+    """A step reading `frame` from a Parquet file (keeps the types)."""
+    path = folder / "table.parquet"
+    frame.to_parquet(path)
+    return session.add(sources.ReadParquet.record(path=str(path)))
+
+
+@pytest.mark.parametrize("name", ["string", "str", "string[pyarrow]"])
+def test_select_text_columns_by_type(session: Session, tmp_path: pathlib.Path, name: str) -> None:
+    table = load(
+        session,
+        tmp_path,
+        pd.DataFrame({
+            "name": arrow(["Anna"], pa.string()),
+            "long": arrow(["Bo"], pa.large_string()),
+            "n": arrow([1], pa.int64()),
+        }),
+    )
+    for params, expected in (
+        ({"include": [name]}, ["name", "long"]),
+        ({"include": [name, "number"]}, ["name", "long", "n"]),
+        ({"include": ["number"], "exclude": [name]}, ["n"]),
+        ({"exclude": [name]}, ["n"]),
+    ):
+        frame = compute(session, columns.SelectDtypes.record(**params), table)
+        assert list(frame.columns) == expected, params
+    numpy = pd.DataFrame({"s": ["a"], "n": [1]})
+    params = columns.SelectDtypes.Params(include=["string"])
+    assert list(columns.SelectDtypes.apply(params, numpy).columns) == ["s"]
+
+
+def test_select_text_code_that_selects_none_stays_custom_code(session: Session) -> None:
+    code = (
+        'df = pd.read_parquet("x.parquet", dtype_backend="pyarrow")\n\n'
+        'df = df.select_dtypes(include=["string"])\n'
+    )
+    assert parser.parse(code, session.registry).records[1].op_id == "custom_code"
