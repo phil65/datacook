@@ -20,7 +20,8 @@
   without running" adds the steps with their code blocked.
 
 - **Close**: `close_requested()` (asked by the main window) offers Save / Discard / Cancel
-  when the project has unsaved changes.
+  when the project has unsaved changes. Close, New and Open first ask about options that
+  were set in the open form but not applied (`PreviewController.may_discard`).
 - **Code from files** (`engine.trust`, `app.trust`): a project with custom code the user
   has not approved (`AppSettings.trusted_code`) asks first (`ask_code_trust`: the code;
   Run code / Open without running / Cancel). Without running, its code steps are blocked in
@@ -145,6 +146,8 @@ class ProjectController(QtCore.QObject):
     # --- project -----------------------------------------------------------------------
     def close_requested(self) -> bool:
         """Window close: True if it may close (saved, discarded or nothing to save)."""
+        if not self.app.preview.may_discard():
+            return False
         if not self.dirty:
             return True
         match self.ask_save_changes():
@@ -155,8 +158,12 @@ class ProjectController(QtCore.QObject):
             case _:
                 return False
 
+    def _may_replace(self) -> bool:
+        """New / Open: asks about a changed form and unsaved changes."""
+        return self.app.preview.may_discard() and (not self.dirty or self.confirm_discard())
+
     def new(self) -> bool:
-        if self.dirty and not self.confirm_discard():
+        if not self._may_replace():
             return False
         self.app.new_project()
         self._set_path(None)
@@ -170,7 +177,7 @@ class ProjectController(QtCore.QObject):
             if not chosen:
                 return False
             path = chosen
-        if self.dirty and not self.confirm_discard():
+        if not self._may_replace():
             return False
         path = pathlib.Path(path)
         if (checked := self._check_file(path)) is None:

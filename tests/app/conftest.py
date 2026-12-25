@@ -67,8 +67,10 @@ def app(qapp, fake: FakeSession) -> Iterator[AppController]:
 
 @pytest.fixture(autouse=True)
 def no_modal_close_prompt(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Unsaved changes are discarded without a modal question (close, new, open)."""
+    """Unsaved changes and forms are discarded without a modal question."""
     from datacook.app.controllers.project import ProjectController
+    from datacook.app.docks.params import ParamsPanel
 
+    monkeypatch.setattr(ParamsPanel, "_confirm_back", lambda _self: True)
     monkeypatch.setattr(ProjectController, "_ask_save_changes", lambda _self: "discard")
     monkeypatch.setattr(ProjectController, "_confirm_discard", lambda _self: True)
