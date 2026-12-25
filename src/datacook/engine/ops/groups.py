@@ -1068,7 +1068,13 @@ class FilterGroupsByExpression(base.Op):
             else:
                 check_decimal_mean(frame, column, func)
                 values[name] = _aggregate(func, group[column], frame[column])
-        condition = frame[[]].assign(**values).eval(params.expr, **expressions.empty_scope())
+        table = frame[[]].assign(**values)
+        try:
+            condition = table.eval(params.expr, **expressions.empty_scope())
+        except NotImplementedError as e:
+            if (hint := expressions.arrow_mod_hint(e)) is not None:
+                raise base.OpError(hint) from e
+            raise
         return group.ngroup().notna() & condition
 
     @classmethod

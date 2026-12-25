@@ -657,3 +657,14 @@ def test_correlation_columns_cannot_be_keys() -> None:
         groups.GroupCorrelation.Params(by=["k"], columns=["k", "x"])
     with pytest.raises(pydantic.ValidationError, match="Key columns cannot be matrix columns"):
         groups.GroupCorrelation.Params(time_column="t", freq="1D", columns=["t", "x"])
+
+
+def test_modulo_of_an_aggregate_names_the_way_out() -> None:
+    """Aggregates of Arrow columns are Arrow columns, for which pandas has no modulo."""
+    frame = pd.DataFrame({"g": ["a", "a", "b"], "x": [1, 2, 4]})
+    frame = frame.convert_dtypes(dtype_backend="pyarrow")
+    op = groups.FilterGroupsByExpression
+    with pytest.raises(OpError, match=r"astype\('Int64'\)"):
+        op.apply(op.Params(by=["g"], expr="x_sum % 2 == 0"), frame)
+    cast = op.Params(by=["g"], expr="x_sum.astype('Int64') % 2 == 0")
+    assert op.apply(cast, frame)["g"].tolist() == ["b"]
