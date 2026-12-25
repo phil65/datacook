@@ -330,7 +330,10 @@ class ReadOp(base.CallOp):
 
     @classmethod
     def _needs_str_columns(cls, params: Any) -> bool:
-        """True when pandas yields integer column names that must be converted to strings."""
+        """True when pandas can yield names that are no text (numbers, dates).
+
+        Params, and so all steps, name columns by text.
+        """
         return False
 
     @classmethod
@@ -1310,7 +1313,7 @@ class ReadJson(ReadOp):
 
     @classmethod
     def _needs_str_columns(cls, params: Params) -> bool:
-        return params.orient == "values"
+        return params.engine != "pyarrow"  # pandas turns the keys "1", "2023" into numbers
 
     @classmethod
     def imports_for(cls, params: Params) -> tuple[str, ...]:
@@ -1618,7 +1621,7 @@ class ReadExcel(ReadOp):
 
     @classmethod
     def _needs_str_columns(cls, params: Params) -> bool:
-        return params.header is None and not params.names
+        return not params.names  # header cells keep their type: 2023, a date
 
 
 class ReadClipboard(ReadOp):

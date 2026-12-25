@@ -584,3 +584,43 @@ def test_categories_in_the_index_and_in_other_backends(
     assert not params.categories  # these types have categories without the option
     with pytest.raises(ValueError, match="engine on automatic"):
         sources.ReadParquet.Params(path=str(path), engine="fastparquet", categories=True)
+
+
+# --- column names ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", ["years.xlsx", "years.json", "split.json"])
+def test_numbers_and_dates_as_column_names(
+    session: Session, tmp_path: pathlib.Path, name: str
+) -> None:
+    path = tmp_path / name
+    options: dict[str, Any] = {}
+    match name:
+        case "years.xlsx":
+            names = ["region", 2023, dt.datetime(2024, 1, 1)]
+            expected = ["region", "2023", "2024-01-01 00:00:00"]
+            pd.DataFrame([["N", 1, 2]], columns=names).to_excel(path, index=False)
+        case "years.json":
+            expected = ["2022", "2023"]
+            path.write_text('[{"2022": 0, "2023": 1}]', encoding="utf-8")
+        case _:
+            expected = ["2022", "2023"]
+            path.write_text('{"columns": ["2022", "2023"], "data": [[0, 1]]}', encoding="utf-8")
+            options["orient"] = "split"
+    op = FormatRegistry().reader_for(path)
+    record = op.record(path=str(path), **options)
+    assert list(compute(session, record).columns) == expected
+    table = session.add(record)
+    renamed = compute(session, columns.RenameColumns.record(columns={"2023": "sales"}), table)
+    assert "sales" in renamed.columns
+    chosen = compute(session, columns.SelectColumns.record(columns=["2023"]), table)
+    assert chosen["2023"].tolist() == [1]
+
+
+def test_scripts_of_older_versions_read_excel_and_json(session: Session) -> None:
+    code = 'df = pd.read_excel("x.xlsx", dtype_backend="pyarrow")\n'
+    assert parser.parse(code, session.registry).records == [sources.ReadExcel.record(path="x.xlsx")]
+    code = 'df = pd.read_json("x.json", dtype_backend="pyarrow")\n'
+    assert parser.parse(code, session.registry).records == [sources.ReadJson.record(path="x.json")]
+    named = sources.ReadExcel.Params(path="x.xlsx", names=["a", "b"])
+    assert "rename" not in sources.ReadExcel.to_code(named, [], "df")
