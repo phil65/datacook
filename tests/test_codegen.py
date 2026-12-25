@@ -469,3 +469,10 @@ def test_import_does_not_take_a_value_for_the_whole_table(session: Session) -> N
     nodes = session.import_script(READ + "a = df['a'] * 2\n\nresult = a.head(1)")
     with pytest.raises(base.OpError, match="must leave a DataFrame"):
         session.materialize(nodes[-1].id)
+
+
+def test_custom_code_with_the_imports_of_the_script_stays_as_it_is(session: Session) -> None:
+    a = session.add(sources.InlineData.record(data={"a": [1, 2]}))
+    text = "import numpy as np\ndf['b'] = np.sqrt(df['a'])"
+    session.add(code.CustomCode.record(code=text), [a.id])
+    assert session.code().endswith(f"# Custom code\n{text}\n")

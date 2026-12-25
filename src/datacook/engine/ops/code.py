@@ -113,6 +113,8 @@ def _bound_names(code: str) -> set[str]:
                     if isinstance(sub, ast.NamedExpr):
                         found.add(sub.target.id)
                 return
+            case ast.Import() if ast.unparse(node) in CustomCode.imports:
+                return  # the script has the same import
             case ast.Import() | ast.ImportFrom():
                 for alias in node.names:
                     found.add(alias.asname or alias.name.split(".")[0])
