@@ -728,6 +728,21 @@ class ReadCsv(ReadOp):
 
 
 _RESET_INDEX = ".reset_index()"
+_WITH_CATEGORIES = (
+    ".to_pandas(types_mapper=lambda t: None if pa.types.is_dictionary(t) else pd.ArrowDtype(t))"
+)
+
+
+def _categories_field() -> Any:
+    return Field(
+        False,
+        title=N_("Categories"),
+        description=N_(
+            "Read columns stored as dictionaries as categories (with their order); otherwise"
+            " they keep the Arrow type, which most steps cannot use."
+        ),
+        json_schema_extra={"section": base.MORE_OPTIONS},
+    )
 
 
 def _reset_index_field() -> Any:
@@ -742,12 +757,35 @@ def _reset_index_field() -> Any:
     )
 
 
+def _plain_categories(data: Any) -> Any:
+    """The nullable types read dictionaries as categories anyway: no option needed."""
+    if isinstance(data, dict) and data.get("dtype_backend") == "numpy_nullable":
+        return {**data, "categories": False}
+    return data
+
+
 class _FrameFileOp(ReadOp):
     """Files that store pandas' index beside the columns (Parquet, Feather)."""
 
     index_with_columns: ClassVar[bool] = True
     """Whether pandas reads the index along with a selection of columns. If not, the
     selection of a step that wants the index comes after reading."""
+
+    # pandas' readers have no option for categories: the file is read as an Arrow table
+    @classmethod
+    def read_table(cls, params: Any, source: Any) -> pa.Table:
+        """The table with the columns of `params` (`source`: the path or a buffer)."""
+        raise NotImplementedError
+
+    @classmethod
+    def table_code(cls, params: Any) -> str:
+        """The code of `read_table()`."""
+        raise NotImplementedError
+
+    @classmethod
+    def table_params(cls, node: ast.expr) -> dict[str, Any] | None:
+        """The params in `table_code()` (`from_code` compares the regenerated code)."""
+        raise NotImplementedError
 
     @classmethod
     def _select_later(cls, params: Any) -> bool:
@@ -757,13 +795,31 @@ class _FrameFileOp(ReadOp):
     def call_args(cls, params: Any) -> tuple[list[Any], dict[str, Any]]:
         args, kwargs = super().call_args(params)
         kwargs.pop("reset_index", None)
+        kwargs.pop("categories", None)
         if cls._select_later(params):
             del kwargs["columns"]
         return args, kwargs
 
     @classmethod
     def params_from_call(cls, args: list[Any], kwargs: dict[str, Any]) -> base.Params | None:
-        return None if "reset_index" in kwargs else super().params_from_call(args, kwargs)
+        if not {"reset_index", "categories"}.isdisjoint(kwargs):
+            return None
+        return super().params_from_call(args, kwargs)
+
+    @classmethod
+    def _call_on(cls, params: Any, source: Any, **update: Any) -> Frame:
+        if not params.categories:
+            return super()._call_on(params, source, **update)
+        result = cls.read_table(params, source).to_pandas(
+            types_mapper=lambda t: None if pa.types.is_dictionary(t) else pd.ArrowDtype(t)
+        )
+        return cls.finish(params, result)
+
+    @classmethod
+    def apply(cls, params: Any, *inputs: Frame) -> Frame:
+        if not params.categories:
+            return super().apply(params, *inputs)
+        return cls._call_on(params, params.path)
 
     @classmethod
     def finish(cls, params: Any, result: Any) -> Any:
@@ -774,7 +830,10 @@ class _FrameFileOp(ReadOp):
 
     @classmethod
     def to_code(cls, params: Any, inputs: Sequence[str], output: str) -> str:
-        code = super().to_code(params, inputs, output)
+        if params.categories:
+            code = f"{output} = {cls.table_code(params)}{_WITH_CATEGORIES}"
+        else:
+            code = super().to_code(params, inputs, output)
         if params.reset_index:
             code += _RESET_INDEX
         if cls._select_later(params):
@@ -787,22 +846,30 @@ class _FrameFileOp(ReadOp):
         if assign is None:
             return None
         output, value = assign
-        update: dict[str, Any] = {"reset_index": True}
+        update: dict[str, Any] = {}
         if isinstance(value, ast.Subscript) and isinstance(value.slice, ast.List):
             try:
                 update["columns"] = base.literal_value(value.slice)
             except ValueError:
                 return None
             value = value.value
-        read = base.strip_tail(value, _RESET_INDEX)
-        if read is None:
+        if (read := base.strip_tail(value, _RESET_INDEX)) is not None:
+            value = read
+            update["reset_index"] = True
+        if (table := base.strip_tail(value, _WITH_CATEGORIES)) is not None:
+            found = cls.table_params(table)
+            if found is None:
+                return None
+            update = {**found, "categories": True, **update}
+        elif not update:
             return super().from_code(stmt, bound)
-        plain = ast.Assign(targets=[ast.Name(id=output, ctx=ast.Store())], value=read)
-        match = super().from_code(plain, bound)
-        if match is None:
-            return None
-        params = cls.Params(**{**match.params.model_dump(), **update})
-        return series.confirm(cls, params, (), output, stmt)
+        else:
+            plain = ast.Assign(targets=[ast.Name(id=output, ctx=ast.Store())], value=value)
+            match = super().from_code(plain, bound)
+            if match is None:
+                return None
+            update = {**match.params.model_dump(), **update}
+        return series.confirm(cls, cls.Params(**update), (), output, stmt)
 
 
 class ReadParquet(_FrameFileOp):
@@ -829,11 +896,48 @@ class ReadParquet(_FrameFileOp):
             json_schema_extra={"choices": _PARQUET_ENGINES, "section": base.MORE_OPTIONS},
         )
         reset_index: bool = _reset_index_field()
+        categories: bool = _categories_field()
 
         @field_validator("columns", mode="before")
         @classmethod
         def _clean_empty_columns(cls, value: Any) -> Any:
             return _empty_list_to_none(value)
+
+        @model_validator(mode="before")
+        @classmethod
+        def _own_categories(cls, data: Any) -> Any:
+            return _plain_categories(data)
+
+        @model_validator(mode="after")
+        def _categories_need_arrow(self) -> ReadParquet.Params:
+            if self.categories and self.engine is not None:
+                msg = "categories are read by PyArrow: leave the engine on automatic"
+                raise ValueError(msg)
+            return self
+
+    @classmethod
+    def imports_for(cls, params: Params) -> tuple[str, ...]:
+        extra = ("import pyarrow as pa", "import pyarrow.parquet as pq")
+        return (*cls.imports, *extra) if params.categories else cls.imports
+
+    @classmethod
+    def read_table(cls, params: Params, source: Any) -> pa.Table:
+        return pq.read_table(source, columns=params.columns, use_pandas_metadata=True)
+
+    @classmethod
+    def table_code(cls, params: Params) -> str:
+        options = {} if params.columns is None else {"columns": params.columns}
+        path = base.literal(params.path)
+        return base.format_call("pq.read_table", [path], options | {"use_pandas_metadata": True})
+
+    @classmethod
+    def table_params(cls, node: ast.expr) -> dict[str, Any] | None:
+        if not (isinstance(node, ast.Call) and base.dotted_name(node.func) == "pq.read_table"):
+            return None
+        call = cls.literal_args(node)
+        if call is None or len(call[0]) != 1:
+            return None
+        return {"path": call[0][0], "columns": call[1].get("columns")}
 
     @classmethod
     def apply_head(cls, params: Params, n: int, *inputs: Frame) -> Frame | None:
@@ -883,11 +987,65 @@ class ReadFeather(_FrameFileOp):
             json_schema_extra={"section": base.MORE_OPTIONS},
         )
         reset_index: bool = _reset_index_field()
+        categories: bool = _categories_field()
 
         @field_validator("columns", mode="before")
         @classmethod
         def _clean_empty_columns(cls, value: Any) -> Any:
             return _empty_list_to_none(value)
+
+        @model_validator(mode="before")
+        @classmethod
+        def _own_categories(cls, data: Any) -> Any:
+            return _plain_categories(data)
+
+        @model_validator(mode="after")
+        def _categories_need_arrow(self) -> ReadFeather.Params:
+            if self.categories and not self.use_threads:
+                msg = "reading with one thread is not supported with categories"
+                raise ValueError(msg)
+            return self
+
+    @classmethod
+    def imports_for(cls, params: Params) -> tuple[str, ...]:
+        return (*cls.imports, "import pyarrow as pa") if params.categories else cls.imports
+
+    @classmethod
+    def read_table(cls, params: Params, source: Any) -> pa.Table:
+        with pa.ipc.open_file(source) as reader:
+            table = reader.read_all()
+        selected = params.columns is not None and not cls._select_later(params)
+        return table.select(params.columns) if selected else table
+
+    @classmethod
+    def table_code(cls, params: Params) -> str:
+        code = f"pa.ipc.open_file({base.literal(params.path)}).read_all()"
+        if params.columns is None or cls._select_later(params):
+            return code
+        return f"{code}.select({base.literal(params.columns)})"
+
+    @classmethod
+    def table_params(cls, node: ast.expr) -> dict[str, Any] | None:
+        found: dict[str, Any] = {}
+        calls = {"select": "columns", "read_all": None, "pa.ipc.open_file": "path"}
+        for name, param in calls.items():
+            if not isinstance(node, ast.Call):
+                return None
+            func = node.func
+            if name == "pa.ipc.open_file":
+                known = base.dotted_name(func) == name
+            else:
+                known = isinstance(func, ast.Attribute) and func.attr == name
+            if not known and name == "select":
+                continue  # all columns
+            call = cls.literal_args(node)
+            if not known or call is None or len(call[0]) != (param is not None):
+                return None
+            if param is not None:
+                found[param] = call[0][0]
+            if isinstance(func, ast.Attribute):
+                node = func.value
+        return found
 
     @classmethod
     def apply_head(cls, params: Params, n: int, *inputs: Frame) -> Frame | None:

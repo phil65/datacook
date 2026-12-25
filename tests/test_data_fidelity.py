@@ -22,6 +22,7 @@ from datacook.engine.ops import (
     dates,
     groups,
     reshape,
+    rows as row_ops,
     sources,
     timeseries,
 )
@@ -533,3 +534,53 @@ def test_steps_of_older_projects_keep_the_index(session: Session, tmp_path: path
     frame = compute(session, sources.ReadParquet.record(path=str(tmp_path / "x.parquet")))
     assert list(frame.columns) == ["v"]
     assert frame.index.tolist() == ["a"]
+
+
+# --- categories in Parquet and Feather files -------------------------------------------------
+
+
+@pytest.mark.parametrize("suffix", [".parquet", ".feather"])
+@pytest.mark.parametrize("ordered", [False, True])
+def test_categories_are_read_as_categories(
+    session: Session, tmp_path: pathlib.Path, suffix: str, ordered: bool
+) -> None:
+    path = tmp_path / f"x{suffix}"
+    sizes = pd.CategoricalDtype(["S", "M", "L"], ordered=ordered)
+    frame = pd.DataFrame({
+        "size": pd.Categorical(["L", "S", None, "M", "L"], dtype=sizes),
+        "v": [1, 2, 3, 4, None],
+        "t": pd.Timestamp("2024-01-01"),
+    })
+    frame.to_parquet(path) if suffix == ".parquet" else frame.to_feather(path)
+    result = opened(session, path)
+    assert result["size"].dtype == sizes
+    assert result["size"].astype(object).tolist()[:2] == ["L", "S"]
+    assert [str(d) for d in result.dtypes[1:]] == ["double[pyarrow]", "timestamp[us][pyarrow]"]
+    op = FormatRegistry().reader_for(path)
+    chosen = op.record(path=str(path), columns=["v", "size"], categories=True)
+    assert list(compute(session, chosen).columns) == ["v", "size"]
+    # sorting follows the categories; groups of rows that are gone do not come back
+    table = session.add(op.record(path=str(path), categories=True))
+    ordered_rows = compute(session, row_ops.SortRows.record(by=["size"]), table)
+    assert ordered_rows["size"].dropna().tolist() == ["S", "M", "L", "L"]
+    rest = session.add(row_ops.FilterRows.record(expr="v < 4"), [table.id])
+    record = combine.GroupByAggregate.record(
+        by=["size"], aggregations=[{"column": "v", "func": "min"}]
+    )
+    assert compute(session, record, rest)["size"].tolist() == ["S", "L"]
+
+
+def test_categories_in_the_index_and_in_other_backends(
+    session: Session, tmp_path: pathlib.Path
+) -> None:
+    path = tmp_path / "x.parquet"
+    frame = pd.DataFrame({"k": pd.Categorical(["b", "a"], categories=["b", "a"]), "v": [1, 2]})
+    frame.set_index("k").to_parquet(path)
+    result = opened(session, path)
+    assert result["k"].dtype == frame["k"].dtype
+    params = sources.ReadParquet.Params(
+        path=str(path), dtype_backend="numpy_nullable", categories=True
+    )
+    assert not params.categories  # these types have categories without the option
+    with pytest.raises(ValueError, match="engine on automatic"):
+        sources.ReadParquet.Params(path=str(path), engine="fastparquet", categories=True)

@@ -3328,6 +3328,15 @@ msgstr "Parquet-Datei"
 msgid "Index as columns"
 msgstr "Index als Spalten"
 
+#: datacook/engine/ops/sources.py:740
+msgid ""
+"Read columns stored as dictionaries as categories (with their order); "
+"otherwise they keep the Arrow type, which most steps cannot use."
+msgstr ""
+"Als Wörterbuch gespeicherte Spalten als Kategorien lesen (mit ihrer "
+"Reihenfolge); sonst behalten sie den Arrow-Typ, mit dem die meisten Schritte "
+"nicht umgehen können."
+
 #: datacook/engine/ops/sources.py:745
 msgid ""
 "Turn the index stored in the file (often the time) into ordinary columns: "

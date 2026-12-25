@@ -144,6 +144,8 @@ class TabularFileDetection:
     has_index: bool = False
     """The file stores an index with content (a name, or other values than whole numbers):
     pandas reads it as the index, where no step finds it."""
+    has_dictionaries: bool = False
+    """Some columns are stored as dictionaries (categories of pandas, polars, R)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1304,6 +1306,10 @@ def _has_index(schema: pa.Schema) -> bool:
     return found
 
 
+def _has_dictionaries(schema: pa.Schema) -> bool:
+    return any(pa.types.is_dictionary(kind) for kind in schema.types)
+
+
 def detect_parquet(path: str | pathlib.Path) -> TabularFileDetection:
     """Read schema columns and total row count from a Parquet file footer (zero data read)."""
     file_path = pathlib.Path(path)
@@ -1314,7 +1320,12 @@ def detect_parquet(path: str | pathlib.Path) -> TabularFileDetection:
         names = tuple(pf.schema_arrow.names)
         num_rows = pf.metadata.num_rows if pf.metadata is not None else None
         has_index = _has_index(pf.schema_arrow)
-        return TabularFileDetection(columns=names, num_rows=num_rows, has_index=has_index)
+        return TabularFileDetection(
+            columns=names,
+            num_rows=num_rows,
+            has_index=has_index,
+            has_dictionaries=_has_dictionaries(pf.schema_arrow),
+        )
     except Exception:  # noqa: BLE001
         return TabularFileDetection()
 
@@ -1329,7 +1340,10 @@ def detect_feather(path: str | pathlib.Path) -> TabularFileDetection:
             reader = ipc.open_file(source)
             names = tuple(reader.schema.names)
             has_index = _has_index(reader.schema)
-        return TabularFileDetection(columns=names, has_index=has_index)
+            has_dictionaries = _has_dictionaries(reader.schema)
+        return TabularFileDetection(
+            columns=names, has_index=has_index, has_dictionaries=has_dictionaries
+        )
     except Exception:  # noqa: BLE001
         return TabularFileDetection()
 
@@ -1405,7 +1419,10 @@ def detected_params(detection: object) -> dict[str, Any]:
                 "engine": detection.engine,
             }
         case TabularFileDetection():
-            return {"reset_index": detection.has_index}
+            return {
+                "reset_index": detection.has_index,
+                "categories": detection.has_dictionaries,
+            }
         case SqliteDetection() if detection.query:
             return {"query": detection.query}
     return {}

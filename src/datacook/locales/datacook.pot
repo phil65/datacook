@@ -3199,6 +3199,12 @@ msgstr ""
 msgid "Index as columns"
 msgstr ""
 
+#: datacook/engine/ops/sources.py:740
+msgid ""
+"Read columns stored as dictionaries as categories (with their order); "
+"otherwise they keep the Arrow type, which most steps cannot use."
+msgstr ""
+
 #: datacook/engine/ops/sources.py:745
 msgid ""
 "Turn the index stored in the file (often the time) into ordinary columns: "
