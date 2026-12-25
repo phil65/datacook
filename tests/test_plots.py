@@ -428,6 +428,10 @@ def test_bar_bounds_ignore_non_finite_heights() -> None:
 GOLDEN = [
     (LinePlot.record(y=["v"]), 'df.plot.line(y=["v"], use_index=False, ax=ax)'),
     (LinePlot.record(x="t", y=["v", "w"]), 'df.plot.line(x="t", y=["v", "w"], ax=ax)'),
+    (
+        LinePlot.record(x="v", y=["v", "w"]),
+        'df.set_index("v", drop=False).plot.line(y=["v", "w"], ax=ax)',
+    ),
     (ScatterPlot.record(x="v", y="w"), 'df.plot.scatter(x="v", y="w", s=2, ax=ax)'),
     (HistogramPlot.record(column="w", bins=20), 'ax.hist(df["w"].dropna(), bins=20)'),
     (BarPlot.record(x="g"), 'df["g"].value_counts().head(30).plot.bar(ax=ax)'),
@@ -520,6 +524,33 @@ def test_line_code_without_x_plots_over_the_row_number() -> None:
     assert isinstance(layer, XYLayer)
     np.testing.assert_array_equal(layer.x, np.arange(len(frame)))
     np.testing.assert_array_equal(layer.y, data["v"].to_numpy(float))
+
+
+@pytest.mark.parametrize(
+    ("y", "color"), [(["v"], None), (["v", "w"], None), (["t"], None), (["v"], "g"), (["t"], "g")]
+)
+def test_line_code_with_the_x_column_as_a_value(
+    monkeypatch: pytest.MonkeyPatch, y: list[str], color: str | None
+) -> None:
+    """The script draws what the dock shows (pandas fails: x is no column any more)."""
+    pytest.importorskip("matplotlib")
+    from matplotlib.figure import Figure
+
+    monkeypatch.setenv("MPLBACKEND", "Agg")
+    frame = _frame(12)
+    record = LinePlot.record(x=y[0], y=y, color=color)
+    figure = Figure()
+    axes = figure.subplots()
+    fake_plt = SimpleNamespace(subplots=lambda: (figure, axes))
+    exec(plot_code(record, "df"), {"df": frame, "plt": fake_plt})
+    layers = LinePlot.prepare(record.params, PlotSource(frame), View()).layers
+    assert axes.get_xlabel() == y[0]
+    assert [line.get_label() for line in axes.lines] == [layer.name for layer in layers]
+    for line, layer in zip(axes.lines, layers, strict=True):
+        assert isinstance(layer, XYLayer)
+        days = 86_400 if y == ["t"] else 1  # matplotlib counts days
+        np.testing.assert_allclose(line.get_xdata(orig=False), layer.x / days)
+        np.testing.assert_allclose(line.get_ydata(orig=False), layer.y / days)
 
 
 @pytest.mark.parametrize(

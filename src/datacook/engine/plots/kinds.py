@@ -308,22 +308,28 @@ class LinePlot(PlotKind):
 
     @classmethod
     def to_code(cls, params: Params, var: str) -> str:
+        # pandas moves the x column into the index first: it is no value column any more
+        both = params.x in params.y
+        x = f"{var}.set_index({literal(params.x)}, drop=False)" if both else var
         if params.color is not None:
             lines = ["fig, ax = plt.subplots()"]
             if params.x is None:  # the row number: an index that sorts / filters kept
                 lines.append(f"rows = {var}.reset_index(drop=True)")
                 var = "rows"
-            kwargs: dict[str, Any] = {} if params.x is None else {"x": params.x}
+            elif both:
+                lines.append(f"rows = {x}")
+                var = "rows"
+            kwargs: dict[str, Any] = {} if params.x is None or both else {"x": params.x}
             kwargs |= {"y": params.y[0]}
             args = ", ".join(f"{k}={literal(v)}" for k, v in kwargs.items())
             lines += _grouped_code(var, params.color, params.groups, "line", args, other=False)
             return "\n".join(lines)
         # no x: `prepare` draws over the row number, not over a sorted / filtered index
-        kwargs: dict[str, Any] = {} if params.x is None else {"x": params.x}
+        kwargs: dict[str, Any] = {} if params.x is None or both else {"x": params.x}
         kwargs |= {"y": list(params.y)}
         kwargs |= {"use_index": False} if params.x is None else {}
         kwargs |= {"ax": AX}
-        return _figure(format_call(f"{var}.plot.line", [], kwargs))
+        return _figure(format_call(f"{x}.plot.line", [], kwargs))
 
     @classmethod
     def defaults(cls, columns: Sequence[tuple[str, str]], selected: str | None) -> dict[str, Any]:
