@@ -119,6 +119,9 @@ class JsonDetection:
     orient: Literal["split", "records", "index", "columns", "values", "table"] | None = None
     lines: bool = False
     compression: str | None = "infer"
+    engine: Literal["ujson", "pyarrow"] = "ujson"
+    """PyArrow for files with whole numbers that a 64-bit float cannot hold (long ids): the
+    other engine rounds them in columns with missing values."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1006,6 +1009,21 @@ def _probe_json_prefix(  # noqa: PLR0911
     return None
 
 
+_LONG_INTEGER = re.compile(r'(?<![\w.+\-"])-?\d{16,19}(?![\w.+\-"])')
+
+
+def _json_engine(
+    text: str, encoding: str | None, compression: str | None
+) -> Literal["ujson", "pyarrow"]:
+    """`JsonDetection.engine` for the sample `text` (PyArrow reads UTF-8 only)."""
+    if encoding is not None or compression in ("xz", "zip"):
+        return "ujson"
+    numbers = [int(number) for number in _LONG_INTEGER.findall(text)]
+    if any(not -(2**63) <= n < 2**63 for n in numbers):
+        return "ujson"  # PyArrow reads 64-bit integers only
+    return "pyarrow" if any(int(float(n)) != n for n in numbers) else "ujson"
+
+
 def detect_json(
     path: str | pathlib.Path, *, sample: tuple[bytes, str | None] | None = None
 ) -> JsonDetection:
@@ -1032,6 +1050,7 @@ def detect_json(
             orient="records",
             lines=True,
             compression=compression,
+            engine=_json_engine(text, encoding, detected_comp),
         )
     orient = _probe_json_prefix(text)
     return JsonDetection(
@@ -1039,6 +1058,7 @@ def detect_json(
         orient=orient,
         lines=False,
         compression=compression,
+        engine=_json_engine(text, encoding, detected_comp) if orient == "records" else "ujson",
     )
 
 
@@ -1346,6 +1366,7 @@ def detected_params(detection: object) -> dict[str, Any]:
                 "lines": detection.lines,
                 "encoding": detection.encoding,
                 "compression": detection.compression,
+                "engine": detection.engine,
             }
         case ExcelDetection():
             return {

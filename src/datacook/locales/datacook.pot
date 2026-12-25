@@ -5053,7 +5053,9 @@ msgid "Use higher-precision decimal-to-float conversion (slower)."
 msgstr ""
 
 #: datacook/engine/ops/sources.py:915
-msgid "JSON parser backend (PyArrow requires JSON lines)."
+msgid ""
+"JSON parser backend (PyArrow keeps every digit of whole numbers; it reads "
+"records and JSON lines)."
 msgstr ""
 
 #: datacook/engine/ops/sources.py:951

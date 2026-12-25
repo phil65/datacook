@@ -5318,8 +5318,12 @@ msgid "Use higher-precision decimal-to-float conversion (slower)."
 msgstr "Genauere Dezimal-zu-Float-Konvertierung verwenden (langsamer)."
 
 #: datacook/engine/ops/sources.py:915
-msgid "JSON parser backend (PyArrow requires JSON lines)."
-msgstr "JSON-Parser-Backend (PyArrow erfordert JSON Lines)."
+msgid ""
+"JSON parser backend (PyArrow keeps every digit of whole numbers; it reads "
+"records and JSON lines)."
+msgstr ""
+"JSON-Parser-Backend (PyArrow behält jede Ziffer ganzer Zahlen; es liest "
+"Records und JSON Lines)."
 
 #: datacook/engine/ops/sources.py:951
 msgid "Excel / spreadsheet file"

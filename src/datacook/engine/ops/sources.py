@@ -10,6 +10,7 @@ import functools
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 lazy import ast
 lazy import io
+lazy import itertools
 lazy import json
 lazy import math
 lazy import pathlib
@@ -18,13 +19,14 @@ lazy import textwrap
 
 from pydantic import Field, JsonValue, field_validator, model_validator
 lazy import pandas as pd
+lazy from pandas.io import common
 lazy import pyarrow as pa
 lazy from pyarrow import feather
 lazy import pyarrow.parquet as pq
 lazy import vega_datasets
 
 from datacook.engine import categories
-from datacook.engine.ops import base
+from datacook.engine.ops import base, series
 from datacook.i18n import N_, _
 lazy from datacook.engine import frames, probe
 
@@ -829,6 +831,111 @@ class ReadFeather(ReadOp):
         return cls._call_on(params, buffer)
 
 
+_ARROW_TO_PANDAS = ".to_pandas(types_mapper=pd.ArrowDtype)"
+_NULLABLE_CODE = '.convert_dtypes(dtype_backend="numpy_nullable")'
+_EXACT_FLOAT_INTEGERS = 2**53
+"""Whole numbers up to here are exact as 64-bit floats."""
+
+
+def _stream_options(params: ReadJson.Params) -> dict[str, Any]:
+    """`pa.input_stream` arguments (it infers the compression from the extension itself)."""
+    return {} if params.compression == "infer" else {"compression": params.compression}
+
+
+def _text_options(params: ReadJson.Params) -> dict[str, Any]:
+    """Decoding arguments; none: `json.load` detects UTF-8 / 16 / 32 from the bytes."""
+    options: dict[str, Any] = {}
+    if params.encoding is not None:
+        options["encoding"] = params.encoding
+    if params.encoding_errors != "strict":
+        options |= {"encoding": params.encoding or "utf-8", "errors": params.encoding_errors}
+    return options
+
+
+def _records_call(value: ast.expr) -> dict[str, Any] | None:
+    """The params in `pa.Table.from_pylist(json.load(...)).to_pandas(...)` (`ReadJson`)."""
+    found: dict[str, Any] = {}
+    if (nullable := base.strip_tail(value, _NULLABLE_CODE)) is not None:
+        value = nullable
+        found["dtype_backend"] = "numpy_nullable"
+    table = base.strip_tail(value, _ARROW_TO_PANDAS)
+    for name in ("pa.Table.from_pylist", "json.load"):
+        if not (
+            isinstance(table, ast.Call)
+            and base.dotted_name(table.func) == name
+            and len(table.args) == 1
+        ):
+            return None
+        table = table.args[0]
+    if isinstance(table, ast.Call) and base.dotted_name(table.func) == "io.TextIOWrapper":
+        options = base.CallOp.literal_args(table, 1)
+        if options is None or not table.args or not set(options[1]) <= {"encoding", "errors"}:
+            return None
+        found["encoding"] = options[1].get("encoding")
+        found["encoding_errors"] = options[1].get("errors", "strict")
+        table = table.args[0]
+    if not (isinstance(table, ast.Call) and base.dotted_name(table.func) == "pa.input_stream"):
+        return None
+    call = base.CallOp.literal_args(table)
+    if call is None or len(call[0]) != 1 or not set(call[1]) <= {"compression"}:
+        return None
+    return {"path": call[0][0], **call[1], **found}
+
+
+def _check_json_digits(params: ReadJson.Params, result: Frame) -> None:
+    """Raise if pandas rounded whole numbers of a column with missing values.
+
+    pandas builds such a column from floats before it gets its integer type, so numbers above
+    2**53 (ids of messages, posts, ...) end up with other digits. The file is read a second
+    time only if a column can be affected.
+    """
+    suspects = []
+    for i, dtype in enumerate(result.dtypes):
+        column = result.iloc[:, i]
+        if (
+            pd.api.types.is_integer_dtype(dtype)
+            and column.hasnans
+            and column.notna().any()
+            and max(int(column.max()), -int(column.min())) >= _EXACT_FLOAT_INTEGERS
+        ):
+            suspects.append(column.dropna())
+    if not suspects:
+        return
+    rounded: dict[int, int] = {}
+
+    def parse_int(text: str) -> int:
+        number = int(text)
+        if abs(number) > _EXACT_FLOAT_INTEGERS and (other := int(float(number))) != number:
+            rounded[other] = number
+        return number
+
+    with common.get_handle(
+        params.path,
+        "r",
+        encoding=params.encoding,
+        compression=params.compression,
+        errors=params.encoding_errors,
+    ) as handles:
+        lines = itertools.islice(handles.handle, params.nrows) if params.lines else None
+        for text in lines if lines is not None else [handles.handle.read()]:
+            if text.strip():
+                json.loads(text, parse_int=parse_int)
+    for column in suspects:
+        changed = next((value for value in column.tolist() if value in rounded), None)
+        if changed is not None:
+            hint = (
+                "read the file with the parser engine PyArrow, which keeps all digits"
+                if params.lines or params.orient in (None, "records")
+                else "save the file as a list of records or as JSON lines and read it with the"
+                " parser engine PyArrow"
+            )
+            msg = (
+                f"{str(column.name)!r}: {rounded[changed]} would become {changed} (whole numbers"
+                f" above 2**53 in a column with missing values are rounded): {hint}"
+            )
+            raise base.OpError(msg)
+
+
 class ReadJson(ReadOp):
     id = "read_json"
     format_id = "json"
@@ -912,7 +1019,10 @@ class ReadJson(ReadOp):
         engine: JsonEngine = Field(
             "ujson",
             title=N_("Parser engine"),
-            description=N_("JSON parser backend (PyArrow requires JSON lines)."),
+            description=N_(
+                "JSON parser backend (PyArrow keeps every digit of whole numbers; it reads"
+                " records and JSON lines)."
+            ),
             json_schema_extra={"mapping": _JSON_ENGINES, "section": base.MORE_OPTIONS},
         )
 
@@ -921,22 +1031,100 @@ class ReadJson(ReadOp):
         def _clean_empty_str(cls, value: Any) -> Any:
             return _empty_str_to_none(value)
 
+        @model_validator(mode="before")
+        @classmethod
+        def _records_for_pyarrow(cls, data: Any) -> Any:
+            """The PyArrow engine reads one layout besides JSON lines: name it."""
+            if isinstance(data, dict) and data.get("engine") == "pyarrow" and not data.get("lines"):
+                return {**data, "orient": data.get("orient") or "records"}
+            return data
+
         @model_validator(mode="after")
         def _check_lines_options(self) -> ReadJson.Params:
             if self.nrows is not None and not self.lines:
                 msg = "nrows requires JSON lines (lines=True)"
                 raise ValueError(msg)
-            if self.engine == "pyarrow" and not self.lines:
-                msg = "PyArrow JSON engine requires JSON lines (lines=True)"
+            if self.engine == "pyarrow" and not self.lines and self.orient != "records":
+                msg = "PyArrow JSON engine requires layout 'records' or JSON lines (lines=True)"
                 raise ValueError(msg)
             if self.nrows is not None and self.engine == "pyarrow":
                 msg = "nrows is not supported with the PyArrow JSON engine"
                 raise ValueError(msg)
+            if self.reads_records:
+                unused = [
+                    name
+                    for name in ("dtype", "convert_axes", "date_unit", "precise_float")
+                    if getattr(self, name) not in (None, False)
+                ]
+                if unused:
+                    msg = f"{', '.join(unused)}: not supported with the PyArrow JSON engine"
+                    raise ValueError(msg)
+                if self.compression in ("xz", "zip"):
+                    msg = f"{self.compression} is not supported with the PyArrow JSON engine"
+                    raise ValueError(msg)
             return self
+
+        @property
+        def reads_records(self) -> bool:
+            """A list of objects read through Arrow (pandas has that engine for lines only)."""
+            return self.engine == "pyarrow" and not self.lines
 
     @classmethod
     def _needs_str_columns(cls, params: Params) -> bool:
         return params.orient == "values"
+
+    @classmethod
+    def imports_for(cls, params: Params) -> tuple[str, ...]:
+        if not params.reads_records:
+            return cls.imports
+        text = ("import io",) if _text_options(params) else ()
+        return (*text, "import json", *cls.imports, "import pyarrow as pa")
+
+    @classmethod
+    def apply(cls, params: Params, *inputs: Frame) -> Frame:
+        if not params.reads_records:
+            result = super().apply(params, *inputs)
+            _check_json_digits(params, result)
+            return result
+        with pa.input_stream(params.path, **_stream_options(params)) as stream:
+            options = _text_options(params)
+            rows = json.load(io.TextIOWrapper(stream, **options) if options else stream)
+        if not isinstance(rows, list):
+            raise base.OpError("the file is not a list of records")
+        try:
+            table = pa.Table.from_pylist(rows)
+        except (pa.ArrowException, AttributeError, OverflowError, TypeError) as e:
+            msg = f"the PyArrow engine needs one type per column (the engine ujson does not): {e}"
+            raise base.OpError(msg) from e
+        result = table.to_pandas(types_mapper=pd.ArrowDtype)
+        if params.dtype_backend == "numpy_nullable":
+            result = result.convert_dtypes(dtype_backend="numpy_nullable")
+        return result
+
+    @classmethod
+    def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
+        if not params.reads_records:
+            return super().to_code(params, inputs, output)
+        path = base.literal(params.path)
+        source = base.format_call("pa.input_stream", [path], _stream_options(params), -1000)
+        if options := _text_options(params):
+            source = base.format_call("io.TextIOWrapper", [source], options, -1000)
+        table = f"pa.Table.from_pylist(json.load({source}))"
+        tail = _NULLABLE_CODE if params.dtype_backend == "numpy_nullable" else ""
+        line = f"{output} = {table}{_ARROW_TO_PANDAS}{tail}"
+        if len(line) <= base.LINE_LENGTH:
+            return line
+        parts = [table, _ARROW_TO_PANDAS, *([tail] if tail else [])]
+        return f"{output} = (\n    " + "\n    ".join(parts) + "\n)"
+
+    @classmethod
+    def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
+        assign = base.assignment(stmt)
+        found = _records_call(assign[1]) if assign is not None else None
+        if assign is None or found is None:
+            return super().from_code(stmt, bound)
+        params = cls.Params(engine="pyarrow", **found)
+        return series.confirm(cls, params, (), assign[0], stmt)
 
     @classmethod
     def apply_head(cls, params: Params, n: int, *inputs: Frame) -> Frame | None:

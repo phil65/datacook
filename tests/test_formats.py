@@ -258,6 +258,15 @@ def test_reader_code_roundtrip(session: Session) -> None:
             engine="pyarrow",
         ),
         sources.ReadJson.record(path="x.json", orient="values"),
+        sources.ReadJson.record(path="x.json", engine="pyarrow"),
+        sources.ReadJson.record(path="x.json", engine="pyarrow", dtype_backend="numpy_nullable"),
+        sources.ReadJson.record(
+            path="a/longer/path/to/the/export.json",
+            engine="pyarrow",
+            compression="gzip",
+            encoding="utf-16",
+            encoding_errors="replace",
+        ),
         sources.ReadExcel.record(
             path="x.xlsx",
             sheet_name="Data",
@@ -353,11 +362,13 @@ def test_read_json_and_excel_advanced_options_match_code(
     pd.testing.assert_frame_equal(ns["df"], res_j)
     assert parser.parse(code_j, session.registry).records == [rec_j]
 
-    # ReadJson validation: nrows / pyarrow engine require lines=True
+    # ReadJson validation: nrows requires lines=True, the pyarrow engine records or lines
     with pytest.raises(ValueError, match="nrows"):
         sources.ReadJson.Params(path="a.json", nrows=10)
     with pytest.raises(ValueError, match="PyArrow"):
-        sources.ReadJson.Params(path="a.json", engine="pyarrow")
+        sources.ReadJson.Params(path="a.json", orient="columns", engine="pyarrow")
+    with pytest.raises(ValueError, match="date_unit, precise_float: not supported"):
+        sources.ReadJson.Params(path="a.json", engine="pyarrow", date_unit="ms", precise_float=True)
 
     # Excel header=None stringifies columns + usecols / skiprows / na_values
     xp = tmp_path / "book.xlsx"
