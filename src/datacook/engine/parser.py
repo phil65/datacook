@@ -14,19 +14,201 @@ the plots themselves are not read back).
 
 import ast
 from dataclasses import dataclass, field
+import re
 from typing import TYPE_CHECKING
 
 import pydantic
 
+from datacook import i18n
 from datacook.engine.ops import Match, OpRecord, base
 from datacook.engine.ops.code import FUNCTION, VAR, CustomCode, dedent_body
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from datacook.engine.ops import Op
     from datacook.engine.registry import Registry
+
+
+_LINE_BREAK = re.compile(r"\r\n|\r|\n")
+_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+_COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+_MUTATING_METHODS = frozenset({"insert", "pop", "update"})
+
+
+def _split_lines(text: str) -> list[str]:
+    """Split `text` on Python line endings only (not U+2028, form feed, ...)."""
+    if not text:
+        return []
+    lines = _LINE_BREAK.split(text)
+    if lines[-1] == "":
+        lines.pop()
+    return lines
+
+
+def _target_root(node: ast.expr) -> str | None:
+    """Root variable name of a subscript or attribute target (`x[...]` / `x.loc[...]`)."""
+    if not isinstance(node, (ast.Subscript, ast.Attribute)):
+        return None
+    cur: ast.expr = node.value
+    while isinstance(cur, (ast.Subscript, ast.Attribute)):
+        cur = cur.value
+    return cur.id if isinstance(cur, ast.Name) else None
+
+
+def _stmt_bindings(stmt: ast.stmt) -> set[str]:
+    """Names bound at module level by `stmt`."""
+    found: set[str] = set()
+
+    def visit(node: ast.AST) -> None:
+        match node:
+            case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef():
+                found.add(node.name)
+                return
+            case (
+                ast.Lambda() | ast.ListComp() | ast.SetComp() | ast.DictComp() | ast.GeneratorExp()
+            ):
+                return
+            case ast.Import() | ast.ImportFrom():
+                for alias in node.names:
+                    found.add(alias.asname or alias.name.split(".")[0])
+                return
+            case ast.Name(ctx=ast.Store() | ast.Del()):
+                found.add(node.id)
+            case ast.ExceptHandler(name=str() as name) | ast.MatchAs(name=str() as name):
+                found.add(name)
+            case ast.MatchStar(name=str() as name) | ast.MatchMapping(rest=str() as name):
+                found.add(name)
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+
+    visit(stmt)
+    return found
+
+
+def _stmt_loads(stmt: ast.stmt) -> list[str]:
+    """Names loaded in `stmt` (in order, skipping names bound locally in nested scopes)."""
+    loaded: list[str] = []
+
+    def visit(node: ast.AST, shadowed: frozenset[str]) -> None:
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            if node.id not in shadowed:
+                loaded.append(node.id)
+            return
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            args = node.args
+            params = [
+                a.arg
+                for a in (*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg)
+                if a is not None
+            ]
+            for d in (*args.defaults, *(x for x in args.kw_defaults if x is not None)):
+                visit(d, shadowed)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for dec in node.decorator_list:
+                    visit(dec, shadowed)
+                local = set(params)
+                for s in node.body:
+                    local |= _stmt_bindings(s)
+                inner = shadowed | local
+                for s in node.body:
+                    visit(s, inner)
+            else:
+                visit(node.body, shadowed | set(params))
+            return
+        if isinstance(node, ast.ClassDef):
+            for base_expr in (*node.bases, *node.decorator_list):
+                visit(base_expr, shadowed)
+            for kw in node.keywords:
+                visit(kw.value, shadowed)
+            local = set().union(*(_stmt_bindings(s) for s in node.body))
+            inner = shadowed | local
+            for s in node.body:
+                visit(s, inner)
+            return
+        if isinstance(node, _COMPREHENSIONS):
+            inner = set(shadowed)
+            for gen in node.generators:
+                visit(gen.iter, frozenset(inner))
+                inner |= _stmt_bindings(ast.Expr(gen.target))
+                for cond in gen.ifs:
+                    visit(cond, frozenset(inner))
+            for child in ast.iter_child_nodes(node):
+                if not isinstance(child, ast.comprehension):
+                    visit(child, frozenset(inner))
+            return
+        for child in ast.iter_child_nodes(node):
+            visit(child, shadowed)
+
+    visit(stmt, frozenset())
+    return loaded
+
+
+def _stmt_mutations(stmt: ast.stmt) -> set[str]:
+    """Variables modified in place by `stmt` (outside nested scopes)."""
+    mutated: set[str] = set()
+
+    def visit(node: ast.AST) -> None:
+        if isinstance(node, _SCOPES):
+            return
+        match node:
+            case ast.Assign(targets=targets):
+                for t in targets:
+                    if (root := _target_root(t)) is not None:
+                        mutated.add(root)
+            case ast.AugAssign(target=target) | ast.AnnAssign(target=target):
+                if (root := _target_root(target)) is not None:
+                    mutated.add(root)
+            case ast.Delete(targets=targets):
+                for t in targets:
+                    if (root := _target_root(t)) is not None:
+                        mutated.add(root)
+            case ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr=attr), keywords=kws):
+                if attr in _MUTATING_METHODS or any(
+                    kw.arg == "inplace"
+                    and isinstance(kw.value, ast.Constant)
+                    and kw.value.value is True
+                    for kw in kws
+                ):
+                    mutated.add(name)
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+
+    visit(stmt)
+    return mutated
+
+
+def _block_io(
+    block: Sequence[ast.stmt], bound: Mapping[str, int]
+) -> tuple[list[str], set[str], list[str]]:
+    """Analyze a custom block: `(reads_from_bound, mutated_in_place, assigned_names)`."""
+    reads: list[str] = []
+    mutated: set[str] = set()
+    assigned: list[str] = []
+    assigned_so_far: set[str] = set()
+    for stmt in block:
+        for name in _stmt_loads(stmt):
+            if name in bound and name not in assigned_so_far and name not in reads:
+                reads.append(name)
+        for name in _stmt_mutations(stmt):
+            if name in bound and name not in assigned_so_far:
+                if name not in reads:
+                    reads.append(name)
+                mutated.add(name)
+        # Plain top-level variable assignments (in order of last assignment)
+        plain_targets: list[str] = []
+        match stmt:
+            case ast.Assign(targets=targets):
+                plain_targets = [t.id for t in targets if isinstance(t, ast.Name)]
+            case ast.AugAssign(target=ast.Name(id=name)) | ast.AnnAssign(target=ast.Name(id=name)):
+                plain_targets = [name]
+        for name in plain_targets:
+            if name in assigned:
+                assigned.remove(name)
+            assigned.append(name)
+        assigned_so_far |= _stmt_bindings(stmt)
+    return reads, mutated, assigned
 
 
 class ParseError(ValueError):
@@ -100,7 +282,7 @@ def parse(
         module = ast.parse(text)
     except SyntaxError as e:
         raise ParseError(e.msg, e.lineno) from e
-    lines = text.splitlines()
+    lines = _split_lines(text)
     ops = list(registry)
     result = ParsedScript()
     bound: dict[str, int] = {name: -1 - i for i, name in enumerate(inputs)}
@@ -115,7 +297,11 @@ def parse(
         return lines[idx].lstrip()[1:].strip() or None
 
     def step_name(label: str | None, op: type[Op]) -> str | None:
-        if label is None or label in (str(op.title), op.title.msgid):
+        if (
+            label is None
+            or label == str(op.title)
+            or label in i18n.all_translations(op.title.msgid)
+        ):
             return None
         return label
 
@@ -123,9 +309,24 @@ def parse(
         return lines[lineno - 1].lstrip().startswith("#")
 
     def custom(block: list[ast.stmt]) -> None:
-        output = VAR
         first, last = block[0], block[-1]
-        if VAR not in bound:
+        reads, mutated, assigned = _block_io(block, bound)
+        if len(reads) > 1:
+            names = ", ".join(repr(n) for n in reads)
+            msg = f"cannot import custom code using multiple tables ({names})"
+            raise ParseError(msg, first.lineno)
+        if len(reads) == 1:
+            input_var = reads[0]
+            if input_var in assigned or input_var in mutated:
+                output = input_var
+            elif assigned:
+                output = assigned[-1]
+            else:
+                output = input_var
+        elif VAR in bound:
+            input_var = VAR
+            output = VAR
+        else:
             msg = f"statement not understood, and there is no {VAR!r} to run it on as custom code"
             raise ParseError(msg, first.lineno)
         # the code: the block with the comment lines right above it (but the first one after
@@ -140,9 +341,25 @@ def parse(
         while end < len(lines) and is_comment(end + 1):
             end += 1
         code = "\n".join(lines[start - 1 : end])
+        if input_var != VAR or output != VAR:
+            parts = []
+            if input_var != VAR:
+                parts.append(f"{input_var} = {VAR}")
+            parts.append(code)
+            if output == input_var and input_var != VAR:
+                parts.append(f"{VAR} = {input_var}")
+            elif output != input_var:
+                fallback = input_var if input_var != VAR else VAR
+                parts.append(
+                    f"{VAR} = {output} if isinstance({output}, pd.DataFrame) else {fallback}"
+                )
+            code = "\n".join(parts)
         record = OpRecord(CustomCode.id, CustomCode.Params(code=code))
         name = step_name(label, CustomCode)
-        result.steps.append(Step(record, (bound[VAR],), output, name, start, end))
+        result.steps.append(Step(record, (bound[input_var],), output, name, start, end))
+        for stale in assigned:
+            if stale != output and stale in bound:
+                del bound[stale]
         bound[output] = len(result.steps) - 1
 
     def recognise(stmt: ast.stmt, scope: dict[str, int]) -> tuple[type[Op], Match] | None:

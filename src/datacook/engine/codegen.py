@@ -14,10 +14,12 @@ blocks (`plots.plot_code`, on the variable that holds the node's frame right the
 the script ends with `plt.show()`. The parser skips these blocks.
 """
 
+import ast
 from collections import Counter
 from dataclasses import dataclass, field
 import re
 from typing import TYPE_CHECKING
+import unicodedata
 
 lazy from datacook.engine.plots import default_plots as plot_kinds, plot_code
 
@@ -44,10 +46,26 @@ def _closure(nodes: Mapping[str, Node], targets: Iterable[str]) -> set[str]:
 
 
 def _slug(name: str) -> str:
-    slug = re.sub(r"\W+", "_", name.strip().lower()).strip("_")
+    normalized = unicodedata.normalize("NFKC", name)
+    slug = re.sub(r"\W+", "_", normalized.strip().lower()).strip("_")
     if not slug or not slug.isidentifier() or slug[0].isdigit():
         return ""
     return slug if slug.startswith("df") else f"df_{slug}"
+
+
+def _imported_names(lines: Iterable[str]) -> set[str]:
+    """Top-level names bound by import statements (so custom code does not shadow them)."""
+    names: set[str] = set()
+    for line in lines:
+        try:
+            tree = ast.parse(line)
+        except SyntaxError:
+            continue
+        for node in tree.body:
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                for alias in node.names:
+                    names.add(alias.asname or alias.name.split(".")[0])
+    return names
 
 
 def label(node: Node, op: type[Op]) -> str:
@@ -101,7 +119,14 @@ def blocks(
     ordered = [n for n in nodes.values() if n.id in keep]
     consumers: Counter[str] = Counter(p for n in ordered for p in n.parents)
     variables: dict[str, str] = {}
-    used: set[str] = set()
+    imports: dict[str, None] = {}
+    for node in ordered:
+        op = registry[node.record.op_id]
+        imports.update(dict.fromkeys(op.imports_for(node.record.params)))
+        if plots:
+            for record in node.plots:
+                imports.update(dict.fromkeys(plot_kinds()[record.plot_id].imports))
+    used: set[str] = _imported_names(imports)
 
     def fresh(node: Node) -> str:
         for candidate in (_slug(node.name or ""), MAIN_VAR):
@@ -112,11 +137,9 @@ def blocks(
             i += 1
         return f"{MAIN_VAR}{i}"
 
-    imports: dict[str, None] = {}
     result: list[Block] = []
     for node in ordered:
         op = registry[node.record.op_id]
-        imports.update(dict.fromkeys(op.imports_for(node.record.params)))
         first = nodes[node.parents[0]] if node.parents else None
         if not unique and first is not None and consumers[first.id] == 1 and not first.name:
             var = variables[node.parents[0]]
@@ -128,9 +151,9 @@ def blocks(
         code = op.to_code_block(node.record.params, inputs, var, used)
         result.append(Block(node.id, label(node, op), code, var, inputs))
         if plots:
-            for record in node.plots:
-                imports.update(dict.fromkeys(plot_kinds()[record.plot_id].imports))
-                result.append(Block("", "", plot_code(record, var), var, (var,)))
+            result.extend(
+                Block("", "", plot_code(record, var), var, (var,)) for record in node.plots
+            )
     if plots and any(block.node_id == "" for block in result):
         result.append(Block("", "", "plt.show()", ""))
     header = sorted(imports, key=lambda line: (line.startswith("from "), line))
