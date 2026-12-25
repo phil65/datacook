@@ -3,6 +3,7 @@
 These run without Qt (also in the free-threaded 3.15t job); Qt tests are in tests/app/.
 """
 
+import json
 import subprocess
 import sys
 import threading
@@ -357,8 +358,6 @@ def test_trusted_code_fingerprints_newest_first_and_capped() -> None:
 
 def test_settings_load_recovers_valid_fields_and_backs_up_file(tmp_path) -> None:
     """#145: one invalid or extra value in settings.json keeps other settings and saves a backup."""
-    import json
-
     from datacook.app.settings import AppSettings
 
     base = {
@@ -411,3 +410,32 @@ def test_settings_load_recovers_valid_fields_and_backs_up_file(tmp_path) -> None
     assert loaded3.agent_env["custom:mine"].own_login is True
     assert loaded3.agent_code is False
     assert loaded3.trusted_code == ("abc",)
+
+
+def test_damaged_settings_do_not_switch_protections_off(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "settings.json"
+
+    def load(**changes: object) -> AppSettings:
+        agents = {"mine": {"name": "Mine", "command": ["my-agent"]}}
+        data = {"agent": "registry:some", "custom_agents": agents, **changes}
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return AppSettings.load(path)
+
+    # the variables the user excluded stay excluded
+    entry = {"own_login": "maybe", "drop": ["MY_SECRET"]}
+    policy = load(agent_env={"custom:mine": entry}).agent_env["custom:mine"]
+    assert policy.own_login
+    assert policy.drop == ("MY_SECRET",)
+    # all policies unreadable
+    env = load(agent_env=["x"]).agent_env
+    assert {key: p.own_login for key, p in env.items()} == {
+        "custom:mine": True,
+        "registry:some": True,
+    }
+    assert load(agent_history="nope").agent_history is False
+
+
+def test_deeply_nested_settings_are_ignored(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text("[" * 100_000 + "]" * 100_000, encoding="utf-8")
+    assert AppSettings.load(path) == AppSettings()

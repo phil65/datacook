@@ -112,7 +112,7 @@ class AppSettings(BaseModel):
         _backup(path, raw)
         try:
             data = json.loads(raw)
-        except ValueError:
+        except ValueError, RecursionError:
             logger.warning("ignoring invalid settings file %s: %s", path, first_error)
             return cls()
         if not isinstance(data, dict):
@@ -184,7 +184,11 @@ def _strip_invalid(data: dict[str, Any], error: ValidationError, dropped: list[s
                 changed = True
             elif field == "agent_env":
                 # Fail-closed: an unreadable env policy must not silently pass API keys on.
-                data[field][key] = {"own_login": True}
+                if isinstance(entry, dict) and len(loc) > 2:  # noqa: PLR2004
+                    entry.pop(str(loc[2]), None)  # what is valid stays, e.g. `drop`
+                    entry["own_login"] = True
+                else:
+                    data[field][key] = {"own_login": True}
                 dropped.append(f"{field}.{key}")
                 changed = True
             else:
@@ -192,9 +196,15 @@ def _strip_invalid(data: dict[str, Any], error: ValidationError, dropped: list[s
                 dropped.append(f"{field}.{key}")
                 changed = True
             continue
-        if field == "agent_code":
-            # Fail-closed: an invalid agent_code must not silently re-enable code execution.
+        if field in {"agent_code", "agent_history"}:
+            # Fail-closed: an invalid value must not silently switch these on again.
             data[field] = False
+        elif field == "agent_env":  # not even a mapping: no agent we know gets API keys
+            custom = data.get("custom_agents")
+            known = [f"custom:{key}" for key in custom] if isinstance(custom, dict) else []
+            if isinstance(agent := data.get("agent"), str):
+                known.append(agent)
+            data[field] = {key: {"own_login": True} for key in known}
         else:
             del data[field]
         dropped.append(field)
