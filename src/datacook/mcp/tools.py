@@ -677,9 +677,20 @@ class Tools:
         except _StepError as e:
             msg = f"{describe(e.index)} failed: {e.error}. Nothing was changed."
             raise ToolError(msg) from None
-        failure = self._check(planned)
+
+        def revert() -> None:
+            edits.revert_all(self.session, [p.edit for p in planned])
+
+        try:
+            failure = self._check(planned)
+        except BaseException:
+            backend.post(revert)
+            raise
         if failure is not None:
-            backend.call(lambda: edits.revert_all(self.session, [p.edit for p in planned]))
+            try:
+                backend.call(revert)
+            except TimeoutError:
+                backend.post(revert)
             index, text = failure
             raise ToolError(f"{describe(index)} failed: {text}. Nothing was changed.")
         if follow is None:
@@ -698,7 +709,11 @@ class Tools:
             if then is not None:
                 then()
 
-        backend.call(commit)
+        try:
+            backend.call(commit)
+        except BaseException:
+            backend.post(revert)
+            raise
         return planned
 
     def execute_edits(

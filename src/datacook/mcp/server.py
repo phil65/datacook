@@ -204,7 +204,7 @@ def create_server(backend: Backend, *, name: str = "datacook") -> FastMCP:
         """The generated pandas script: of the steps leading to `step`, or of the whole tree."""
         return tools.code(step)
 
-    @mcp.tool(annotations=_WRITE)
+    @mcp.tool(annotations=_CHANGE)
     def save(
         path: Annotated[
             str,

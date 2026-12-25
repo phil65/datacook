@@ -76,6 +76,10 @@ class Backend:
     def call[T](self, fn: Callable[[], T]) -> T:
         raise NotImplementedError
 
+    def post(self, fn: Callable[[], object]) -> None:
+        """Run `fn` on the mutation thread without waiting (fallback revert on timeout)."""
+        self.call(fn)
+
     def commit(self, applied: Sequence[Edit], label: str) -> None:
         """Inside `call`: keep the applied edits (the app: one undo step)."""
 
