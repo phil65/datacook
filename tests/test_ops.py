@@ -223,7 +223,11 @@ GOLDEN = {
         "    numeric_only=True,\n"
         ').rename_axis("column").reset_index(name="variance")'
     ),
-    "cov": 'df = df[["x", "i"]].cov(numeric_only=True).reset_index(names="column")',
+    "cov": (
+        'df = df[["x", "i"]].loc[:, lambda d: [t.kind not in "mM" for t in d.dtypes]].cov(\n'
+        "    numeric_only=True,\n"
+        ').reset_index(names="column")'
+    ),
     "corr": 'df = df.corr(numeric_only=True).reset_index(names="column")',
     "corr_spearman": (
         'df = df[["k", "x"]].corr(\n'
@@ -319,9 +323,10 @@ GOLDEN = {
         ")"
     ),
     "group_corr_cov": (
-        'df = df.groupby(["s"]).cov(min_periods=2, ddof=0, numeric_only=True).reset_index(\n'
-        '    names=["s", "column"]\n'
-        ")"
+        "df = df.loc[\n"
+        '    :, lambda d: [t.kind not in "mM" or c in ["s"] for c, t in d.dtypes.items()]\n'
+        '].groupby(["s"]).cov(min_periods=2, ddof=0, numeric_only=True)'
+        '.reset_index(names=["s", "column"])'
     ),
     "group_corr_spearman": (
         'df = df.groupby(["k", "s"])[["x", "i"]].corr(\n'

@@ -3,13 +3,23 @@
 Two columns of the same name (joined tables), decimals, dates next to numbers, categories.
 """
 
+import datetime as dt
 from typing import TYPE_CHECKING
 
 import pandas as pd
+import pyarrow as pa
 import pytest
 
 from datacook.engine import Session, default_ops, formats, parser
-from datacook.engine.ops import OpError, columns, missing, sources, stats, values
+from datacook.engine.ops import (
+    OpError,
+    columns,
+    groups,
+    missing,
+    sources,
+    stats,
+    values,
+)
 
 
 if TYPE_CHECKING:
@@ -129,3 +139,62 @@ def test_bins_are_exported_as_text_categories(tmp_path: pathlib.Path, extension:
     assert column.cat.ordered
     # the table itself keeps the intervals
     assert session.materialize(bins.id)["v_bin"].iloc[0] == pd.Interval(2, 6)
+
+
+# --- covariances next to dates ------------------------------------------------------------
+
+DAYS = [dt.datetime(2024, 1, day) for day in (1, 1, 2, 2)]
+TIMES = {
+    "timestamp": pd.array(DAYS, dtype=pd.ArrowDtype(pa.timestamp("us"))),
+    "date": pd.array([d.date() for d in DAYS], dtype=pd.ArrowDtype(pa.date32())),
+    "duration": pd.array([d - DAYS[0] for d in DAYS], dtype=pd.ArrowDtype(pa.duration("us"))),
+    "datetime64": pd.to_datetime(DAYS),
+    "time zone": pd.to_datetime(DAYS).tz_localize("Europe/Berlin"),
+    "timedelta64": pd.to_timedelta([0, 0, 1, 1], unit="D"),
+}
+
+
+@pytest.mark.parametrize("times", list(TIMES))
+def test_covariances_leave_out_dates_and_durations(times: str) -> None:
+    numbers = pd.DataFrame({
+        "a": [1, 2, 3, 5],
+        "b": [2.0, 5.0, 3.0, 1.0],
+        "ok": [True] * 3 + [False],
+    })
+    table = numbers.assign(t=TIMES[times], g=["x", "x", "y", "y"])
+    expected = numbers.cov().reset_index(names="column")
+    pd.testing.assert_frame_equal(_run(stats.Covariance.record(), table), expected)
+    chosen = _run(stats.Covariance.record(columns=["b", "t", "a"], ddof=0), table)
+    assert chosen["column"].tolist() == ["b", "a"]
+    per_group = _run(groups.GroupCorrelation.record(by=["g"], statistic="cov"), table)
+    assert per_group["column"].tolist() == ["a", "b", "ok"] * 2
+    assert per_group["b"].tolist()[:2] == [1.5, 4.5]
+    with pytest.raises(TypeError, match="datetime64 or timedelta64"):
+        stats.Covariance.apply(stats.Covariance.Params(columns=["t"], numeric_only=False), table)
+
+
+def test_covariances_per_day() -> None:
+    table = pd.DataFrame({
+        "t": pd.to_datetime(DAYS),
+        "a": [1, 2, 3, 5],
+        "end": pd.to_datetime(DAYS),
+    })
+    for keys in ({"by": ["t"]}, {"time_column": "t", "freq": "1D"}):
+        result = _run(groups.GroupCorrelation.record(**keys, statistic="cov"), table)
+        assert result["a"].tolist() == [0.5, 2.0]
+
+
+def test_covariance_code_of_older_versions_is_still_read() -> None:
+    code = """df = df.cov(numeric_only=True).reset_index(names="column")
+
+df = df.groupby(["g"]).cov(numeric_only=True).reset_index(names=["g", "column"])"""
+    expected = [
+        stats.Covariance.record(),
+        groups.GroupCorrelation.record(by=["g"], statistic="cov"),
+    ]
+    assert parser.parse(code, default_ops(), inputs=["df"]).records == expected
+    other = 'df = df.loc[:, lambda d: d.dtypes == "int64"].cov(numeric_only=True)'
+    [record] = parser.parse(
+        f'{other}.reset_index(names="column")', default_ops(), inputs=["df"]
+    ).records
+    assert record.op_id == "custom_code"

@@ -1356,12 +1356,28 @@ class GroupCorrelation(base.Op):
         return [*params.key_columns(), "column"]
 
     @classmethod
+    def _leaves_out_times(cls, params: Params) -> bool:
+        """`corr` does it by itself."""
+        return params.statistic == "cov" and params.columns is None
+
+    @classmethod
+    def _source(cls, params: Params, var: str) -> str:
+        """The table to group (`stats.without_times()`)."""
+        if not cls._leaves_out_times(params):
+            return var
+        keys = base.literal(params.key_columns())
+        times = f't.kind not in "mM" or c in {keys} for c, t in d.dtypes.items()'
+        return f"{var}.loc[\n    :, lambda d: [{times}]\n]"
+
+    @classmethod
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
         frame = inputs[0]
         check_columns(frame, params.columns or ())
         if "column" in params.key_columns():
             msg = "a key column is named 'column', like the result's label column: rename it"
             raise base.OpError(msg)
+        if cls._leaves_out_times(params):
+            frame = stats.without_times(frame, params.key_columns())
         group = grouped(frame, params)
         selected = group[params.columns] if params.columns is not None else group
         result = getattr(selected, params.statistic)(**cls._kwargs(params))
@@ -1371,7 +1387,7 @@ class GroupCorrelation(base.Op):
     @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
         var = inputs[0]
-        source = f"{var}.groupby({keys_code(params)})"
+        source = f"{cls._source(params, var)}.groupby({keys_code(params)})"
         if params.columns is not None:
             source += f"[{base.literal(params.columns)}]"
         names = base.literal(cls._names(params))
@@ -1379,7 +1395,7 @@ class GroupCorrelation(base.Op):
         arguments = ", ".join(f"{k}={base.literal(v)}" for k, v in cls._kwargs(params).items())
         call = f"{func}({arguments})"
         line = f"{output} = {call}.reset_index(names={names})"
-        if len(line) <= base.LINE_LENGTH:
+        if len(line) <= base.LINE_LENGTH or cls._leaves_out_times(params):
             return line
         head = f"{output} = {call}.reset_index("
         if len(head) <= base.LINE_LENGTH:
@@ -1389,7 +1405,11 @@ class GroupCorrelation(base.Op):
         return f"{output} = {wrapped}.reset_index(names={names})"
 
     @classmethod
-    def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:  # noqa: PLR0911
+    def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
+        return stats.match_without_times(cls, stmt, bound, cls._from_code)
+
+    @classmethod
+    def _from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:  # noqa: PLR0911
         assign = base.assignment(stmt)
         if assign is None:
             return None
@@ -1439,6 +1459,9 @@ class GroupCorrelation(base.Op):
             })
         except ValueError:
             return None
+        if cls._leaves_out_times(params):  # `from_code` compares that part of the code
+            plain = cls.to_code(params, ["d"], output).replace(cls._source(params, "d"), var)
+            return base.Match(params, (var,), output) if series.same_code(stmt, plain) else None
         return series.confirm(cls, params, [var], output, stmt)
 
 

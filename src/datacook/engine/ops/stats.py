@@ -9,6 +9,7 @@ are column ops (`ops/series.py`): results go to `<column>_rank` / `<column>_bin`
 
 import ast
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Self
+lazy import copy
 
 from pydantic import BeforeValidator, Field, model_validator
 
@@ -18,7 +19,7 @@ from datacook.i18n import N_, _
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from datacook.engine.frames import Frame
 
@@ -73,13 +74,23 @@ class SubsetCallOp(base.CallOp):
         return args, {**cls.fixed, **kwargs}
 
     @classmethod
+    def select(cls, params: Any, frame: Frame) -> Frame:
+        """The part of the table the method is called on."""
+        if params.columns is None:
+            return frame
+        missing = [c for c in params.columns if c not in frame.columns]
+        if missing:
+            raise base.OpError(f"unknown columns: {missing}")
+        return frame[params.columns]
+
+    @classmethod
+    def select_code(cls, params: Any, var: str) -> str:
+        """Code of `select()`."""
+        return var if params.columns is None else f"{var}[{base.literal(params.columns)}]"
+
+    @classmethod
     def apply(cls, params: Any, *inputs: Frame) -> Frame:
-        frame = inputs[0]
-        if params.columns is not None:
-            missing = [c for c in params.columns if c not in frame.columns]
-            if missing:
-                raise base.OpError(f"unknown columns: {missing}")
-            frame = frame[params.columns]
+        frame = cls.select(params, inputs[0])
         args, kwargs = cls.call_args(params)
         assert cls.method is not None
         result = cls.finish(params, getattr(frame, cls.method)(*args, **kwargs))
@@ -90,11 +101,8 @@ class SubsetCallOp(base.CallOp):
 
     @classmethod
     def to_code(cls, params: Any, inputs: Sequence[str], output: str) -> str:
-        source = inputs[0]
-        if params.columns is not None:
-            source = f"{source}[{base.literal(params.columns)}]"
         args, kwargs = cls.call_args(params)
-        func = f"{source}.{cls.method}"
+        func = f"{cls.select_code(params, inputs[0])}.{cls.method}"
         width = len(output) + 3 + len(cls.then)  # the tail goes on the last line
         call = base.format_call(func, list(map(base.literal, args)), kwargs, width)
         return f"{output} = {call}{cls.then}"
@@ -176,7 +184,50 @@ class Variance(SubsetCallOp):
         return result.rename_axis("column").reset_index(name="variance")
 
 
+def without_times(frame: Frame, keep: Sequence[str] = ()) -> Frame:
+    """`frame` without its date, time and duration columns (but `keep`).
+
+    `cov(numeric_only=True)` raises if there is one; `corr` and `var` leave them out. By
+    position, two columns may have the same name. The code: `WITHOUT_TIMES`.
+    """
+    dtypes = frame.dtypes.items()
+    return frame.loc[:, [dtype.kind not in "mM" or name in keep for name, dtype in dtypes]]
+
+
+WITHOUT_TIMES = '.loc[:, lambda d: [t.kind not in "mM" for t in d.dtypes]]'
+
+
+class _WithTimes(ast.NodeTransformer):
+    def visit_Subscript(self, node: ast.Subscript) -> ast.AST:
+        match node:
+            case ast.Subscript(
+                value=ast.Attribute(value=frame, attr="loc"),
+                slice=ast.Tuple(elts=[ast.Slice(), ast.Lambda()]),
+            ):
+                return frame
+        return self.generic_visit(node)
+
+
+def match_without_times(
+    op: type[base.Op],
+    stmt: ast.stmt,
+    bound: Mapping[str, Any],
+    recognise: Callable[[ast.stmt, Mapping[str, Any]], base.Match | None],
+) -> base.Match | None:
+    """Recognise `op`'s statement with the code of `without_times()` in it, or without.
+
+    Without: what older versions wrote. It has the same result, or fails.
+    """
+    plain = _WithTimes().visit(copy.deepcopy(stmt))
+    found = recognise(plain, bound)
+    if found is None or ast.dump(plain) == ast.dump(stmt):
+        return found
+    return series.confirm(op, found.params, found.inputs, found.output, stmt)
+
+
 class Covariance(SubsetCallOp):
+    """`df.loc[:, <no dates>].cov(numeric_only=True)` (`WITHOUT_TIMES`)."""
+
     id = "cov"
     column_menu = False
     title = _("Covariances")
@@ -190,6 +241,20 @@ class Covariance(SubsetCallOp):
         min_periods: int | None = Field(None, title=N_("Minimum values"), ge=1)
         ddof: int = Field(1, title=N_("Delta degrees of freedom"), ge=0)
         numeric_only: bool = _numeric_only()
+
+    @classmethod
+    def select(cls, params: Any, frame: Frame) -> Frame:
+        frame = super().select(params, frame)
+        return without_times(frame) if params.numeric_only else frame
+
+    @classmethod
+    def select_code(cls, params: Any, var: str) -> str:
+        code = super().select_code(params, var)
+        return f"{code}{WITHOUT_TIMES}" if params.numeric_only else code
+
+    @classmethod
+    def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
+        return match_without_times(cls, stmt, bound, super().from_code)
 
     @classmethod
     def finish(cls, params: Any, result: Any) -> Any:
