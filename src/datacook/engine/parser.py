@@ -3,13 +3,15 @@
 Statements produced by `codegen` are recognised by the ops' `from_code`. The script is read
 in blocks separated by blank lines (codegen writes one step per block). A block whose
 statements are all recognised becomes one step per statement; any other block becomes one
-`CustomCode` step working on the variable `df` (with the comment lines in and right after
-the block; the first comment line of a block is the step's label). Plain aliases (`a = b`,
-`a = b.copy(deep=False)`) only rebind names. Custom code on a branch variable (or with blank
-lines, or only comments) is generated as `def custom_step(df): ...` +
-`out = custom_step(var.copy(deep=False))` and parsed back. Leading imports are skipped, and so
-are the plot blocks of an exported script (`# Plot: ...` blocks and the final `plt.show()`;
-the plots themselves are not read back).
+`CustomCode` step (with the comment lines in and right after the block; the first comment
+line of a block is the step's label). Its table is the one variable of an earlier step the
+block reads, its result that variable if the block changes it, else the last variable it
+assigns (`_flow`); with both (`df["b"] = 1` + `new = df[...]`) it becomes two steps. Plain
+aliases (`a = b`, `a = b.copy(deep=False)`) only rebind names. Custom code on a branch
+variable (or with blank lines, only comments, or a result that is not seen to be in `df`) is
+generated as `def custom_step(df): ...` + `out = custom_step(var.copy(deep=False))` and
+parsed back. Leading imports are skipped, and so are the plot blocks of an exported script
+(`# Plot: ...` blocks and the final `plt.show()`; the plots themselves are not read back).
 """
 
 import ast
@@ -25,7 +27,7 @@ from datacook.engine.ops.code import FUNCTION, VAR, CustomCode, dedent_body
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Sequence
 
     from datacook.engine.ops import Op
     from datacook.engine.registry import Registry
@@ -96,6 +98,8 @@ def _stmt_loads(stmt: ast.stmt) -> list[str]:
             if node.id not in shadowed:
                 loaded.append(node.id)
             return
+        if isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name):
+            visit(ast.Name(node.target.id, ast.Load()), shadowed)
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
             args = node.args
             params = [
@@ -179,36 +183,102 @@ def _stmt_mutations(stmt: ast.stmt) -> set[str]:
     return mutated
 
 
-def _block_io(
-    block: Sequence[ast.stmt], bound: Mapping[str, int]
-) -> tuple[list[str], set[str], list[str]]:
-    """Analyze a custom block: `(reads_from_bound, mutated_in_place, assigned_names)`."""
-    reads: list[str] = []
-    mutated: set[str] = set()
-    assigned: list[str] = []
-    assigned_so_far: set[str] = set()
+@dataclass(slots=True)
+class _Flow:
+    """The variables a custom block works on."""
+
+    reads: list[str] = field(default_factory=list)
+    """Variables of earlier steps it reads."""
+    changed: set[str] = field(default_factory=set)
+    """Those of them it modifies in place or assigns, also in an `if` or a loop."""
+    assigned: list[str] = field(default_factory=list)
+    """Names assigned by its own statements, the last one last."""
+    names: set[str] = field(default_factory=set)
+    """All names it binds."""
+    aliases: dict[str, str] = field(default_factory=dict)
+    """`new = df`: another name of the same table, and changed in place."""
+
+    @property
+    def output(self) -> str:
+        """The variable with the block's result."""
+        table = self.reads[0] if self.reads else VAR
+        return table if table in self.changed or not self.assigned else self.assigned[-1]
+
+
+def _flow(block: Sequence[ast.stmt], bound: Collection[str]) -> _Flow:
+    flow = _Flow()
+    same: dict[str, str] = {}
     for stmt in block:
-        for name in _stmt_loads(stmt):
-            if name in bound and name not in assigned_so_far and name not in reads:
-                reads.append(name)
+        loads, bindings = _stmt_loads(stmt), _stmt_bindings(stmt)
+        for name in loads:
+            if name in bound and name not in flow.names and name not in flow.reads:
+                flow.reads.append(name)
         for name in _stmt_mutations(stmt):
-            if name in bound and name not in assigned_so_far:
-                if name not in reads:
-                    reads.append(name)
-                mutated.add(name)
-        # Plain top-level variable assignments (in order of last assignment)
-        plain_targets: list[str] = []
+            if name in flow.reads and name not in flow.names:
+                flow.changed.add(name)
+            elif name in same:
+                flow.aliases[name] = same[name]
+        flow.changed |= bindings.intersection(flow.reads)
+        for name in bindings:
+            same.pop(name, None)
+            flow.aliases.pop(name, None)
+        targets: list[str] = []
         match stmt:
-            case ast.Assign(targets=targets):
-                plain_targets = [t.id for t in targets if isinstance(t, ast.Name)]
+            case ast.Assign(targets=[ast.Name(id=name)], value=ast.Name(id=table)):
+                targets = [name]
+                if table in flow.reads and table not in flow.names:
+                    same[name] = table
+            case ast.Assign():
+                targets = [t.id for t in stmt.targets if isinstance(t, ast.Name)]
             case ast.AugAssign(target=ast.Name(id=name)) | ast.AnnAssign(target=ast.Name(id=name)):
-                plain_targets = [name]
-        for name in plain_targets:
-            if name in assigned:
-                assigned.remove(name)
-            assigned.append(name)
-        assigned_so_far |= _stmt_bindings(stmt)
-    return reads, mutated, assigned
+                targets = [name]
+        flow.assigned = [n for n in flow.assigned if n not in targets] + targets
+        flow.names |= bindings
+    return flow
+
+
+def _second_result(block: Sequence[ast.stmt], bound: Collection[str]) -> int | None:
+    """Where the part of a custom block starts that makes a table of its own.
+
+    `df["b"] = 1` + `new = df[...]` changes one table and makes another, a step has one
+    result. None: there is no such part, or it needs other names of the code before it.
+    """
+    for i in range(len(block) - 1, 0, -1):
+        if not isinstance(block[i], ast.Assign):
+            continue
+        before = _flow(block[:i], bound)
+        if len(before.reads) != 1 or before.aliases:
+            continue
+        tables = {*bound, before.output} - (before.names - {before.output})
+        after = _flow(block[i:], tables)
+        loads = {name for stmt in block[i:] for name in _stmt_loads(stmt)}
+        if (
+            len(after.reads) == 1
+            and after.output not in {*after.reads, *before.reads, before.output}
+            and not (loads & before.names) - {before.output}
+        ):
+            return i
+    return None
+
+
+def _read_later(name: str, stmts: Sequence[ast.stmt]) -> bool:
+    """Whether `stmts` use the present value of `name`."""
+    for stmt in stmts:
+        if name in _stmt_loads(stmt):
+            return True
+        if name in _stmt_bindings(stmt):
+            return False
+    return False
+
+
+def is_table_step(code: str) -> bool:
+    """Whether custom code written as plain statements is read back as one step on `df`."""
+    try:
+        block = ast.parse(code).body
+    except SyntaxError:
+        return True
+    flow = _flow(block, {VAR})
+    return flow.output == VAR and not flow.aliases and _second_result(block, {VAR}) is None
 
 
 class ParseError(ValueError):
@@ -308,27 +378,18 @@ def parse(
     def is_comment(lineno: int) -> bool:
         return lines[lineno - 1].lstrip().startswith("#")
 
-    def custom(block: list[ast.stmt]) -> None:
+    def custom(block: list[ast.stmt], rest: Sequence[ast.stmt]) -> None:
         first, last = block[0], block[-1]
-        reads, mutated, assigned = _block_io(block, bound)
-        if len(reads) > 1:
-            names = ", ".join(repr(n) for n in reads)
-            msg = f"cannot import custom code using multiple tables ({names})"
+        flow = _flow(block, bound)
+        if len(flow.reads) > 1:
+            names = ", ".join(repr(n) for n in flow.reads)
+            msg = f"cannot import custom code using multiple tables or values ({names})"
             raise ParseError(msg, first.lineno)
-        if len(reads) == 1:
-            input_var = reads[0]
-            if input_var in assigned or input_var in mutated:
-                output = input_var
-            elif assigned:
-                output = assigned[-1]
-            else:
-                output = input_var
-        elif VAR in bound:
-            input_var = VAR
-            output = VAR
-        else:
+        if not flow.reads and VAR not in bound:
             msg = f"statement not understood, and there is no {VAR!r} to run it on as custom code"
             raise ParseError(msg, first.lineno)
+        input_var = flow.reads[0] if flow.reads else VAR
+        output = flow.output if flow.reads else VAR
         # the code: the block with the comment lines right above it (but the first one after
         # a blank line, the label) and right after it (up to a blank line)
         start, end = _start(first), last.end_lineno or last.lineno
@@ -341,26 +402,22 @@ def parse(
         while end < len(lines) and is_comment(end + 1):
             end += 1
         code = "\n".join(lines[start - 1 : end])
-        if input_var != VAR or output != VAR:
-            parts = []
-            if input_var != VAR:
-                parts.append(f"{input_var} = {VAR}")
-            parts.append(code)
-            if output == input_var and input_var != VAR:
-                parts.append(f"{VAR} = {input_var}")
-            elif output != input_var:
-                fallback = input_var if input_var != VAR else VAR
-                parts.append(
-                    f"{VAR} = {output} if isinstance({output}, pd.DataFrame) else {fallback}"
-                )
-            code = "\n".join(parts)
+        if input_var != VAR:
+            code = f"{input_var} = {VAR}\n{code}"
+        if output != VAR:
+            code += f"\n{VAR} = {output}"
+            # a value (`total = df["a"].sum()`) leaves the table as it is, unless a later
+            # step takes it for a table: that has to fail, not to go on with the whole table
+            if output != input_var and not _read_later(output, rest):
+                code += f" if isinstance({output}, pd.DataFrame) else {input_var}"
         record = OpRecord(CustomCode.id, CustomCode.Params(code=code))
         name = step_name(label, CustomCode)
         result.steps.append(Step(record, (bound[input_var],), output, name, start, end))
-        for stale in assigned:
-            if stale != output and stale in bound:
-                del bound[stale]
+        for stale in flow.names:
+            bound.pop(stale, None)
         bound[output] = len(result.steps) - 1
+        if (table := flow.aliases.get(output)) is not None:
+            bound[table] = bound[output]
 
     def recognise(stmt: ast.stmt, scope: dict[str, int]) -> tuple[type[Op], Match] | None:
         # an op rejecting the arguments may just be the wrong op for a call that several
@@ -448,7 +505,7 @@ def parse(
             return True
         return len(block) == 1 and first == "plt.show()"
 
-    def process(block: list[ast.stmt]) -> None:
+    def process(block: list[ast.stmt], rest: Sequence[ast.stmt]) -> None:
         if is_plot(block):
             return
         if custom_function(block):
@@ -478,7 +535,11 @@ def parse(
                 continue
             match = recognise(stmt, scope)
             if match is None:
-                custom(block)
+                if (start := _second_result(block, bound)) is not None:
+                    process(block[:start], block[start:])
+                    process(block[start:], rest)
+                else:
+                    custom(block, rest)
                 return
             scope[match[1].output] = 0
             plan.append((stmt, match))
@@ -505,17 +566,17 @@ def parse(
         body.pop(0)
     # blocks: separated by blank lines (codegen writes one step per block)
     block: list[ast.stmt] = []
-    for stmt in body:
+    for i, stmt in enumerate(body):
         if block:
             prev_end = block[-1].end_lineno or block[-1].lineno
             start = _start(stmt)
             first_line = start - 1 if comment_above(start) else start
             gap = lines[prev_end : first_line - 1]
             if any(not line.strip() for line in gap):
-                process(block)
+                process(block, body[i:])
                 block = []
         block.append(stmt)
     if block:
-        process(block)
+        process(block, ())
     result.variables = {k: v for k, v in bound.items() if v >= 0}
     return result

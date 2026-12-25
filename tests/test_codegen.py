@@ -404,3 +404,68 @@ def test_german_exported_script_keeps_unnamed_steps_unnamed_in_english() -> None
                 assert [n.name for n in nodes] == [None, None]
     finally:
         i18n.set_language(None)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'total = df["a"].sum()',
+        "n = 2\nfor i in range(n):\n    df = df.iloc[1:]",
+        "k = 1\nif k:\n    df = df.iloc[2:]",
+        "k = 1\ndf, m = df.iloc[2:], 3",
+        "x = (df := df.iloc[2:])",
+        "def f(d):\n    d['z'] = 1\nn = f(df)",
+        "d = df\nd['z'] = 1",
+        "df['z'] = 1\nn = len(df)",
+    ],
+)
+def test_exported_custom_code_comes_back_as_the_same_step(session: Session, text: str) -> None:
+    """Also if it assigns other names, or changes `df` where the parser does not see it."""
+    source = session.add(sources.InlineData.record(data={"a": [1, 2, 3, 4]}))
+    step = session.add(code.CustomCode.record(code=text), [source.id])
+    last = session.add(rows.Head.record(n=1), [step.id])
+    script = session.code()
+    ns: dict = {}
+    exec(script, ns)
+    expected = session.materialize(last.id).to_dict("list")
+    assert ns["df"].to_dict("list") == expected
+    with Session() as other:
+        nodes = other.import_script(script)
+        assert [n.record for n in nodes] == [n.record for n in session.nodes()]
+        assert [n.parents for n in nodes] == [(), (nodes[0].id,), (nodes[1].id,)]
+        assert other.materialize(nodes[-1].id).to_dict("list") == expected
+
+
+READ = """\
+import pandas as pd
+
+df = pd.DataFrame({"a": [1, 2, 3], "b": [4, 5, 6]}).convert_dtypes(dtype_backend="pyarrow")
+
+"""
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "n = 2\nfor i in range(n):\n    df = df.iloc[1:]\n\nresult = df.head(1)",
+        "k = 1\nif k:\n    df = df[df['a'] > 1]\n\nresult = df.head(1)",
+        # one block that changes a table and makes another
+        "df['c'] = df['a'] * df['b']\nresult = df[df['c'] * 2 > 20]",
+        "df['c'] = df['a'] * df['b']\nresult = df[df['c'] * 2 > 20]\nprint(len(result))",
+        "df['c'] = 1\nmask = df['a'] > 1\nresult = df[mask]",
+        "new = df[df['a'] * 2 > 2]\nold = df[df['a'] * 2 < 4]\n\nresult = new.head(1)",
+        "new = df[['a', 'b']]\n\nnew += 1\n\nresult = new.head(2)",
+        "new = df\nnew['c'] = 1\n\nresult = df.head(2)",
+    ],
+)
+def test_import_follows_every_table_of_a_block(session: Session, text: str) -> None:
+    ns: dict = {}
+    exec(READ + text, ns)
+    nodes = session.import_script(READ + text)
+    assert session.materialize(nodes[-1].id).to_dict("list") == ns["result"].to_dict("list")
+
+
+def test_import_does_not_take_a_value_for_the_whole_table(session: Session) -> None:
+    nodes = session.import_script(READ + "a = df['a'] * 2\n\nresult = a.head(1)")
+    with pytest.raises(base.OpError, match="must leave a DataFrame"):
+        session.materialize(nodes[-1].id)

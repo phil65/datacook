@@ -12,6 +12,7 @@ lazy import pandas as pd
 from datacook.engine import categories
 from datacook.engine.ops import base
 from datacook.i18n import N_, _
+lazy from datacook.engine import parser
 
 
 if TYPE_CHECKING:
@@ -72,12 +73,17 @@ def dedent_body(text: str) -> str:
 def needs_function(code: str) -> bool:
     """Whether `code` cannot be written as plain statements on `df`.
 
-    The parser splits a script into steps at blank lines, and a step without a statement
-    (comments only) would vanish.
+    The parser splits a script into steps at blank lines, a step without a statement
+    (comments only) would vanish, and a result the parser does not see in `df` (`n = f(df)`,
+    where `f` changes `df`) would be lost.
     """
     inside = _string_lines(code)
     lines = [line for i, line in enumerate(code.split("\n"), 1) if i not in inside]
-    return any(not line.strip() for line in lines) or all(_is_comment(line) for line in lines)
+    return (
+        any(not line.strip() for line in lines)
+        or all(_is_comment(line) for line in lines)
+        or not parser.is_table_step(code)
+    )
 
 
 def _bound_names(code: str) -> set[str]:
