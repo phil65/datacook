@@ -478,9 +478,10 @@ class GetGroups(base.Op):
     def _keys(cls, params: Params, frame: Frame | None = None) -> list[Any]:
         """The key values as the code builds them: tuples, a scalar for a single key.
 
-        With `frame`, timestamps are in their column's time zone: the same instants (the
-        code's `pd.Timestamp("...+01:00")` matches them too), but an Arrow index looks up
-        values of another zone one by one (seconds for a million groups).
+        With `frame`, timestamps are in their column's time zone: the same instants, but an
+        Arrow index looks up values of another zone one by one (seconds for a million
+        groups), and does not find the repeated hour at the end of daylight saving time in
+        tuples (`_key_codes`).
         """
         types = cls._types(params)
         zones: list[Any] = [None] * len(types)
@@ -535,11 +536,20 @@ class GetGroups(base.Op):
         return out.drop(columns=params.by) if out is not None and params.drop_keys else out
 
     @classmethod
-    def _key_codes(cls, params: Params, *, tuples: bool) -> list[str]:
+    def _key_codes(cls, params: Params, *, tuples: bool, var: str | None = None) -> list[str]:
+        """The keys' code; with `var`, tuples have the timestamps in their column's zone.
+
+        `pd.Timestamp("2024-10-27 02:00:00+01:00")` equals the same time in Europe/Berlin, but
+        in the repeated hour the hashes differ, and an index looks up tuples by their hash.
+        """
         types = cls._types(params)
         out = []
         for key in params.keys:
             values = [scalars.code(v, t) for v, t in zip(key, types)]
+            if var is not None and len(values) > 1:
+                for i, column in enumerate(params.key_columns()):
+                    if types[i] == "timestamp" and pd.Timestamp(str(key[i])).tzinfo is not None:
+                        values[i] += f".tz_convert({var}[{base.literal(column)}].dt.tz)"
             if len(values) > 1:
                 out.append(f"({', '.join(values)})")
             else:
@@ -562,7 +572,7 @@ class GetGroups(base.Op):
             inner = "".join(f"        {key},\n" for key in keys)
             return f"{output} = {var}[\n    {head}([\n{inner}    ])\n]{tail}"
         first = f"{local} = {var}.groupby({keys_code(params)})"
-        keys = cls._key_codes(params, tuples=False)
+        keys = cls._key_codes(params, tuples=False, var=var)
         found = f"{local}.size().index.isin"
         numbers = f"{found}([{', '.join(keys)}]).nonzero()[0]"
         line = f"{output} = {var}[{invert}{local}.ngroup().isin({numbers})]{tail}"
@@ -596,7 +606,7 @@ class GetGroups(base.Op):
                 elts = item.elts if isinstance(item, ast.Tuple) else [item]
                 if n is not None and len(elts) != n:
                     return None
-                typed = [scalars.from_node(e) for e in elts]
+                typed = [scalars.from_node(_without_zone(e)) for e in elts]
                 keys.append([v for v, _t in typed])
                 if not types:
                     types = [set() for _ in typed]
@@ -736,6 +746,17 @@ class GetGroups(base.Op):
         ):
             return None
         return base.Match(params, (var,), output)
+
+
+def _without_zone(node: ast.expr) -> ast.expr:
+    """`x` of `x.tz_convert(...)` (a group's key; the regenerated code is compared)."""
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "tz_convert"
+    ):
+        return node.func.value
+    return node
 
 
 def group_rows(params: GetGroups.Params, frame: Frame) -> Any:

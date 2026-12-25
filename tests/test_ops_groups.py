@@ -97,6 +97,35 @@ def test_get_groups_typed_keys() -> None:
     assert groups.GetGroups.imports_for(params) == ("import pandas as pd", "import datetime")
 
 
+@pytest.mark.parametrize("dtype", ["arrow", "numpy"])
+def test_get_groups_of_the_repeated_hour(dtype: str) -> None:
+    """The second 02:00 at the end of daylight saving time: the code finds it, too."""
+    time = pd.date_range("2024-10-26 23:00", periods=8, freq="30min", tz="UTC")
+    data = pd.DataFrame({"s": "a", "t": time.tz_convert("Europe/Berlin"), "v": range(8)})
+    if dtype == "arrow":
+        data = data.convert_dtypes(dtype_backend="pyarrow")
+    hours = {"01:00:00+02:00": [0, 1], "02:00:00+02:00": [2, 3], "02:00:00+01:00": [4, 5]}
+    for hour, kept in hours.items():
+        params = groups.GetGroups.Params(
+            by=["s"],
+            time_column="t",
+            freq="1h",
+            keys=[["a", f"2024-10-27 {hour}"]],
+            key_types=["value", "timestamp"],
+        )
+        assert groups.GetGroups.apply(params, data)["v"].tolist() == kept
+        code = groups.GetGroups.to_code(params, ["df"], "df")
+        zoned = f'pd.Timestamp("2024-10-27 {hour}").tz_convert(df["t"].dt.tz)'
+        assert zoned in code
+        namespace = {"pd": pd, "df": data}
+        exec(code, namespace)
+        assert namespace["df"]["v"].tolist() == kept
+        parsed = parser.parse(code, default_ops(), ["df"])
+        assert parsed.records == [groups.GetGroups.record(params)]
+        # the code up to 2.24 did not find it: imported as custom code, it still does not
+        assert _parse(code.replace('.tz_convert(df["t"].dt.tz)', "")) == "custom_code"
+
+
 def test_filter_groups_by_size_and_mean(df: pd.DataFrame) -> None:
     big = groups.FilterGroups.Params(by=["g"], comparison=">=", value=3)
     assert groups.FilterGroups.apply(big, df)["g"].tolist() == ["b", "b", "b"]
