@@ -322,10 +322,20 @@ def test_free_in_pieces_frees_every_frame_and_keeps_shared_buffers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Frames go one piece (index, column array, Arrow chunk) at a time, each a GIL switch."""
+    import threading
     import weakref
 
     switches: list[float] = []
-    monkeypatch.setattr(frames.time, "sleep", switches.append)
+    sleep, this_thread = frames.time.sleep, threading.get_ident()
+
+    def count(seconds: float) -> None:
+        """Only the test's own calls: threads of other tests may still sleep in a loop."""
+        if threading.get_ident() == this_thread:
+            switches.append(seconds)
+        else:
+            sleep(seconds)
+
+    monkeypatch.setattr(frames.time, "sleep", count)
     chunked = pa.chunked_array([pa.array([1, 2]), pa.array([3, 4])])
     df = pd.DataFrame({
         "f": np.arange(4.0),
