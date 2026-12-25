@@ -1,5 +1,6 @@
 """ProjectController on the real engine: project round trip, reader dialog, exports."""
 
+import pathlib
 from typing import TYPE_CHECKING
 
 import pandas as pd
@@ -20,7 +21,6 @@ from tests.app.conftest import check_invariant
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    import pathlib
 
     from prettyqt.qt import QtWidgets
 
@@ -252,9 +252,9 @@ def test_file_menu_entries(real_app: AppController, qtbot) -> None:
 
 def test_writer_params_dialog(real_app: AppController, ctl: ProjectController) -> None:
     ctl.exec_dialog = lambda _dialog: True
-    assert ctl.ask_writer_params(WriteCsv) == WriteCsv.Params()
+    assert ctl.ask_writer_params(WriteCsv, pathlib.Path("x.csv")) == WriteCsv.Params()
     ctl.exec_dialog = lambda _dialog: False
-    assert ctl.ask_writer_params(WriteCsv) is None
+    assert ctl.ask_writer_params(WriteCsv, pathlib.Path("x.csv")) is None
 
 
 def test_window_title_shows_project_and_dirty_marker(

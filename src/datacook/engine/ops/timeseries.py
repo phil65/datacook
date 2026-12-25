@@ -13,15 +13,16 @@ from pydantic import Field, field_validator, model_validator
 lazy import pandas as pd
 
 from datacook.engine import categories
-from datacook.engine.ops import base, series
+from datacook.engine.ops import base, series, values
 from datacook.engine.ops.combine import (
     Aggregation,
     apply_named_agg,
+    last_of_each_name,
     named_agg_code,
     result_rename,
     validate_aggregation_names,
 )
-from datacook.engine.timecol import TIME_COLUMN, is_datetime
+from datacook.engine.timecol import TIME_COLUMN, check_timestamps, is_datetime
 from datacook.i18n import N_, _
 
 
@@ -144,6 +145,10 @@ class Resample(base.Op):
             return validate_aggregation_names(aggregations)
 
     @classmethod
+    def upgrade_params(cls, params: Mapping[str, Any]) -> Mapping[str, Any]:
+        return last_of_each_name(params)
+
+    @classmethod
     def _options(cls, params: Params) -> dict[str, Any]:
         return {k: v for k in ("closed", "label") if (v := getattr(params, k)) is not None}
 
@@ -155,6 +160,9 @@ class Resample(base.Op):
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
         frame = inputs[0]
         _check_column(frame, params.time_column)
+        check_timestamps(frame, params.time_column)
+        for aggregation in params.aggregations:
+            values.check_decimal_mean(frame, aggregation.column, aggregation.func)
         if params.by:
             grouper = pd.Grouper(key=params.time_column, freq=params.rule, **cls._options(params))
             grouped: Any = frame.groupby([*params.by, grouper])
@@ -279,6 +287,7 @@ class Upsample(base.Op):
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
         frame = inputs[0]
         _check_column(frame, params.time_column)
+        check_timestamps(frame, params.time_column)
         indexed = frame.set_index(params.time_column)
         resampler = indexed.resample(params.rule)
         if params.method != "interpolate":
@@ -530,6 +539,8 @@ class Rolling(series.ColumnOp):
     def series(cls, params: Params, frame: Frame, column: str) -> pd.Series:
         kwargs = cls._kwargs(params)
         if params.time_column is not None:
+            if isinstance(params.window, str):  # a duration; a number of rows takes dates
+                check_timestamps(frame, params.time_column)
             window = frame.rolling(params.window, **kwargs)[column]
         else:
             window = frame[column].rolling(params.window, **kwargs)
@@ -696,6 +707,8 @@ class ToleranceBands(base.Op):
         for column in params.columns:
             _check_column(frame, column)
             if params.time_column is not None:
+                if isinstance(params.window, str):
+                    check_timestamps(frame, params.time_column)
                 window = frame.rolling(params.window, **cls._kwargs(params))[column]
             else:
                 window = frame[column].rolling(params.window, **cls._kwargs(params))

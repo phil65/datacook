@@ -1,6 +1,7 @@
 """Tests for `ParamsForm` and the upgraded `ReaderDialog` (dropdowns, sniffing, preview)."""
 
 import gzip
+import pathlib
 import sqlite3
 import threading
 from typing import TYPE_CHECKING
@@ -39,7 +40,6 @@ from tests.app.conftest import drain
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    import pathlib
 
 
 @pytest.fixture
@@ -403,13 +403,17 @@ def test_writer_params_dialog_uses_params_form(real_app: AppController, qtbot) -
         return True
 
     ctl.exec_dialog = capture
-    assert ctl.ask_writer_params(WriteCsv) == WriteCsv.Params()
+    assert ctl.ask_writer_params(WriteCsv, pathlib.Path("x.csv")) == WriteCsv.Params()
     assert isinstance(seen[-1].form.get_editor("sep"), ChoiceEditor)
 
-    assert ctl.ask_writer_params(WriteJson) == WriteJson.Params()
+    assert ctl.ask_writer_params(WriteJson, pathlib.Path("x.json")) == WriteJson.Params()
     indent = seen[-1].form.get_editor("indent")
     assert isinstance(indent, NullableSpinBox)
     assert indent.specialValueText() == "Compact"
+    # the extension of the chosen file sets the options it stands for
+    assert ctl.ask_writer_params(WriteCsv, pathlib.Path("x.tsv")) == WriteCsv.Params(sep="\t")
+    lines = ctl.ask_writer_params(WriteJson, pathlib.Path("x.jsonl.gz"))
+    assert lines == WriteJson.Params(lines=True)
 
 
 @pytest.mark.parametrize("writer", [WriteCsv, WriteJson])

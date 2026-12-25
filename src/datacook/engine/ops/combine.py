@@ -7,8 +7,8 @@ lazy import keyword
 from pydantic import Field, field_validator
 lazy import pandas as pd
 
-from datacook.engine import categories
-from datacook.engine.ops import base, series
+from datacook.engine import categories, frames
+from datacook.engine.ops import base, series, values
 from datacook.i18n import N_, _
 
 
@@ -167,6 +167,63 @@ class Merge(base.CallOp):
         suffixes: tuple[str, str] = Field(("_x", "_y"), title=N_("Suffixes"))
         indicator: bool = Field(False, title=N_("Add indicator column"))
 
+    @classmethod
+    def apply(cls, params: Params, *inputs: Frame) -> Frame:
+        left, right = inputs
+        if params.how != "cross":
+            common = [c for c in left.columns if c in right.columns]
+            for a, b in zip(
+                params.on or params.left_on or common, params.on or params.right_on or common
+            ):
+                check_key_types(left, a, right, b)
+        return super().apply(params, *inputs)
+
+
+def _key_type(column: Any) -> tuple[str, str]:
+    """`(kind, variant)`: keys with other kinds or variants never match in a merge.
+
+    The variant tells times with a time zone from others, and NumPy's from Arrow's.
+    """
+    dtype = column.dtype
+    if isinstance(dtype, pd.CategoricalDtype):
+        dtype = dtype.categories.dtype
+    kind = frames.kind_of_dtype(str(dtype))
+    if kind == "bool":
+        return "number", ""  # True matches 1
+    if kind not in ("datetime", "timedelta"):
+        return kind, ""
+    arrow = isinstance(dtype, pd.ArrowDtype)
+    zone = dtype.pyarrow_dtype if arrow else dtype
+    zoned = " with time zone" if getattr(zone, "tz", None) else ""
+    return kind, zoned + ("" if arrow else " (NumPy)")
+
+
+def check_key_types(left: Frame, a: str, right: Frame, b: str) -> None:
+    """Refuse key columns whose types cannot match (a missing column is left to pandas).
+
+    pandas raises for NumPy types; with Arrow types text and dates, or times with and
+    without a time zone, just never match: an empty result, or missing columns.
+    """
+    keys = [(f, name) for f, name in ((left, a), (right, b)) if name in f.columns]
+    columns = [f[name] for f, name in keys]
+    if len(columns) != 2 or any(isinstance(c, pd.DataFrame) for c in columns):  # noqa: PLR2004
+        return
+    (kind, variant), (other, other_variant) = map(_key_type, columns)
+    known = {"text", "number", "datetime", "timedelta"}
+    if (kind, variant) == (other, other_variant) or not {kind, other} <= known:
+        return
+    if not all(column.notna().any() for column in columns):
+        return  # nothing to match, whatever the type
+    if kind != other:
+        hint = "Convert to date / time" if "datetime" in (kind, other) else "Change data type"
+        why = "columns of these types never match"
+    elif variant.removesuffix(" (NumPy)") != other_variant.removesuffix(" (NumPy)"):
+        hint, why = "Set time zone", "only one of them has a time zone"
+    else:
+        hint, why = "Infer data types", "one is a NumPy type, the other an Arrow type"
+    types = f"{a!r} is {columns[0].dtype}, {b!r} is {columns[1].dtype}"
+    raise base.OpError(f"key columns: {types}: {why}. Convert one of them first ({hint})")
+
 
 class Concat(base.Op):
     """`pd.concat([a, b, ...])`: rows below each other (new row numbers) or side by side."""
@@ -286,6 +343,24 @@ def validate_aggregation_names(aggregations: list[Aggregation]) -> list[Aggregat
     return aggregations
 
 
+def last_of_each_name(params: Mapping[str, Any]) -> Mapping[str, Any]:
+    """`params` of a file without aggregations whose result a later one replaced.
+
+    Up to version 2.15.0 two aggregations could have the same result name: the second one won,
+    in the place of the first.
+    """
+    aggregations = params.get("aggregations")
+    if not isinstance(aggregations, list):
+        return params
+    named: dict[str, Any] = {}
+    for item in aggregations:
+        try:
+            named[Aggregation.model_validate(item).output_name] = item
+        except ValueError:
+            return params  # refused as it is
+    return {**params, "aggregations": list(named.values())}
+
+
 class GroupByAggregate(base.Op):
     id = "groupby_aggregate"
     title = _("Group and aggregate")
@@ -307,6 +382,10 @@ class GroupByAggregate(base.Op):
             return validate_aggregation_names(aggregations)
 
     @classmethod
+    def upgrade_params(cls, params: Mapping[str, Any]) -> Mapping[str, Any]:
+        return last_of_each_name(params)
+
+    @classmethod
     def _named(cls, params: Params) -> dict[str, tuple[str, str]]:
         return {a.output_name: (a.column, a.func) for a in params.aggregations}
 
@@ -321,6 +400,8 @@ class GroupByAggregate(base.Op):
 
     @classmethod
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
+        for aggregation in params.aggregations:
+            values.check_decimal_mean(inputs[0], aggregation.column, aggregation.func)
         grouped = inputs[0].groupby(params.by, **cls._groupby_kwargs(params))
         return apply_named_agg(grouped, cls._named(params), params.by)
 

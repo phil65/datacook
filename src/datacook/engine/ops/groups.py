@@ -40,7 +40,8 @@ lazy import pandas as pd
 from datacook.engine import categories, frames
 from datacook.engine.ops import base, expressions, rows, scalars, series, stats
 from datacook.engine.ops.timeseries import FREQ_DESCRIPTION
-from datacook.engine.timecol import TIME_COLUMN
+from datacook.engine.ops.values import check_decimal_mean
+from datacook.engine.timecol import TIME_COLUMN, check_timestamps
 from datacook.i18n import N_, _
 
 
@@ -206,6 +207,8 @@ def keys_code(keys: GroupKeys) -> str:
 def grouped(frame: Frame, keys: GroupKeys) -> Any:
     """`frame.groupby(<keys>)` after checking that the key columns exist."""
     check_columns(frame, keys.key_columns())
+    if keys.time_column is not None:
+        check_timestamps(frame, keys.time_column)
     return frame.groupby(group_keys(keys))
 
 
@@ -496,6 +499,8 @@ class GetGroups(base.Op):
     @classmethod
     def _mask(cls, params: Params, frame: Frame) -> Any:
         check_columns(frame, params.key_columns())
+        if params.time_column is not None:
+            check_timestamps(frame, params.time_column)
         keys = cls._keys(params, frame)
         if params.time_column is None:
             assert params.by is not None
@@ -825,6 +830,7 @@ class FilterGroups(base.Op):
             values = group[params.key_columns()[0]].transform("size")
         else:
             check_columns(frame, [params.column])
+            check_decimal_mean(frame, params.column, params.func)
             values = _aggregate(params.func, group[params.column], frame[params.column])
         value = scalars.python_value(params.value, params.value_type)
         result = rows.COMPARISONS[params.comparison](values, value)
@@ -1060,6 +1066,7 @@ class FilterGroupsByExpression(base.Op):
             if column is None:
                 values[name] = group[params.key_columns()[0]].transform("size")
             else:
+                check_decimal_mean(frame, column, func)
                 values[name] = _aggregate(func, group[column], frame[column])
         condition = frame[[]].assign(**values).eval(params.expr, **expressions.empty_scope())
         return group.ngroup().notna() & condition
@@ -1202,6 +1209,7 @@ class GroupTransform(base.Op):
         group = grouped(frame, params)
         values = {}
         for column, name in cls.results(params).items():
+            check_decimal_mean(frame, column, params.func)
             grouped_column = group[column]
             if params.func in METHODS:
                 method = getattr(grouped_column, params.func)
@@ -1535,6 +1543,8 @@ def summarize(
     """
     named = (span_column, stats_column, corr_column)
     check_columns(frame, [*keys.key_columns(), *filter(None, named)])
+    if keys.time_column is not None:
+        check_timestamps(frame, keys.time_column)
     group = frame.groupby(group_keys(keys), sort=True, observed=True)
     all_sizes = group.size()
     sizes = all_sizes[all_sizes > 0]
@@ -1548,8 +1558,16 @@ def summarize(
         ]
     stats: tuple[str, ...] = ()
     if stats_column is not None:
-        stats = statistics_for(str(frame[stats_column].dtype))
-        parts.append(group[stats_column].agg(list(stats)).reindex(sizes.index))
+        dtype = str(frame[stats_column].dtype)
+        stats = statistics_for(dtype)
+        values = group[stats_column].agg(list(stats))
+        if dtype.startswith("decimal"):  # a decimal mean is rounded to the column's places
+            floats = frame[[*keys.key_columns()]].assign(
+                __mean=frame[stats_column].astype("double[pyarrow]")
+            )
+            means = floats.groupby(group_keys(keys), sort=True, observed=True)["__mean"]
+            values["mean"] = means.mean()
+        parts.append(values.reindex(sizes.index))
     if not (
         stats_column is not None
         and corr_column is not None

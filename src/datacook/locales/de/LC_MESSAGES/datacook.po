@@ -3299,6 +3299,19 @@ msgstr "Zeitstempel-Einheit"
 msgid "Float decimal places"
 msgstr "Nachkommastellen"
 
+#: datacook/engine/formats.py:255
+msgid "Empty: as many as each number needs to be read back unchanged."
+msgstr ""
+"Leer: so viele, wie jede Zahl braucht, um unverändert wieder eingelesen zu "
+"werden."
+
+#: datacook/engine/formats.py:245
+msgid ""
+"Auto: milliseconds, or finer if ISO 8601 times would lose digits otherwise."
+msgstr ""
+"Automatisch: Millisekunden oder feiner, wenn ISO-8601-Zeiten sonst Stellen "
+"verlören."
+
 #: datacook/engine/formats.py:267
 msgid "Escape non-ASCII"
 msgstr "Nicht-ASCII escapen"
@@ -3310,6 +3323,27 @@ msgstr "Nicht-ASCII-Zeichen als \\uXXXX-Escapesequenzen kodieren."
 #: datacook/engine/formats.py:301 datacook/engine/ops/sources.py:731
 msgid "Parquet file"
 msgstr "Parquet-Datei"
+
+#: datacook/engine/ops/sources.py:743
+msgid "Index as columns"
+msgstr "Index als Spalten"
+
+#: datacook/engine/ops/sources.py:740
+msgid ""
+"Read columns stored as dictionaries as categories (with their order); "
+"otherwise they keep the Arrow type, which most steps cannot use."
+msgstr ""
+"Als Wörterbuch gespeicherte Spalten als Kategorien lesen (mit ihrer "
+"Reihenfolge); sonst behalten sie den Arrow-Typ, mit dem die meisten Schritte "
+"nicht umgehen können."
+
+#: datacook/engine/ops/sources.py:745
+msgid ""
+"Turn the index stored in the file (often the time) into ordinary columns: "
+"steps and exports use columns only."
+msgstr ""
+"Den in der Datei gespeicherten Index (oft die Zeit) in normale Spalten "
+"umwandeln: Schritte und Exporte verwenden nur Spalten."
 
 #: datacook/engine/formats.py:318 datacook/engine/ops/sources.py:747
 msgid "Engine"
@@ -5318,8 +5352,12 @@ msgid "Use higher-precision decimal-to-float conversion (slower)."
 msgstr "Genauere Dezimal-zu-Float-Konvertierung verwenden (langsamer)."
 
 #: datacook/engine/ops/sources.py:915
-msgid "JSON parser backend (PyArrow requires JSON lines)."
-msgstr "JSON-Parser-Backend (PyArrow erfordert JSON Lines)."
+msgid ""
+"JSON parser backend (PyArrow keeps every digit of whole numbers; it reads "
+"records and JSON lines)."
+msgstr ""
+"JSON-Parser-Backend (PyArrow behält jede Ziffer ganzer Zahlen; es liest "
+"Records und JSON Lines)."
 
 #: datacook/engine/ops/sources.py:951
 msgid "Excel / spreadsheet file"

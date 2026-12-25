@@ -119,6 +119,9 @@ class JsonDetection:
     orient: Literal["split", "records", "index", "columns", "values", "table"] | None = None
     lines: bool = False
     compression: str | None = "infer"
+    engine: Literal["ujson", "pyarrow"] = "ujson"
+    """PyArrow for files with whole numbers that a 64-bit float cannot hold (long ids): the
+    other engine rounds them in columns with missing values."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,6 +141,11 @@ class TabularFileDetection:
 
     columns: tuple[str, ...] = ()
     num_rows: int | None = None
+    has_index: bool = False
+    """The file stores an index with content (a name, or other values than whole numbers):
+    pandas reads it as the index, where no step finds it."""
+    has_dictionaries: bool = False
+    """Some columns are stored as dictionaries (categories of pandas, polars, R)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1006,6 +1014,21 @@ def _probe_json_prefix(  # noqa: PLR0911
     return None
 
 
+_LONG_INTEGER = re.compile(r'(?<![\w.+\-"])-?\d{16,19}(?![\w.+\-"])')
+
+
+def _json_engine(
+    text: str, encoding: str | None, compression: str | None
+) -> Literal["ujson", "pyarrow"]:
+    """`JsonDetection.engine` for the sample `text` (PyArrow reads UTF-8 only)."""
+    if encoding is not None or compression in ("xz", "zip"):
+        return "ujson"
+    numbers = [int(number) for number in _LONG_INTEGER.findall(text)]
+    if any(not -(2**63) <= n < 2**63 for n in numbers):
+        return "ujson"  # PyArrow reads 64-bit integers only
+    return "pyarrow" if any(int(float(n)) != n for n in numbers) else "ujson"
+
+
 def detect_json(
     path: str | pathlib.Path, *, sample: tuple[bytes, str | None] | None = None
 ) -> JsonDetection:
@@ -1032,6 +1055,7 @@ def detect_json(
             orient="records",
             lines=True,
             compression=compression,
+            engine=_json_engine(text, encoding, detected_comp),
         )
     orient = _probe_json_prefix(text)
     return JsonDetection(
@@ -1039,6 +1063,7 @@ def detect_json(
         orient=orient,
         lines=False,
         compression=compression,
+        engine=_json_engine(text, encoding, detected_comp) if orient == "records" else "ujson",
     )
 
 
@@ -1257,6 +1282,34 @@ def detect_excel(  # noqa: PLR0911
 # --- Parquet & Feather probing -----------------------------------------------------------
 
 
+def _has_index(schema: pa.Schema) -> bool:
+    """`TabularFileDetection.has_index` from the metadata pandas writes.
+
+    Unnamed row numbers (what a filter leaves) do not count, nor names that a column has.
+    """
+    try:
+        metadata = json.loads((schema.metadata or {}).get(b"pandas", b"{}"))
+        stored = metadata.get("index_columns", [])
+        entries = {c["field_name"]: c for c in metadata.get("columns", [])}
+    except AttributeError, KeyError, TypeError, ValueError:
+        return False  # not what pandas writes
+    names = {c["name"] for field, c in entries.items() if field not in stored}
+    found = False
+    for index in stored:
+        entry = index if isinstance(index, dict) else entries.get(index, {})
+        name = entry.get("name")
+        if name is not None and name in names:
+            return False
+        kind = "int64" if isinstance(index, dict) else str(entry.get("pandas_type"))
+        numbers = re.fullmatch(r"u?int\d+", kind) is not None
+        found |= name is not None or not numbers
+    return found
+
+
+def _has_dictionaries(schema: pa.Schema) -> bool:
+    return any(pa.types.is_dictionary(kind) for kind in schema.types)
+
+
 def detect_parquet(path: str | pathlib.Path) -> TabularFileDetection:
     """Read schema columns and total row count from a Parquet file footer (zero data read)."""
     file_path = pathlib.Path(path)
@@ -1266,7 +1319,13 @@ def detect_parquet(path: str | pathlib.Path) -> TabularFileDetection:
         pf = pq.ParquetFile(file_path)
         names = tuple(pf.schema_arrow.names)
         num_rows = pf.metadata.num_rows if pf.metadata is not None else None
-        return TabularFileDetection(columns=names, num_rows=num_rows)
+        has_index = _has_index(pf.schema_arrow)
+        return TabularFileDetection(
+            columns=names,
+            num_rows=num_rows,
+            has_index=has_index,
+            has_dictionaries=_has_dictionaries(pf.schema_arrow),
+        )
     except Exception:  # noqa: BLE001
         return TabularFileDetection()
 
@@ -1280,7 +1339,11 @@ def detect_feather(path: str | pathlib.Path) -> TabularFileDetection:
         with pa.memory_map(str(file_path), "r") as source:
             reader = ipc.open_file(source)
             names = tuple(reader.schema.names)
-        return TabularFileDetection(columns=names)
+            has_index = _has_index(reader.schema)
+            has_dictionaries = _has_dictionaries(reader.schema)
+        return TabularFileDetection(
+            columns=names, has_index=has_index, has_dictionaries=has_dictionaries
+        )
     except Exception:  # noqa: BLE001
         return TabularFileDetection()
 
@@ -1317,7 +1380,7 @@ def detect_sqlite(path: str | pathlib.Path) -> SqliteDetection:
 
 
 def detected_params(detection: object) -> dict[str, Any]:
-    """The reader params a detection suggests (CSV, JSON, Excel, SQLite; else `{}`).
+    """The reader params a detection suggests (`{}`: none).
 
     The reader dialog fills its form with them; the agent server's `open` uses them as is.
     """
@@ -1346,6 +1409,7 @@ def detected_params(detection: object) -> dict[str, Any]:
                 "lines": detection.lines,
                 "encoding": detection.encoding,
                 "compression": detection.compression,
+                "engine": detection.engine,
             }
         case ExcelDetection():
             return {
@@ -1353,6 +1417,11 @@ def detected_params(detection: object) -> dict[str, Any]:
                 "header": detection.header,
                 "skiprows": detection.skiprows,
                 "engine": detection.engine,
+            }
+        case TabularFileDetection():
+            return {
+                "reset_index": detection.has_index,
+                "categories": detection.has_dictionaries,
             }
         case SqliteDetection() if detection.query:
             return {"query": detection.query}

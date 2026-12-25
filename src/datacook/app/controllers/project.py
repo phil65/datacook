@@ -49,7 +49,7 @@ lazy from datacook.app.widgets.codetrust import ask_code_trust
 lazy from datacook.app.widgets.paramsform import ParamsForm
 lazy from datacook.app.widgets.readerdialog import ReaderDialog
 lazy from datacook.app.widgets.sampledialog import SampleDatasetDialog
-lazy from datacook.engine import edits, notebooks, project, trust
+lazy from datacook.engine import edits, files, notebooks, project, trust
 lazy from datacook.engine.formats import COMPRESSION_EXTENSIONS, FormatRegistry
 lazy from datacook.engine.ops.sources import ReadVegaDataset
 lazy from datacook.engine.session import Session
@@ -100,7 +100,9 @@ class ProjectController(QtCore.QObject):
         self.ask_open_path: Callable[[str, str], str | None] = self._ask_open_path
         self.ask_save_path: Callable[[str, str], str | None] = self._ask_save_path
         self.exec_dialog: Callable[[QtWidgets.QDialog], bool] = self._exec_dialog
-        self.ask_writer_params: Callable[[type[Writer]], Params | None] = self._ask_writer_params
+        self.ask_writer_params: Callable[[type[Writer], pathlib.Path], Params | None] = (
+            self._ask_writer_params
+        )
         self.ask_code_trust: Callable[[list[trust.CodeStep], str, bool], TrustChoice] = (
             self._ask_code_trust
         )
@@ -450,7 +452,7 @@ class ProjectController(QtCore.QObject):
         session = cast("Session", self.app.session)
         try:
             text = writer.text(session, None if whole_tree or node_id is None else [node_id])
-            target.write_text(text, encoding="utf-8")
+            files.write_text(target, text)
         except OSError as e:
             msg = str(_("Export to {path} failed: {error}")).format(path=target, error=e)
             self.app.notify(msg, "error")
@@ -487,7 +489,7 @@ class ProjectController(QtCore.QObject):
             if not path.suffix:
                 path = path.with_suffix(writer.extensions[0])
         if params is None:
-            params = self.ask_writer_params(writer)
+            params = self.ask_writer_params(writer, pathlib.Path(path))
             if params is None:
                 return False
         target = pathlib.Path(path)
@@ -542,7 +544,7 @@ class ProjectController(QtCore.QObject):
         target = pathlib.Path(path)
         script = self.app.session.render_code(None if whole_tree else [node_id], plots=True)  # ty: ignore[invalid-argument-type]
         try:
-            target.write_text(script.text, encoding="utf-8")
+            files.write_text(target, script.text)
         except OSError as e:
             msg = str(_("Export to {path} failed: {error}")).format(path=target, error=e)
             self.app.notify(msg, "error")
@@ -601,7 +603,7 @@ class ProjectController(QtCore.QObject):
     ) -> TrustChoice:
         return ask_code_trust(self.parent_widget(), steps, source, allow_hold=allow_hold)
 
-    def _ask_writer_params(self, writer: type[Writer]) -> Params | None:
+    def _ask_writer_params(self, writer: type[Writer], path: pathlib.Path) -> Params | None:
         if not writer.Params.model_fields:
             return writer.Params()
         dialog = _WriterParamsDialog(
@@ -609,6 +611,8 @@ class ProjectController(QtCore.QObject):
             title=str(_("Export {title}")).format(title=writer.title),
             parent=self.parent_widget(),
         )
+        if options := writer.options_for(path, {}):
+            dialog.form.set_raw_value(options)
         try:
             params = dialog.get_value() if self.exec_dialog(dialog) else None
         finally:

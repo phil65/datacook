@@ -420,6 +420,7 @@ class ReaderDialog(QtWidgets.QDialog):
             self._set_detected(probe.detected_params(detected), raw)
         elif isinstance(detected, probe.TabularFileDetection):
             self._probed_total_rows = detected.num_rows
+            self._set_detected(probe.detected_params(detected), raw)
             col_editor = self.form.get_editor("columns")
             if isinstance(col_editor, FileColumnsEditor):
                 col_editor.set_columns(detected.columns)

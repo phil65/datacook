@@ -8,21 +8,29 @@ project, marimo / Jupyter notebook).
 
 from dataclasses import dataclass
 import functools
-from typing import TYPE_CHECKING, Any, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
 lazy import importlib.util
 lazy import pathlib
+lazy import re
+lazy import secrets
 
 from pydantic import Field, JsonValue, field_validator, model_validator
+lazy import numpy as np
+lazy import pandas as pd
+lazy from pandas.io import common
 
 from datacook.engine.ops import Params as BaseParams, sources
 from datacook.engine.ops.base import MORE_OPTIONS
 from datacook.engine.registry import WRITERS_GROUP, Registry
 from datacook.i18n import N_, LazyText, _
-lazy from datacook.engine import notebooks, project
+lazy from datacook.engine import files, notebooks, project
 lazy from datacook.engine.ops import default_ops
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from datacook.engine.frames import Frame
     from datacook.engine.ops import Op
     from datacook.engine.session import Session
 
@@ -62,13 +70,6 @@ _JSON_DATE_FORMATS: dict[str, JsonValue] = {
     "epoch": N_("Epoch timestamp"),
 }
 
-_JSON_DATE_UNITS: dict[str, JsonValue] = {
-    "s": N_("Seconds (s)"),
-    "ms": N_("Milliseconds (ms)"),
-    "us": N_("Microseconds (us)"),
-    "ns": N_("Nanoseconds (ns)"),
-}
-
 _PARQUET_COMPRESSIONS: list[JsonValue] = [
     ["snappy", "Snappy"],
     ["zstd", "Zstandard"],
@@ -102,6 +103,11 @@ class Writer:
         raise NotImplementedError
 
     @classmethod
+    def options_for(cls, path: str | pathlib.Path, options: Mapping[str, Any]) -> dict[str, Any]:
+        """`options` plus those the extension of `path` stands for (`.tsv`: tabs)."""
+        return dict(options)
+
+    @classmethod
     def available(cls) -> bool:
         return all(importlib.util.find_spec(mod) is not None for mod in cls.requires)
 
@@ -112,7 +118,8 @@ class _FrameWriter(Writer):
     @classmethod
     def write(cls, session: Session, node_id: str, path: str | pathlib.Path, params: Any) -> None:
         frame = session.materialize(node_id)
-        getattr(frame, cls.method)(path, **params.model_dump())
+        with files.replacing(path) as target:
+            getattr(frame, cls.method)(target, **params.model_dump())
 
 
 class WriteCsv(_FrameWriter):
@@ -121,6 +128,10 @@ class WriteCsv(_FrameWriter):
     extensions = (".csv", ".tsv", ".txt")
     method = "to_csv"
     supports_file_compression = True
+
+    @classmethod
+    def options_for(cls, path: str | pathlib.Path, options: Mapping[str, Any]) -> dict[str, Any]:
+        return {"sep": "\t", **options} if _data_suffix(path) == ".tsv" else dict(options)
 
     class Params(BaseParams):
         sep: str = Field(
@@ -226,6 +237,14 @@ class WriteJson(_FrameWriter):
     method = "to_json"
     supports_file_compression = True
 
+    @classmethod
+    def options_for(cls, path: str | pathlib.Path, options: Mapping[str, Any]) -> dict[str, Any]:
+        """JSON lines for their extensions, unless other options rule them out."""
+        lines = _data_suffix(path) in (".jsonl", ".ndjson")
+        if not lines or options.get("orient", "records") != "records" or options.get("indent"):
+            return dict(options)
+        return {"lines": True, **options}
+
     class Params(BaseParams):
         orient: sources.JsonOrient = Field(
             "records",
@@ -250,14 +269,18 @@ class WriteJson(_FrameWriter):
             title=N_("Date format"),
             json_schema_extra={"mapping": _JSON_DATE_FORMATS, "section": MORE_OPTIONS},
         )
-        date_unit: sources.DateUnit = Field(
-            "ms",
+        date_unit: sources.DateUnit | None = Field(
+            None,
             title=N_("Timestamp unit"),
-            json_schema_extra={"mapping": _JSON_DATE_UNITS, "section": MORE_OPTIONS},
+            description=N_(
+                "Auto: milliseconds, or finer if ISO 8601 times would lose digits otherwise."
+            ),
+            json_schema_extra={"choices": sources._DATE_UNITS, "section": MORE_OPTIONS},
         )
-        double_precision: int = Field(
-            10,
+        double_precision: int | None = Field(
+            None,
             title=N_("Float decimal places"),
+            description=N_("Empty: as many as each number needs to be read back unchanged."),
             ge=0,
             le=15,
             json_schema_extra={"section": MORE_OPTIONS},
@@ -294,6 +317,92 @@ class WriteJson(_FrameWriter):
                 msg = "JSON lines cannot be combined with indentation"
                 raise ValueError(msg)
             return self
+
+    @classmethod
+    def write(cls, session: Session, node_id: str, path: str | pathlib.Path, params: Any) -> None:
+        frame = session.materialize(node_id)
+        options = params.model_dump()
+        if params.date_unit is None:
+            iso = params.date_format == "iso"
+            options["date_unit"] = _finest_unit(frame) if iso else "ms"
+        with files.replacing(path) as target:
+            if params.double_precision is not None:
+                frame.to_json(target, **options)
+                return
+            text = _exact_json(frame, options)
+            compression = options["compression"]
+            with common.get_handle(target, "w", compression=compression) as handles:
+                handles.handle.write(text)
+
+
+def _finest_unit(frame: Frame) -> sources.DateUnit:
+    """The coarsest unit from milliseconds on that keeps all date / time values."""
+    result: sources.DateUnit = "ms"
+    columns = [frame.iloc[:, i] for i in range(frame.shape[1])]
+    for column in (*columns, frame.index.to_series()):
+        if not str(column.dtype).startswith(("datetime64", "timestamp")):
+            continue
+        times = column.dropna().dt
+        if (times.nanosecond != 0).any():
+            return "ns"
+        if (times.microsecond.to_numpy() % 1000).any():
+            result = "us"
+    return result
+
+
+def _is_nested(dtype: Any) -> bool:
+    """Whether the values may be lists or objects (with numbers in them)."""
+    if isinstance(dtype, pd.ArrowDtype):
+        return dtype.pyarrow_dtype.num_fields > 0
+    return pd.api.types.is_object_dtype(dtype)
+
+
+_SHORT_LIMIT = 1e5
+"""Below, 64-bit floats have more than 10 decimal places."""
+
+
+def _short_decimals(numbers: np.ndarray) -> bool:
+    """Whether pandas' 10 decimal places are exact and show no noise (`45.670000000000002`)."""
+    numbers = numbers[np.isfinite(numbers)]
+    return bool(((np.abs(numbers) < _SHORT_LIMIT) & (np.round(numbers, 10) == numbers)).all())
+
+
+def _exact_json(frame: Frame, options: dict[str, Any]) -> str:
+    """`frame.to_json(...)` with the shortest text of each float that gives the same float.
+
+    pandas writes a fixed number of decimal places: small numbers lose digits or become 0.
+    If that matters, the float columns go through it as texts with a mark, and the mark and
+    the quotes are cut from the result.
+    """
+    options = {**options, "compression": None, "double_precision": 10}
+    floats: dict[int, np.ndarray] = {}
+    for i, dtype in enumerate(frame.dtypes):
+        if pd.api.types.is_float_dtype(dtype):
+            kind = getattr(dtype, "numpy_dtype", dtype)
+            floats[i] = frame.iloc[:, i].to_numpy(dtype=kind, na_value=float("nan"))
+    if not any(map(_is_nested, frame.dtypes)) and all(map(_short_decimals, floats.values())):
+        return cast("str", frame.to_json(None, **options))
+    options["double_precision"] = 15  # numbers inside lists and objects
+    mark = f"float-{secrets.token_hex(8)}:"
+    columns = [frame.iloc[:, i] for i in range(frame.shape[1])]
+    for i, numbers in floats.items():
+        # float32: the shortest text of the 32 bits (0.1), not of the same 64-bit number
+        values = numbers.tolist() if numbers.dtype == np.float64 else numbers.astype(str)
+        finite = np.isfinite(numbers).tolist()
+        texts = [f"{mark}{v}" if ok else None for v, ok in zip(values, finite)]
+        columns[i] = pd.Series(texts, index=frame.index, dtype=object)
+    marked = pd.concat(columns, axis=1)
+    marked.columns = frame.columns
+    text = cast("str", marked.to_json(None, **options))
+    if options["orient"] == "table":  # its schema names the types: those of the numbers
+        head, _sep, _rows = cast("str", frame.iloc[:0].to_json(None, **options)).rpartition(
+            '"data":'
+        )
+        own, _sep, _rows = cast("str", marked.iloc[:0].to_json(None, **options)).rpartition(
+            '"data":'
+        )
+        text = head + text.removeprefix(own)
+    return re.sub(f'"{mark}([^"]*)"', r"\1", text)
 
 
 class WriteParquet(_FrameWriter):
@@ -340,7 +449,11 @@ class WriteParquet(_FrameWriter):
         kwargs = params.model_dump()
         if kwargs.get("engine") is None:
             kwargs.pop("engine", None)
-        frame.to_parquet(path, **kwargs)
+        if params.partition_cols:  # a folder of files
+            frame.to_parquet(path, **kwargs)
+            return
+        with files.replacing(path) as target:
+            frame.to_parquet(target, **kwargs)
 
 
 class WriteFeather(_FrameWriter):
@@ -360,7 +473,8 @@ class WriteFeather(_FrameWriter):
     def write(cls, session: Session, node_id: str, path: str | pathlib.Path, params: Any) -> None:
         frame = session.materialize(node_id)
         kwargs = {k: v for k, v in params.model_dump().items() if v is not None}
-        frame.to_feather(path, **kwargs)
+        with files.replacing(path) as target:
+            frame.to_feather(target, **kwargs)
 
 
 class WriteExcel(_FrameWriter):
@@ -440,7 +554,7 @@ class WriteScript(Writer):
     @classmethod
     def write(cls, session: Session, node_id: str, path: str | pathlib.Path, params: Any) -> None:
         code = session.code(None if params.whole_tree else [node_id], plots=params.plots)
-        pathlib.Path(path).write_text(code, encoding="utf-8")
+        files.write_text(path, code)
 
 
 class NotebookWriter(Writer):
@@ -461,7 +575,7 @@ class NotebookWriter(Writer):
     @classmethod
     def write(cls, session: Session, node_id: str, path: str | pathlib.Path, params: Any) -> None:
         text = cls.text(session, None if params.whole_tree else [node_id])
-        pathlib.Path(path).write_text(text, encoding="utf-8")
+        files.write_text(path, text)
 
 
 class WriteMarimo(NotebookWriter):
@@ -538,6 +652,12 @@ def _compound_base_suffix(path: pathlib.Path) -> str | None:
     return None
 
 
+def _data_suffix(path: str | pathlib.Path) -> str:
+    """The extension that names the format: `".tsv"` for `x.TSV` and `x.tsv.gz`."""
+    path = pathlib.Path(path)
+    return _compound_base_suffix(path) or path.suffix.lower()
+
+
 class FormatRegistry:
     def __init__(
         self,
@@ -608,4 +728,5 @@ class FormatRegistry:
         **options: Any,
     ) -> None:
         writer = self.writer_for(path)
-        writer.write(session, node_id, path, writer.Params(**options))
+        params = writer.Params(**writer.options_for(path, options))
+        writer.write(session, node_id, path, params)

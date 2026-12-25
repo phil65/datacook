@@ -398,6 +398,8 @@ async def test_save(agent: Agent, csv: pathlib.Path, tmp_path: pathlib.Path) -> 
     saved = await agent.call("save", path=str(tmp_path / "out.csv"), options={"sep": ";"})
     assert saved["step"] == grouped
     assert (tmp_path / "out.csv").read_text().splitlines()[0] == "region;price_sum"
+    await agent.call("save", path=str(tmp_path / "out.tsv"))
+    assert "\t" in (tmp_path / "out.tsv").read_text(encoding="utf-8").splitlines()[0]
     await agent.call("save", path=str(tmp_path / "out.parquet"))
     assert len(pd.read_parquet(tmp_path / "out.parquet")) == 4
     script = await agent.call("save", path=str(tmp_path / "out.py"))
