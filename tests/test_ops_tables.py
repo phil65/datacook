@@ -279,3 +279,36 @@ def test_rename_some_text_categories() -> None:
     assert _run(rename, table)["c"].tolist() == ["A", "b"]
     empty = categorical.RenameCategories.record(column="empty", new_categories={"a": "A"})
     assert _run(empty, table)["empty"].isna().all()
+
+
+# --- value counts of categories -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "options",
+    [{}, {"dropna": False}, {"normalize": True}, {"subset": ["size"], "ascending": True}],
+    ids=["all", "missing", "shares", "one"],
+)
+def test_value_counts_of_categories_are_those_of_text(options: dict[str, object]) -> None:
+    text = pd.DataFrame({"size": ["S", "M", "S", "S"], "shop": ["a", "b", "a", None]})
+    table = pd.DataFrame({
+        "size": pd.Categorical(text["size"], categories=["S", "M", "L"]),  # no L in the table
+        "shop": pd.Categorical(text["shop"]),
+    })
+    record = stats.ValueCounts.record(**options)
+    result, expected = _run(record, table), _run(record, text)
+    assert result["size"].dtype == table["size"].dtype
+    # (rows with the same count come in another order if values are missing)
+    names = expected.columns.tolist()
+    pd.testing.assert_frame_equal(
+        result.astype(expected.dtypes).sort_values(names, ignore_index=True),
+        expected.sort_values(names, ignore_index=True),
+    )
+
+
+def test_value_counts_with_the_empty_combinations_stay_code() -> None:
+    """The code of older versions (and pandas' own) gives rows with the count 0."""
+    [record] = parser.parse(
+        "df = df.value_counts().reset_index()", default_ops(), inputs=["df"]
+    ).records
+    assert record.op_id == "custom_code"

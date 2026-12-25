@@ -305,6 +305,11 @@ class Mode(SubsetCallOp):
 
 
 class ValueCounts(base.CallOp):
+    """`df.value_counts(...)` without the zeros pandas gives for category columns.
+
+    It counts every combination of the categories, also those that no row has.
+    """
+
     id = "value_counts"
     title = _("Value counts")
     description = _(
@@ -314,7 +319,7 @@ class ValueCounts(base.CallOp):
     category = categories.STATS
     icon = "mdi.counter"
     method = "value_counts"
-    then = ".reset_index()"
+    then = ".loc[lambda n: n > 0].reset_index()"
 
     class Params(base.Params):
         subset: Subset = _subset()
@@ -326,7 +331,7 @@ class ValueCounts(base.CallOp):
     @classmethod
     def finish(cls, params: Any, result: Any) -> Any:
         check_label(result.name, result.index.names)
-        return result.reset_index()
+        return result.loc[result > 0].reset_index()
 
 
 class CorrelationWith(base.Op):

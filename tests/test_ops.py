@@ -244,9 +244,13 @@ GOLDEN = {
     ),
     "mode": "df = df.mode()",
     "mode_columns": 'df = df[["k", "s"]].mode(dropna=False)',
-    "value_counts": 'df = df.value_counts(subset=["s"]).reset_index()',
+    "value_counts": 'df = df.value_counts(subset=["s"]).loc[lambda n: n > 0].reset_index()',
     "value_counts_shares": (
-        'df = df.value_counts(subset=["k", "s"], normalize=True, dropna=False).reset_index()'
+        "df = df.value_counts(\n"
+        '    subset=["k", "s"],\n'
+        "    normalize=True,\n"
+        "    dropna=False,\n"
+        ").loc[lambda n: n > 0].reset_index()"
     ),
     "rank": 'df = df.assign(x_rank=df["x"].rank(), i_rank=df["i"].rank())',
     "rank_replace": 'df = df.assign(k=df["k"].rank(method="dense", ascending=False, pct=True))',
