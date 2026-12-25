@@ -352,6 +352,17 @@ def test_ops_with_unknown_columns_exist(session: Session) -> None:
     assert {op.id for op in session.registry} >= recipes._OPAQUE_SCHEMA_OPS
 
 
+@pytest.mark.parametrize("expr", ["index > 1", "ilevel_0 > 1", "a < Inf and index > 1"])
+def test_names_of_pandas_in_a_filter_are_not_required(session: Session, expr: str) -> None:
+    """The input was not computed yet, so its columns are not known."""
+    src = _src(session)
+    step = session.add(rows.FilterRows.record(expr=expr), [src])
+    recipe = recipes.from_path(session, step.id, start=src, name="Rows")
+    assert set(recipe.required_columns) <= {"a"}
+    added = recipes.apply(session, recipe, src)
+    assert len(session.materialize(added[-1].id)) == 1
+
+
 def test_required_columns_exclude_columns_created_or_replaced_by_recipe(session: Session) -> None:
     """#130: columns created/replaced in the recipe are not required from the input."""
     # Case 1: input already had 'total', recipe recomputes 'total = price * 2' and sorts by 'total'

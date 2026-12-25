@@ -295,7 +295,8 @@ def from_nodes(
     return recipe
 
 
-_EXPR_CONSTANTS = frozenset({"inf", "nan", "True", "False", "None"})
+_EXPR_CONSTANTS = frozenset({"inf", "Inf", "nan", "index", "columns"})
+"""Names in an expression that pandas knows without a column (also `ilevel_0`, ...)."""
 _OPAQUE_SCHEMA_OPS = frozenset({
     "add_prefix",
     "add_suffix",
@@ -327,6 +328,12 @@ def _expr_read_and_assigned(expression: str) -> tuple[list[str], set[str]]:
 
     reads: list[str] = []
     assigned: set[str] = set()
+
+    def read(name: str) -> None:
+        known = name in _EXPR_CONSTANTS or name.startswith("ilevel_")
+        if not known and name not in assigned and name not in reads:
+            reads.append(name)
+
     for line in expressions._lines(expression):
         quoted = {
             parsing.create_valid_python_identifier(text[1:-1]): text[1:-1]
@@ -344,8 +351,7 @@ def _expr_read_and_assigned(expression: str) -> tuple[list[str], set[str]]:
                 loaded = [n for n in rhs_nodes if isinstance(n, ast.Name) and id(n) not in called]
                 for node in sorted(loaded, key=lambda n: (n.lineno, n.col_offset)):
                     name = quoted.get(node.id, node.id)
-                    if name not in assigned and name not in _EXPR_CONSTANTS and name not in reads:
-                        reads.append(name)
+                    read(name)
                 for target in stmt.targets:
                     if isinstance(target, ast.Name):
                         assigned.add(quoted.get(target.id, target.id))
@@ -355,8 +361,7 @@ def _expr_read_and_assigned(expression: str) -> tuple[list[str], set[str]]:
                 loaded = [n for n in nodes if isinstance(n, ast.Name) and id(n) not in called]
                 for node in sorted(loaded, key=lambda n: (n.lineno, n.col_offset)):
                     name = quoted.get(node.id, node.id)
-                    if name not in assigned and name not in _EXPR_CONSTANTS and name not in reads:
-                        reads.append(name)
+                    read(name)
     return reads, assigned
 
 
