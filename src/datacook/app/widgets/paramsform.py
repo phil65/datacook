@@ -9,6 +9,7 @@ Adds DataCook's editors on top of `prettyqt.custom_widgets.PydanticForm`:
   as `""` (fill missing values: `""` is typed as JSON).
 - values that may be a number, true / false or text (`bool | int | float | str`, e.g. the value
   of a filter): `ValueEditor`; what is typed for a text column is text (`Op.value_columns`).
+- decimal numbers: `FloatEditor`, a spin box that keeps every digit.
 - `"widget": "file_columns"`: comma-separated text input that upgrades to a checkable
   column list once a binary file's schema has been probed (empty selection -> `None`).
 - `"widget": "excel_sheet"`: the `choices` combo box, whose choices the reader dialog
@@ -29,6 +30,7 @@ user changed it, or after `reveal_errors()`, Apply pressed; `get_errors()` alway
 of them, Apply stays disabled, `visible_errors()` the shown ones).
 """
 
+import dataclasses
 import typing
 from typing import TYPE_CHECKING, Any, cast
 lazy import json
@@ -49,7 +51,12 @@ from datacook.app.widgets.columnchooser import (
     ColumnsChooser,
     FileEdit,
 )
-from datacook.app.widgets.valueeditors import ValueEditor, exact_editor, inner_editor
+from datacook.app.widgets.valueeditors import (
+    FLOAT_DECIMALS,
+    ValueEditor,
+    exact_editor,
+    inner_editor,
+)
 from datacook.i18n import N_
 lazy from datacook.engine.ops.sources import vega_catalog
 
@@ -376,6 +383,8 @@ class ParamsForm(PydanticForm):
         return super().create_editor(spec)
 
     def _create_plain_editor(self, spec: FieldSpec, widget_name: str | None) -> QtWidgets.QWidget:
+        # `gt` / `lt` are one unit of the last decimal place away from the limit
+        spec = dataclasses.replace(spec, hints={**spec.hints, "decimals": FLOAT_DECIMALS})
         editor = super()._create_plain_editor(spec, widget_name)
         return exact_editor(editor, lambda: self._is_text_value(spec.name))
 

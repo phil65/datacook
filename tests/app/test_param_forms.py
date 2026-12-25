@@ -9,17 +9,29 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 from prettyqt.custom_widgets import pydanticform
 from prettyqt.custom_widgets.pydanticform import ModelListEditor
+from prettyqt.qt import QtCore, QtGui, QtTest
 import pytest
 
 from datacook import i18n
 from datacook.app.docks.params import ParamsPanel
 from datacook.app.widgets.columnchooser import ColumnChooser, ColumnsChooser, form_factories
 from datacook.app.widgets.paramsform import PRETTYQT_LABELS, ParamsForm
-from datacook.engine.ops import combine, groups, rows as row_ops, sources, values
+from datacook.app.widgets.valueeditors import FloatEditor
+from datacook.engine.ops import (
+    combine,
+    estimators,
+    groups,
+    rows as row_ops,
+    sources,
+    timeseries,
+    values,
+)
 from tests.app.conftest import drain
 
 
 if TYPE_CHECKING:
+    import pydantic
+
     from datacook.app.controllers import AppController
     from datacook.app.testing import FakeSession
 
@@ -368,6 +380,11 @@ def test_values_inside_a_column_map_get_their_own_error(qapp) -> None:
 
 # --- values: number or text --------------------------------------------------------------
 
+
+def _form(model: type[pydantic.BaseModel]) -> ParamsForm:
+    return ParamsForm(model, debounce_ms=0, widget_factories=form_factories(lambda _i: []))
+
+
 TEXTS = ["10115", "01067", "1.50", "true", "null", "NaN", "[1]", '"quoted"', "", " a", "a"]
 
 
@@ -384,7 +401,7 @@ TEXTS = ["10115", "01067", "1.50", "true", "null", "NaN", "[1]", '"quoted"', "",
 )
 def test_values_of_a_step_stay_text_or_number(qapp, params: Any, field: str, value: object) -> None:
     params = params.model_copy(update={field: value})
-    form = ParamsForm(type(params), debounce_ms=0, widget_factories=form_factories(lambda _i: []))
+    form = _form(type(params))
     form.set_raw_value(params)
     result = form.get_value()
     assert result == params
@@ -450,3 +467,73 @@ def test_a_number_in_a_text_filter_is_text_once_it_is_typed_again(
     _type(form, "value", "10115")
     assert form.get_raw_value()["value"] == "10115"
     app.preview.cancel()
+
+
+# --- decimal numbers ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("value", [0.00003, 0.12345, 1 / 3, -1e-12, 1.5e300, 1234567.891, 0.0, 3.0])
+def test_decimal_numbers_keep_every_digit(qapp, value: float) -> None:
+    params = values.Clip.Params(columns=["x"], lower=value, upper=2e300)
+    form = ParamsForm(
+        values.Clip.Params, debounce_ms=0, widget_factories=form_factories(lambda _i: [])
+    )
+    form.set_raw_value(params)
+    assert form.get_value() == params
+
+
+def _number_editor(form: ParamsForm, field: str) -> FloatEditor:
+    editor: Any = form.get_editor(field)
+    if (inner := getattr(editor, "editor", None)) is not None:
+        editor.checkbox.setChecked(True)
+        editor = inner
+    assert isinstance(editor, FloatEditor)
+    return editor
+
+
+def _type_number(editor: FloatEditor, text: str) -> tuple[str, float]:
+    editor.selectAll()
+    QtTest.QTest.keyClicks(editor, text)
+    QtTest.QTest.keyClick(editor, QtCore.Qt.Key.Key_Return)
+    return editor.text(), editor.value()
+
+
+@pytest.mark.parametrize("language", ["de_DE", "en_US"])
+def test_point_and_comma_are_the_decimal_separator(qtbot, language: str) -> None:
+    form = ParamsForm(
+        values.Clip.Params, debounce_ms=0, widget_factories=form_factories(lambda _i: [])
+    )
+    qtbot.addWidget(form)
+    editor = _number_editor(form, "upper")
+    locale = QtCore.QLocale(language)
+    editor.setLocale(locale)
+    point = locale.decimalPoint()
+    for typed, value in {"0.5": 0.5, "0,5": 0.5, "1.234": 1.234, "1,234": 1.234}.items():
+        assert _type_number(editor, typed) == (str(value).replace(".", point), value)
+    assert _type_number(editor, "0.00003") == (f"0{point}00003", 0.00003)
+    assert _type_number(editor, "2.5e-12") == (f"2{point}5e-12", 2.5e-12)
+    assert _type_number(editor, "-2") == ("-2", -2.0)
+    assert _type_number(editor, "1.2.3")[1] == 1.23  # the second point is not accepted
+    editor.setSingleStep(0.1)
+    editor.setValue(0.1)
+    editor.stepBy(2)
+    assert (editor.text(), editor.value()) == (f"0{point}3", 0.3)
+
+
+def test_limits_of_decimal_numbers(qtbot) -> None:
+    form = ParamsForm(
+        timeseries.ToleranceBands.Params, widget_factories=form_factories(lambda _i: [])
+    )
+    qtbot.addWidget(form)
+    editor = _number_editor(form, "pct")
+    state = QtGui.QValidator.State
+    texts = {"0.5": state.Acceptable, "1": state.Acceptable, "1.5": state.Invalid}
+    texts |= {"": state.Intermediate, "1e": state.Intermediate, "x": state.Invalid}
+    assert {text: editor.validate(text, 0)[0] for text in texts} == texts
+    assert _type_number(editor, "")[1] == 0.1  # nothing typed: the number stays
+
+    form = _form(estimators.Cluster.Params)
+    qtbot.addWidget(form)
+    editor = _number_editor(form, "eps")  # greater than 0
+    assert _type_number(editor, "0.00001")[1] == 0.00001
+    assert _type_number(editor, "0")[1] > 0
