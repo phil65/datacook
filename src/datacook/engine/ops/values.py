@@ -77,12 +77,38 @@ def ints_to_floats(frame: Frame, columns: FloatColumns) -> Frame:
     """
     if columns is None:
         return frame
-    part = frame if columns == "all" else frame[columns]
-    return base.assign_columns(frame, part.select_dtypes("integer").mul(1.0))
+    if columns == "all":
+        return set_by_position(frame, numbered(frame).select_dtypes("integer").mul(1.0))
+    base.check_unique(frame, columns)
+    return base.assign_columns(frame, frame[columns].select_dtypes("integer").mul(1.0))
 
 
-FLOATS_CODE = """{out} = {var}.copy(deep=False)
-for name, column in {part}.select_dtypes("integer").items():
+# Every column: by position, two of them may have the same name (joined tables).
+NUMBERED = "{var}.set_axis(range({var}.shape[1]), axis=1)"
+
+
+def numbered(frame: Frame) -> Frame:
+    """`frame` with its columns named by position (`NUMBERED`)."""
+    return frame.set_axis(range(frame.shape[1]), axis=1)
+
+
+def set_by_position(frame: Frame, results: Mapping[Any, pd.Series] | Frame) -> Frame:
+    """`frame` with the columns at the positions that `results` are named by replaced."""
+    out = frame.copy(deep=False)
+    for position, column in results.items():
+        out.isetitem(position, column)
+    return out
+
+
+ALL_FLOATS_LOOP = (
+    f"for i, column in {NUMBERED.format(var='{out}')}"
+    '.select_dtypes("integer").items():\n'
+    "    {out}.isetitem(i, column.mul(1.0))"
+)
+ALL_FLOATS_LOOP_BY_NAME = """for name, column in {out}.select_dtypes("integer").items():
+    {out}[name] = column.mul(1.0)"""
+"""What older versions wrote (the same, but wrong with repeated names); still recognised."""
+FLOATS_LOOP = """for name, column in {out}[{columns}].select_dtypes("integer").items():
     {out}[name] = column.mul(1.0)"""
 
 
@@ -90,12 +116,22 @@ def ints_to_floats_code(var: str, output: str, columns: FloatColumns, code: str)
     """`code` (the op's statement on `output`) after setting `output` to `ints_to_floats()`.
 
     A shallow copy and a loop, not `var.assign(**...)`: `assign` cannot take a column named
-    "self" (`base.SELF`), and with "all" any column may be named so.
+    "self" (`base.SELF`), and with "all" any column may be named so, or two alike.
     """
     if columns is None:
         return code
-    part = output if columns == "all" else f"{output}[{base.literal(columns)}]"
-    return f"{FLOATS_CODE.format(out=output, var=var, part=part)}\n{code}"
+    if columns == "all":
+        loop = ALL_FLOATS_LOOP.format(out=output)
+    else:
+        loop = FLOATS_LOOP.format(out=output, columns=base.literal(columns))
+    return f"{output} = {var}.copy(deep=False)\n{loop}\n{code}"
+
+
+def renew_loop(stmts: Sequence[ast.stmt], old: str, new: str) -> list[ast.stmt]:
+    """`stmts` with the second one as `new` if it is `old` (the code of older versions)."""
+    if len(stmts) < 2 or not base.same_block(stmts[1:2], old):  # noqa: PLR2004
+        return list(stmts)
+    return [stmts[0], *ast.parse(new).body, *stmts[2:]]
 
 
 def match_ints_to_floats(
@@ -150,6 +186,11 @@ def match_ints_to_floats_block(
     ):
         return None
     inputs = (var, *found.inputs[1:])
+    stmts = renew_loop(
+        stmts,
+        ALL_FLOATS_LOOP_BY_NAME.format(out=output),
+        ALL_FLOATS_LOOP.format(out=output),
+    )
     if not base.same_block(stmts, op.to_code(found.params, inputs, found.output)):
         return None
     return base.Match(found.params, inputs, found.output)

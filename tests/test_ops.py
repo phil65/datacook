@@ -131,8 +131,10 @@ GOLDEN = {
     "filter_missing_columns": 'df = df[df[["x", "s"]].isna().all(axis=1)]',
     "nan_to_missing": (
         "df = df.copy(deep=False)\n"
-        'for name, column in df.select_dtypes(["inexact", "object"], exclude="str").items():\n'
-        "    df[name] = column.mask(column != column)"
+        "for i, column in df.set_axis(range(df.shape[1]), axis=1).select_dtypes(\n"
+        '    ["inexact", "object"], exclude="str"\n'
+        ").items():\n"
+        "    df.isetitem(i, column.mask(column != column))"
     ),
     "nan_to_missing_columns": 'df = df.assign(**df[["x"]].mask(lambda d: d != d))',
     "cat_add_categories": 'df = df.assign(c=df["c"].cat.add_categories(["z"]))',
