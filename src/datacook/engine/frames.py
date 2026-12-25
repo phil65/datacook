@@ -701,6 +701,12 @@ def profile(
     return result, max_rows
 
 
+def float_mean(frame: Frame, position: int) -> float | None:
+    """The mean of a numeric column as a float (Arrow rounds that of a decimal column)."""
+    mean = frame.iloc[:, position].astype("double[pyarrow]").mean()
+    return None if pd.isna(mean) else float(mean)
+
+
 def column_profile(frame: Frame, column: str, top: int = 5) -> dict[str, Any]:
     """Short statistics of one column: missing / distinct values, range or most common."""
     series = frame[column]
