@@ -84,6 +84,8 @@ class PreviewController(QtCore.QObject):
         """The open form's current input (set by the params dock): `commit()` without
         params commits that, so an Apply right after typing (inside the form's debounce)
         commits what was typed; None from it = invalid input, nothing to commit."""
+        self.confirm_discard: Callable[[], bool] | None = None
+        """Asks before a changed form is dropped (set by the params dock); True: go on."""
         bridge.nodes_removed.connect(self._on_removed)
         bridge.nodes_invalidated.connect(self._on_invalidated)
         bridge.nodes_changed.connect(self._on_changed)
@@ -100,6 +102,12 @@ class PreviewController(QtCore.QObject):
         return self._awaiting is not None
 
     # --- public ------------------------------------------------------------------------
+    def may_discard(self) -> bool:
+        """Whether the open form may be dropped: asks the user if it was changed."""
+        if self.spec is None or self.committing or self.confirm_discard is None:
+            return True
+        return self.confirm_discard()
+
     def start_add(
         self,
         op_id: str,
@@ -111,7 +119,10 @@ class PreviewController(QtCore.QObject):
         """Open a preview for a new step of `op_id` on `inputs` (none for readers).
 
         `prefill`: values the form starts with (some fields; the others keep defaults).
+        If the user keeps a changed form that is open, its spec is returned.
         """
+        if not self.may_discard() and self.spec is not None:
+            return self.spec
         inputs = tuple(inputs)
         target = inputs[0] if inputs else None
         spec = PreviewSpec("add", op_id, target, inputs, prefill=tuple((prefill or {}).items()))
@@ -120,10 +131,15 @@ class PreviewController(QtCore.QObject):
         return spec
 
     def start_edit(self, node_id: str) -> PreviewSpec:
-        """Open a preview for new params of an existing step (starts from its params)."""
+        """Open a preview for new params of an existing step (starts from its params).
+
+        If the user keeps a changed form that is open, its spec is returned.
+        """
         node = self.session.get(node_id)
         if node is None:
             raise KeyError(node_id)
+        if not self.may_discard() and self.spec is not None:
+            return self.spec
         spec = PreviewSpec("edit", node.op_id, node_id, node.parents)
         spec = self._start(spec, node.record.params)
         self._base = node.record.params

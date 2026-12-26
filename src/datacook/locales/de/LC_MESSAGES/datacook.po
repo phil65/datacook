@@ -1787,8 +1787,8 @@ msgid "Discard changes?"
 msgstr "Änderungen verwerfen?"
 
 #: datacook/app/docks/params.py:262
-msgid "Discard the options you set and go back to the operations?"
-msgstr "Die gesetzten Optionen verwerfen und zurück zu den Operationen?"
+msgid "Discard the options you set? The step is not applied yet."
+msgstr "Die gesetzten Optionen verwerfen? Der Schritt ist noch nicht angewendet."
 
 #: datacook/app/docks/params.py:264
 msgid "Keep editing"

@@ -511,8 +511,8 @@ GOLDEN = {
         "df = df[\n"
         "    groups.ngroup().isin(\n"
         "        groups.size().index.isin([\n"
-        '            ("a", pd.Timestamp("2024-03-31 03:00:00+02:00")),\n'
-        '            ("b", pd.Timestamp("2024-03-31 03:01:00+02:00")),\n'
+        '            ("a", pd.Timestamp("2024-03-31 03:00:00+02:00").tz_convert(df["t"].dt.tz)),\n'
+        '            ("b", pd.Timestamp("2024-03-31 03:01:00+02:00").tz_convert(df["t"].dt.tz)),\n'
         "        ]).nonzero()[0]\n"
         "    )\n"
         "]"
@@ -532,7 +532,7 @@ GOLDEN = {
         "df = df[\n"
         "    groups.ngroup().isin(\n"
         "        groups.size().index.isin([\n"
-        '            ("a", pd.Timestamp("2024-03-31 03:00:00+02:00")),\n'
+        '            ("a", pd.Timestamp("2024-03-31 03:00:00+02:00").tz_convert(df["t"].dt.tz)),\n'
         "        ]).nonzero()[0]\n"
         "    )\n"
         '].drop(columns=["g"])'

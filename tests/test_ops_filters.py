@@ -113,6 +113,59 @@ def test_apply_code_parse(case: str) -> None:
     assert record_from_json(record.to_json()) == record
 
 
+@pytest.mark.parametrize("zone", [None, "UTC", "Europe/Berlin"])
+@pytest.mark.parametrize("dtype", ["arrow", "numpy", "category"])
+def test_isin_with_nanoseconds(dtype: str, zone: str | None) -> None:
+    """Nanoseconds count: the clicked cell's row is found, and only that one."""
+    times = pd.DatetimeIndex([
+        "2024-10-27 00:30:00.000000007",
+        "2024-10-27 00:30:00.000000008",
+        "2024-07-01 12:00:00",
+        None,
+    ]).as_unit("ns")
+    if zone is not None:
+        times = times.tz_localize("UTC").tz_convert(zone)
+    column = pd.Series(times)
+    if dtype == "arrow":
+        column = column.astype(pd.ArrowDtype(pa.timestamp("ns", zone)))
+    elif dtype == "category":
+        column = column.astype("category")
+    data = pd.DataFrame({"t": column})
+    texts = [str(t) for t in times[:3]]
+    zoned = "" if zone is None else ", utc=True"
+    for values, kept in ((texts[:1], [0]), ([texts[2], texts[1]], [1, 2]), (texts[2:], [2])):
+        for invert in (False, True):
+            params = rows.FilterIsIn.Params(
+                column="t", values=values, value_type="timestamp", invert=invert
+            )
+            expected = [i for i in range(4) if (i in kept) != invert]
+            result = rows.FilterIsIn.apply(params, data)
+            assert list(result.index) == expected
+            text = rows.FilterIsIn.to_code(params, ["df"], "df")
+            items = ", ".join(f'pd.Timestamp("{v}")' for v in values)
+            code = f"[{items}]" if kept == [2] else f"pd.to_datetime([{items}]{zoned})"
+            assert text == f'df = df[{"~" if invert else ""}df["t"].isin({code})]'
+            namespace: dict = {"df": data, "pd": pd}
+            exec(text, namespace)
+            assert list(namespace["df"].index) == expected
+            parsed = parser.parse(text, default_ops(), inputs=["df"])
+            assert parsed.records == [rows.FilterIsIn.record(params)]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        'df["t"].isin([pd.Timestamp("2024-03-01 00:00:00.000000007")])',  # up to 2.24: cut
+        'df["t"].isin(pd.to_datetime([pd.Timestamp("2024-03-01 00:00:00")]))',
+        'df["t"].isin(pd.to_datetime([pd.Timestamp("2024-03-01 00:00:00.000000007")], utc=True))',
+        'df["t"].isin(pd.to_datetime(days))',
+    ],
+)
+def test_other_isin_code_with_timestamps_stays_custom_code(code: str) -> None:
+    parsed = parser.parse(f"df = df[{code}]", default_ops(), inputs=["df"])
+    assert [r.op_id for r in parsed.records] == ["custom_code"]
+
+
 def test_values_are_normalized() -> None:
     params = rows.FilterCompare.Params(
         column="t", value="2024-03-01T10:00+01:00", value_type="timestamp"

@@ -368,3 +368,65 @@ def test_message_sent_while_a_resume_fails_goes_to_the_fresh_session(
     assert [e.text for e in by_id[old.id].entries if e.kind == "user"] == ["hello"]
     (fresh,) = [c for c in records if c.id != old.id]
     assert [e.text for e in fresh.entries if e.kind == "user"] == ["recall"]
+
+
+def test_message_sent_while_the_agent_answers_a_resume(
+    make_window, qtbot, tmp_path: pathlib.Path
+) -> None:
+    window = make_window(store_settings(tmp_path, FAKE_AGENT_DELAY="0.5"))
+    dock = chat_dock(window)
+    controller = dock.controller
+    with_data(window, tmp_path)
+    send(dock, "hello")
+    wait_idle(qtbot, dock)
+    session = controller.session_id
+    controller.new_chat()
+    (old,) = controller.conversations()
+    controller.open_conversation(old)
+    assert controller.phase == "connected"  # the agent has not answered yet
+    send(dock, "recall")
+    wait_text(qtbot, dock, "RECALL: hello")  # once: the earlier session answers
+    wait_idle(qtbot, dock)
+    assert controller.session_id == session
+    send(dock, "recall again")
+    qtbot.waitUntil(lambda: transcript(dock).count("RECALL: hello") == 2, timeout=TIMEOUT)
+    wait_idle(qtbot, dock)
+
+
+def test_messages_sent_while_a_session_starts_go_to_that_session(
+    make_window, qtbot, tmp_path: pathlib.Path
+) -> None:
+    window = make_window(store_settings(tmp_path, FAKE_AGENT_DELAY="0.5"))
+    dock = chat_dock(window)
+    with_data(window, tmp_path)
+    dock.controller.start()
+    qtbot.waitUntil(lambda: dock.controller.phase == "connected", timeout=TIMEOUT)
+    send(dock, "recall")
+    wait_text(qtbot, dock, "RECALL: recall")
+    wait_idle(qtbot, dock)
+    assert len(agent_sessions(tmp_path / "agent-sessions.json") or {}) == 1
+
+
+@pytest.mark.parametrize("clear", [False, True])
+def test_a_new_chat_does_not_wait_for_a_resume_it_left(
+    make_window, qtbot, tmp_path: pathlib.Path, *, clear: bool
+) -> None:
+    window = make_window(store_settings(tmp_path, FAKE_AGENT_DELAY="0.5"))
+    dock = chat_dock(window)
+    controller = dock.controller
+    with_data(window, tmp_path)
+    send(dock, "hello")
+    wait_idle(qtbot, dock)
+    session = controller.session_id
+    controller.new_chat()
+    controller.open_conversation(controller.conversations()[0])
+    if clear:  # the message waits for the resume of a conversation that is deleted
+        send(dock, "recall")
+        controller.confirm_clear = lambda _count: True
+        assert controller.clear_history()
+    else:
+        controller.new_chat()
+        send(dock, "recall")
+    wait_text(qtbot, dock, "RECALL: recall")
+    wait_idle(qtbot, dock)
+    assert controller.session_id != session

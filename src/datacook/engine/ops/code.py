@@ -2,6 +2,7 @@
 
 import ast
 import io
+import sys
 from typing import TYPE_CHECKING, Any
 lazy import tokenize
 
@@ -159,7 +160,13 @@ class CustomCode(base.Op):
         # a new frame object (sharing data, copy-on-write) so in-place edits like
         # `df["c"] = 1` cannot modify the parent's cached frame
         namespace: dict[str, Any] = {"pd": pd, "np": np, VAR: inputs[0].copy(deep=False)}
-        exec(code, namespace)
+        # the built-in `exit` / `quit` close stdin too, which the MCP server reads from
+        namespace |= {"exit": sys.exit, "quit": sys.exit}
+        try:
+            exec(code, namespace)
+        except SystemExit as e:  # a script's way to stop: it must not end the app
+            reason = "" if e.code is None else f": {e.code}"
+            raise base.OpError(f"the code called exit(){reason}") from e
         result = namespace.get(VAR)
         if not isinstance(result, pd.DataFrame):
             msg = f"custom code must leave a DataFrame in {VAR!r}, got {type(result).__name__}"

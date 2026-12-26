@@ -145,6 +145,15 @@ class Op:
         return None
 
     @classmethod
+    def value_columns(cls, field: str, values: Mapping[str, Any]) -> Sequence[str] | None:
+        """The columns the value in the param `field` is compared with or written to.
+
+        `values`: the other params as the form shows them. Empty: all columns; None: `field`
+        is no such value. The form reads what is typed for text columns as text (`10115`).
+        """
+        return None
+
+    @classmethod
     def upgrade_params(cls, params: Mapping[str, Any]) -> Mapping[str, Any]:
         """The params of a step in a project or recipe file, as this version takes them.
 

@@ -1704,7 +1704,7 @@ msgid "Discard changes?"
 msgstr ""
 
 #: datacook/app/docks/params.py:262
-msgid "Discard the options you set and go back to the operations?"
+msgid "Discard the options you set? The step is not applied yet."
 msgstr ""
 
 #: datacook/app/docks/params.py:264

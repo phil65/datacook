@@ -1,5 +1,6 @@
 """WP D docks: schema / column profile, messages / log, and the language switch."""
 
+import decimal
 import json
 import logging
 import threading
@@ -8,6 +9,7 @@ from typing import TYPE_CHECKING
 import pandas as pd
 from prettyqt.custom_widgets.pydanticform import PydanticForm
 from prettyqt.qt import QtCore, QtWidgets
+import pyarrow as pa
 from pydantic import BaseModel, Field
 import pytest
 
@@ -128,6 +130,30 @@ def test_schema_follows_display_slot(qtbot, app, fake, schema_widget) -> None:
     assert schema_widget.table.model() is schema_widget.models["node"]
     _wait_drained(qtbot, app, lambda: schema_widget.profile.value_labels["Rows"].text() == "4")
     app.preview.slot.clear()
+
+
+@pytest.mark.parametrize(
+    ("dtype", "numbers", "mean"),
+    [
+        (pa.decimal128(10, 0), ["1", "2", "2", None], "1.66667"),
+        (pa.decimal128(10, 2), ["0.01", "0.02"], "0.015"),
+        (pa.decimal128(10, 2), [None], None),
+    ],
+)
+def test_mean_of_decimal_columns_is_not_rounded(
+    qtbot, app, fake, schema_widget, dtype: pa.DataType, numbers: list[str | None], mean: str | None
+) -> None:
+    values = [None if n is None else decimal.Decimal(n) for n in numbers]
+    column = pd.Series(pd.array(values, dtype=pd.ArrowDtype(dtype)))
+    schema_widget.show()
+    app.state.current = _root(app, fake, pd.DataFrame({"n": column}))
+    app.state.column = "n"
+    labels = schema_widget.profile.value_labels
+    _wait_drained(qtbot, app, lambda: labels["Rows"].text() == str(len(values)))
+    if mean is None:
+        assert not any(c.isdigit() for c in labels["Mean"].text())
+    else:
+        assert float(labels["Mean"].text()) == pytest.approx(float(mean), abs=1e-4)
 
 
 def test_hidden_category_model_stops_scanning(qtbot, app, fake, schema_widget, monkeypatch) -> None:

@@ -611,6 +611,11 @@ _VALUE_FIELDS = ("values", "value", "left", "right")
 """Param names holding typed values (`TypedValues`)."""
 
 
+def _compared_column(field: str, values: Mapping[str, Any]) -> list[str] | None:
+    """`Op.value_columns` of the filters that compare one column."""
+    return [column] if field in _VALUE_FIELDS and (column := values.get("column")) else None
+
+
 def _column_field() -> Any:
     return Field(title=N_("Column"), json_schema_extra={"widget": "column"})
 
@@ -646,6 +651,12 @@ def _column_of(node: ast.expr, frame: str) -> str | None:
 
 
 class FilterIsIn(base.Op):
+    """`df[df["x"].isin([1, 2])]`: rows whose value is in a list.
+
+    With nanoseconds: `.isin(pd.to_datetime([pd.Timestamp("..."), ...]))`. For Arrow columns
+    pandas makes an array with microseconds from a plain list, which cuts them.
+    """
+
     id = "filter_isin"
     title = _("Filter by values")
     description = _("Keep the rows whose value in a column is one of the given values.")
@@ -659,12 +670,25 @@ class FilterIsIn(base.Op):
         value_type: scalars.ValueType = scalars.value_type_field()
 
     @classmethod
+    def _to_datetime(cls, params: Params) -> dict[str, Any] | None:
+        """The keywords of `pd.to_datetime` for values with nanoseconds, else None."""
+        if params.value_type != "timestamp":
+            return None
+        stamps = [pd.Timestamp(str(v)) for v in params.values]
+        zoned = {s.tzinfo is not None for s in stamps}
+        if len(zoned) > 1 or not any(s.nanosecond for s in stamps):
+            return None
+        return {"utc": True} if zoned == {True} else {}
+
+    @classmethod
     def imports_for(cls, params: Params) -> tuple[str, ...]:
         return (*cls.imports, *scalars.imports(params.value_type))
 
     @classmethod
     def _mask(cls, params: Params, frame: Frame) -> pd.Series:
-        values = [scalars.python_value(v, params.value_type) for v in params.values]
+        values: Any = [scalars.python_value(v, params.value_type) for v in params.values]
+        if (kwargs := cls._to_datetime(params)) is not None:
+            values = pd.to_datetime(values, **kwargs)
         mask = frame[params.column].isin(values)
         return ~mask if params.invert else mask
 
@@ -680,12 +704,14 @@ class FilterIsIn(base.Op):
     @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
         frame = inputs[0]
-        values = ", ".join(scalars.code(v, params.value_type) for v in params.values)
-        mask = f"{frame}[{base.literal(params.column)}].isin([{values}])"
+        values = f"[{', '.join(scalars.code(v, params.value_type) for v in params.values)}]"
+        if (kwargs := cls._to_datetime(params)) is not None:
+            values = f"pd.to_datetime({values}{', utc=True' if kwargs else ''})"
+        mask = f"{frame}[{base.literal(params.column)}].isin({values})"
         return f"{output} = {frame}[{'~' if params.invert else ''}{mask}]"
 
     @classmethod
-    def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:
+    def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:  # noqa: PLR0911
         assign = base.assignment(stmt)
         if assign is None:
             return None
@@ -705,15 +731,29 @@ class FilterIsIn(base.Op):
             and mask.func.attr == "isin"
             and (column := _column_of(mask.func.value, frame)) is not None
             and len(mask.args) == 1
-            and isinstance(mask.args[0], (ast.List, ast.Tuple))
             and not mask.keywords
         ):
             return None
+        items, to_datetime = mask.args[0], None
+        if (
+            isinstance(items, ast.Call)
+            and base.dotted_name(items.func) == "pd.to_datetime"
+            and len(items.args) == 1
+        ):
+            try:
+                to_datetime = {str(kw.arg): base.literal_value(kw.value) for kw in items.keywords}
+            except ValueError:
+                return None
+            items = items.args[0]
+        if not isinstance(items, (ast.List, ast.Tuple)):
+            return None
         try:
-            values, value_type = scalars.from_nodes(mask.args[0].elts)
+            values, value_type = scalars.from_nodes(items.elts)
         except ValueError:
             return None
         params = cls.Params(column=column, values=values, invert=invert, value_type=value_type)
+        if cls._to_datetime(params) != to_datetime:
+            return None  # a plain list with nanoseconds: other rows than the step's
         return base.Match(params, (frame,), output)
 
 
@@ -772,6 +812,10 @@ class FilterCompare(base.Op):
         )
         value: scalars.Scalar = Field(title=N_("Value"))
         value_type: scalars.ValueType = scalars.value_type_field()
+
+    @classmethod
+    def value_columns(cls, field: str, values: Mapping[str, Any]) -> Sequence[str] | None:
+        return _compared_column(field, values)
 
     @classmethod
     def imports_for(cls, params: Params) -> tuple[str, ...]:
@@ -860,6 +904,10 @@ class FilterBetween(base.Op):
             },
         )
         value_type: scalars.ValueType = scalars.value_type_field()
+
+    @classmethod
+    def value_columns(cls, field: str, values: Mapping[str, Any]) -> Sequence[str] | None:
+        return _compared_column(field, values)
 
     @classmethod
     def imports_for(cls, params: Params) -> tuple[str, ...]:

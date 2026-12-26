@@ -5,8 +5,11 @@ calling worker thread. Tree changes go through the backend:
 
 - `call(fn)` runs `fn` where the tree may be changed: the headless backend runs it right
   away, the app's backend on the GUI thread (the tool's worker thread waits).
-- `commit(applied, label)` (inside `call`): the batch's edits ran and their results were
-  checked. Headless: nothing to do; the app puts them on its undo stack as one step.
+- `begin(applied, label)` (inside `call`): the batch's edits ran, now its steps compute.
+- `commit(applied, label)` (inside `call`): their results were checked. Headless: nothing to
+  do; the app puts the edits on its undo stack as one step.
+- `discard(applied)` (inside `call`): a step failed, take the edits back. The app keeps them
+  (returns False) if the user already works with them.
 - `selection()`: the user's current step and column in the app (headless: none).
 - `follow(node_id)`: the agent's last added step becomes the current one (the app selects
   it only while the user looks at that line of steps).
@@ -23,7 +26,7 @@ import threading
 from typing import TYPE_CHECKING
 lazy import pathlib
 
-from datacook.engine import project, trust
+from datacook.engine import edits, project, trust
 lazy from datacook.app.settings import AppSettings
 lazy from datacook.core.application import DATA_DIR
 lazy from datacook.engine.plots import image
@@ -78,6 +81,14 @@ class Backend:
     def post(self, fn: Callable[[], object]) -> None:
         """Run `fn` on the mutation thread without waiting (fallback revert on timeout)."""
         self.call(fn)
+
+    def begin(self, applied: Sequence[Edit], label: str) -> None:
+        """Inside `call`: the edits ran; `commit` or `discard` follows."""
+
+    def discard(self, applied: Sequence[Edit]) -> bool:
+        """Inside `call`: revert the applied edits; False if they have to stay."""
+        edits.revert_all(self.session, applied)
+        return True
 
     def commit(self, applied: Sequence[Edit], label: str) -> None:
         """Inside `call`: keep the applied edits (the app: one undo step)."""

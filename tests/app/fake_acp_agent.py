@@ -22,6 +22,7 @@ tools are called over the in-app HTTP server), `none` (no MCP servers at all).
 `FAKE_AGENT_RESUME=0`: `session/resume` is "method not found" (an agent that cannot resume);
 `session/list` then lists nothing (also with `FAKE_AGENT_LIST=0`: like a v1 agent through
 the compat layer). `session/delete` is advertised and deletes from the store.
+`FAKE_AGENT_DELAY` (env): seconds until `session/new` and `session/resume` answer.
 `FAKE_AGENT_V1_COMPAT` (env, JSON): sent as `initialize`'s `_meta["aclientp/v1Compat"]`, as
 `aclientp.wrap_v1_compat` annotates a v1 agent (e.g. `{"load": false, "resume": false,
 "list": false}`: an agent that says up front it cannot resume or list).
@@ -83,6 +84,7 @@ NEEDS_AUTH = os.environ.get("FAKE_AGENT_AUTH") == "1"
 STORE = os.environ.get("FAKE_AGENT_STORE")
 RESUME = os.environ.get("FAKE_AGENT_RESUME", "1") == "1"
 V1_COMPAT = json.loads(os.environ.get("FAKE_AGENT_V1_COMPAT", "null"))
+DELAY = float(os.environ.get("FAKE_AGENT_DELAY", "0"))
 LIST = os.environ.get("FAKE_AGENT_LIST", "1") == "1"
 STEPS = json.loads(os.environ.get("FAKE_AGENT_STEPS", "null")) or [
     {"op": "filter_rows", "params": {"expr": "units > 1"}, "name": "Big orders"},
@@ -137,6 +139,7 @@ class FakeAgent(Agent):
     async def new_session(self, params: Any) -> NewSessionResponse:
         if not self.logged_in:
             raise RequestError.auth_required({"message": "Log in to Fake agent first."})
+        await asyncio.sleep(DELAY)
         self.servers = list(params.mcp_servers) if params.mcp_servers else []
         self.session = f"fake-session-{uuid.uuid4().hex[:8]}"
         _save_session(self.session, {"cwd": params.cwd, "prompts": []})
@@ -148,6 +151,7 @@ class FakeAgent(Agent):
             raise RequestError.method_not_found("session/resume")
         if params.session_id not in _load_store():
             raise RequestError.session_not_found(params.session_id)
+        await asyncio.sleep(DELAY)
         self.servers = list(params.mcp_servers) if params.mcp_servers else []
         self.session = params.session_id
         commands = [Command(name="summary", description="Summarize the table")]

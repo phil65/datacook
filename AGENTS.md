@@ -137,7 +137,8 @@ feature without a row saying where it went or which owner decision dropped it. O
 - `src/datacook/mcp/` (extra `mcp`, fastmcp 4.x; Qt-free): the MCP server. `tools.py` = the
   tools (`find_ops`, `describe_op`, `open`, `batch`, `preview`, `inspect`, `tree`, `code`,
   `save`; outputs bounded by its `MAX_*` constants, English texts via `LazyText.msgid`;
-  `Tools.execute` / `execute_edits`: the all-or-nothing core every change goes through),
+  `Tools.execute` / `execute_edits`: the all-or-nothing core every change goes through; steps
+  of a failing batch that the user changed meanwhile stay: `Backend.discard`),
   `recipetools.py` (`recipes`, `save_recipe`, `apply_recipe`: library from
   `Backend.recipe_library()`, required columns checked first, code steps only if the user
   approved them (`Backend.approved`; `--trust-project-code` does not cover recipes) and
@@ -279,6 +280,8 @@ Docs: `documentation.yml` -> GitHub Pages.
   columns imply them) and `Op.column_menu` decide where an op appears in a column's
   "Transform" menu (`ops.base.column_target`); `ops.base.field_kinds(op, field)` gives the
   kinds per column param, and the form lists columns of other kinds disabled.
+  `Op.value_columns` names the columns a value field (`bool | int | float | str`) belongs
+  to: what is typed for text columns is text (`ValueEditor`, `app/widgets/valueeditors.py`).
   Form hints (prettyqt's `PydanticForm`, >= 1.75; DataCook adds no names of its own besides
   its `widget`s, `app/widgets/paramsform.py`): `"choices": [[value, label], ...]` (+
   `"editable": True`), `"none_text"` (`int | None` spin box, its minimum is `None`: `ge=1`

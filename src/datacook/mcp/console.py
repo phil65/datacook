@@ -139,7 +139,11 @@ def execution_result(execution: Execution) -> tuple[dict[str, Any], list[ImageCo
     if execution.execution_count is not None:
         out["cell"] = execution.execution_count
     if not execution.started and execution.status is None:
-        out["status"] = "not started (the console was busy); nothing ran"
+        out["status"] = (
+            "not started (the console was busy); nothing ran"
+            if execution.msg_id is None
+            else "not started yet (the console does not react); it may still run"
+        )
         return out, []
     out["status"] = execution.status or "still running (did not stop after the interrupt)"
     if execution.timed_out:

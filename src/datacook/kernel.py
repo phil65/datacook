@@ -232,6 +232,8 @@ class HeadlessKernel:
         self._manager: Any = None
         self._client: Any = None
         self._dir: pathlib.Path | None = None
+        self._unfinished: Execution | None = None
+        """A request that timed out and may still run (guarded by `_lock`)."""
 
     @property
     def running(self) -> bool:
@@ -276,6 +278,7 @@ class HeadlessKernel:
             raise
         with self._state:
             self._manager, self._client, self._dir = manager, client, directory
+        self._unfinished = None
         self.log.clear()
         return client
 
@@ -305,36 +308,64 @@ class HeadlessKernel:
     def run(
         self, code: str, timeout: float = 30, *, silent: bool = False, grace: float = 5
     ) -> Execution:
-        """Execute `code`; after `timeout` seconds interrupt it (and wait `grace` more)."""
+        """Execute `code`; after `timeout` seconds interrupt it (and wait `grace` more).
+
+        While an earlier request still runs, `code` is not sent: the kernel would run it
+        later. If that one does not end in time, the result has no `msg_id`: nothing ran.
+        """
         if not self._lock.acquire(timeout=timeout):
             raise KernelBusy("the console is busy with another request")
         try:
             client = self.start()
             execution = Execution(code)
-            execution.msg_id = client.execute(code, silent=silent, store_history=not silent)
             deadline = time.monotonic() + timeout
-            check = time.monotonic() + self.LIVENESS
-            interrupted = False
-            while not execution.done:
-                now = time.monotonic()
-                if now >= check:
-                    check = now + self.LIVENESS
-                    if not self._alive():
-                        self._lost(execution)
-                        return execution
-                if now >= deadline:
-                    if interrupted:
-                        break  # the kernel does not react: console_restart helps
-                    interrupted = True
-                    execution.timed_out = True
-                    self.interrupt()
-                    deadline = now + grace
-                    continue
-                self._pump(client, execution, min(deadline - now, 0.2))
+            ended = self._end_previous(client, deadline, grace)
+            if not self.running:
+                self._lost(execution)
+                return execution
+            if not ended or time.monotonic() >= deadline:
+                execution.timed_out = True
+                return execution
+            execution.msg_id = client.execute(code, silent=silent, store_history=not silent)
+            self._wait(client, execution, deadline, grace)
+            if not self.running:  # lost
+                return execution
+            if not execution.done:  # the kernel does not react: console_restart helps
+                self._unfinished = execution
             self._drain(client, execution)
             return execution
         finally:
             self._lock.release()
+
+    def _wait(
+        self, client: Any, execution: Execution, deadline: float, grace: float | None
+    ) -> None:
+        """Until the request is done or `deadline`; then interrupt it and wait `grace` more."""
+        check = time.monotonic() + self.LIVENESS
+        while not execution.done:
+            now = time.monotonic()
+            if now >= check:
+                check = now + self.LIVENESS
+                if not self._alive():
+                    self._lost(execution)
+                    return
+            if now >= deadline:
+                if grace is None:
+                    return
+                execution.timed_out = True
+                self.interrupt()
+                deadline, grace = now + grace, None
+                continue
+            self._pump(client, execution, min(deadline - now, 0.2))
+
+    def _end_previous(self, client: Any, deadline: float, grace: float | None) -> bool:
+        """Wait for a request that timed out before; False if it still runs."""
+        if (previous := self._unfinished) is None:
+            return True
+        self._wait(client, previous, deadline, grace)
+        if previous.done:
+            self._unfinished = None
+        return previous.done
 
     def _lost(self, execution: Execution) -> None:
         execution.reply({"status": "error"})
@@ -351,8 +382,12 @@ class HeadlessKernel:
             raise KernelBusy("the console is busy with another request")
         try:
             client = self.start()
-            msg_id = client.execute("", silent=True, user_expressions={"x": expression})
             deadline = time.monotonic() + timeout
+            if not self._end_previous(client, deadline, None):
+                raise KernelBusy("the console is busy with another request")
+            if not self.running:
+                raise KernelBusy("the console process ended")
+            msg_id = client.execute("", silent=True, user_expressions={"x": expression})
             while time.monotonic() < deadline:
                 if not self._alive():
                     raise KernelBusy("the console process ended")
@@ -362,6 +397,7 @@ class HeadlessKernel:
                     continue
                 if msg["parent_header"].get("msg_id") == msg_id:
                     return msg["content"]
+            self._unfinished = Execution("", msg_id)
             raise KernelBusy("the console did not answer in time")
         finally:
             self._lock.release()

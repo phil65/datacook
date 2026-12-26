@@ -18,6 +18,7 @@
   `isVisible()`, so `install()` follows the dock's `visibilityChanged`.
 """
 
+import dataclasses
 import functools
 import logging
 from typing import TYPE_CHECKING, Any
@@ -29,6 +30,7 @@ from prettyqt.qt import QtCore, QtWidgets
 
 from datacook import i18n
 from datacook.app.uimodules import DockSpec
+from datacook.engine import frames
 from datacook.i18n import N_, _
 
 
@@ -71,8 +73,14 @@ CUTEPANDAS_LABELS = (
 
 
 def _describe(source: FrameSource, position: int) -> tuple[ColumnInfo, ColumnStats]:
-    """View pool: statistics of one column (reads the frame only)."""
-    return source.columns[position], source.describe(position, top=TOP_VALUES)
+    """View pool: statistics of one column (reads the frame only).
+
+    prettyqt takes the mean of a decimal column from Arrow, which rounds it.
+    """
+    info, stats = source.columns[position], source.describe(position, top=TOP_VALUES)
+    if stats.mean is not None and info.dtype.startswith("decimal"):
+        stats = dataclasses.replace(stats, mean=frames.float_mean(source.native, position))
+    return info, stats
 
 
 class SchemaWidget(QtWidgets.QWidget):

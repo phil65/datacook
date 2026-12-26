@@ -56,6 +56,13 @@ def kind_of_dtype(dtype: str) -> DtypeKind:
 class Column:
     name: str
     dtype: str
+    category_dtype: str | None = None
+    """The dtype of a categorical column's categories."""
+
+    @property
+    def value_kind(self) -> DtypeKind:
+        """The kind of the values: of a categorical column the kind of its categories."""
+        return kind_of_dtype(self.category_dtype or self.dtype)
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,9 +97,20 @@ def to_arrow_dtypes(frame: Frame) -> Frame:
     return frame.convert_dtypes(dtype_backend="pyarrow")
 
 
+def _category_dtype(dtype: Any) -> str | None:
+    if isinstance(dtype, pd.CategoricalDtype):
+        return None if dtype.categories is None else str(dtype.categories.dtype)
+    if isinstance(dtype, pd.ArrowDtype) and pa.types.is_dictionary(dtype.pyarrow_dtype):
+        return str(dtype.pyarrow_dtype.value_type)
+    return None
+
+
 def summary(frame: Frame, buffers_: dict[int, int] | None = None) -> FrameSummary:
     """Shape, schema and size; pass `buffers(frame)` if already measured."""
-    cols = tuple(Column(str(name), str(dtype)) for name, dtype in frame.dtypes.items())
+    cols = tuple(
+        Column(str(name), str(dtype), _category_dtype(dtype))
+        for name, dtype in frame.dtypes.items()
+    )
     size = nbytes(frame) if buffers_ is None else int(sum(buffers_.values()))
     return FrameSummary(n_rows=len(frame), columns=cols, nbytes=size)
 
@@ -681,6 +699,12 @@ def profile(
         if "true" in stats:
             stats["true"] = int(series.dropna().astype(bool).sum())
     return result, max_rows
+
+
+def float_mean(frame: Frame, position: int) -> float | None:
+    """The mean of a numeric column as a float (Arrow rounds that of a decimal column)."""
+    mean = frame.iloc[:, position].astype("double[pyarrow]").mean()
+    return None if pd.isna(mean) else float(mean)
 
 
 def column_profile(frame: Frame, column: str, top: int = 5) -> dict[str, Any]:

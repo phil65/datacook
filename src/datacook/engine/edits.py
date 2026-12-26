@@ -149,6 +149,10 @@ class RemoveSubtree:
     node_id: str
     _snapshot: tuple[Node, ...] = field(default=(), init=False, repr=False)
 
+    def removed(self) -> set[str]:
+        """The ids of the steps `apply` removed."""
+        return {node.id for node in self._snapshot}
+
     def apply(self, tree: Tree) -> None:
         if tree.get(self.node_id) is None:
             raise KeyError(self.node_id)

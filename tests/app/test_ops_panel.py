@@ -15,6 +15,7 @@ import pytest
 
 from datacook import i18n
 from datacook.app.actions import CATEGORY_ORDER, RECENT_LIMIT
+from datacook.app.controllers.project import ProjectController
 from datacook.app.docks.dataview import DataView
 from datacook.app.docks.params import ParamsPanel
 from datacook.app.docks.schema import SchemaWidget
@@ -344,6 +345,59 @@ def test_back_link_discards_and_asks_only_if_changed(
     asked.clear()
     assert panel.back()
     assert asked == []
+
+
+def test_a_changed_form_is_not_dropped_without_asking(
+    app: AppController, fake: FakeSession, window: MainWindow
+) -> None:
+    """Another operation, an edit, New, Open and closing the window ask like the back link."""
+    root = _root(app, fake)
+    other = app.commands.add_node(rows.Head.record(n=1), [root])
+    drain(app)
+    app.commands.set_clean()  # nothing but the form is unsaved
+    panel = _panel(window)
+    project = ProjectController(app, window)
+    project.ask_save_changes = lambda: pytest.fail("nothing to save")
+    asked: list[bool] = []
+    answer = [False]
+
+    def confirm() -> bool:
+        asked.append(True)
+        return answer[0]
+
+    panel.confirm_back = confirm
+    leave = {
+        "operation": lambda: app.preview.start_add(rows.Tail.id, [root]).op_id == rows.Tail.id,
+        "edit": lambda: app.preview.start_edit(other).target == other,
+        "new": project.new,
+        "close": project.close_requested,
+    }
+    for name in ("operation", "edit", "close", "new"):  # the last one empties the session
+        app.preview.start_add(rows.Head.id, [root])
+        asked.clear()
+        answer[0] = False
+        assert panel.form is not None
+        panel.form.get_editor("n").setValue(3)  # ty: ignore[unresolved-attribute]
+        assert not leave[name]()
+        assert app.preview.spec is not None
+        assert app.preview.spec.op_id == rows.Head.id
+        assert panel.form.get_raw_value()["n"] == 3
+        answer[0] = True
+        assert leave[name]()
+        assert asked == [True, True]
+        app.preview.cancel()
+    # an unchanged form, and one that was just applied, are no question
+    root = _root(app, fake)
+    asked.clear()
+    app.preview.start_add(rows.Head.id, [root])
+    app.preview.start_add(rows.Head.id, [root])
+    assert panel.form is not None
+    panel.form.get_editor("n").setValue(3)  # ty: ignore[unresolved-attribute]
+    assert panel.apply() is not None
+    assert app.preview.committing
+    app.preview.start_add(rows.Head.id, [root])
+    assert asked == []
+    app.preview.cancel()
 
 
 # --- recently used -----------------------------------------------------------------------

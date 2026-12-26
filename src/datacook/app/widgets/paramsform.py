@@ -7,6 +7,9 @@ Adds DataCook's editors on top of `prettyqt.custom_widgets.PydanticForm`:
 - `"widget": "nullable_json"`: line edit returning `None` when empty, else JSON-decoded
   value (or plain string fallback); also for required values where empty must not count
   as `""` (fill missing values: `""` is typed as JSON).
+- values that may be a number, true / false or text (`bool | int | float | str`, e.g. the value
+  of a filter): `ValueEditor`; what is typed for a text column is text (`Op.value_columns`).
+- decimal numbers: `FloatEditor`, a spin box that keeps every digit.
 - `"widget": "file_columns"`: comma-separated text input that upgrades to a checkable
   column list once a binary file's schema has been probed (empty selection -> `None`).
 - `"widget": "excel_sheet"`: the `choices` combo box, whose choices the reader dialog
@@ -27,8 +30,9 @@ user changed it, or after `reveal_errors()`, Apply pressed; `get_errors()` alway
 of them, Apply stays disabled, `visible_errors()` the shown ones).
 """
 
+import dataclasses
 import typing
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 lazy import json
 
 from prettyqt import widgets
@@ -36,7 +40,6 @@ from prettyqt.custom_widgets.pydanticform import (
     ChoiceEditor,
     CollapsibleSection,
     FieldSpec,
-    OptionalEditor,
     PydanticForm,
     StringListEditor,
 )
@@ -48,6 +51,12 @@ from datacook.app.widgets.columnchooser import (
     ColumnMapEditor,
     ColumnsChooser,
     FileEdit,
+)
+from datacook.app.widgets.valueeditors import (
+    FLOAT_DECIMALS,
+    ValueEditor,
+    exact_editor,
+    inner_editor,
 )
 from datacook.i18n import N_
 lazy from datacook.engine.ops.sources import vega_catalog
@@ -341,8 +350,14 @@ class ParamsForm(PydanticForm):
         translate: Callable[[str], str] | None = None,
         parent: QtWidgets.QWidget | None = None,
         defer_errors: bool = False,
+        text_value: Callable[[str, Mapping[str, Any]], bool] | None = None,
         **kwargs: Any,
     ):
+        """`text_value(field, values)`: whether what is typed in `field` is always text.
+
+        `values`: the raw values of the fields with other editors than `ValueEditor`.
+        """
+        self._text_value = text_value
         super().__init__(
             model,
             debounce_ms=debounce_ms,
@@ -413,10 +428,23 @@ class ParamsForm(PydanticForm):
             return ChoiceEditor([(item.name, item.name) for item in vega_catalog()], editable=True)
         return super().create_editor(spec)
 
+    def _create_plain_editor(self, spec: FieldSpec, widget_name: str | None) -> QtWidgets.QWidget:
+        # `gt` / `lt` are one unit of the last decimal place away from the limit
+        spec = dataclasses.replace(spec, hints={**spec.hints, "decimals": FLOAT_DECIMALS})
+        editor = super()._create_plain_editor(spec, widget_name)
+        return exact_editor(editor, lambda: self._is_text_value(spec.name))
+
+    def _is_text_value(self, name: str) -> bool:
+        if self._text_value is None:
+            return False
+        editors = {
+            n: e for n, e in self._editors.items() if not isinstance(inner_editor(e), ValueEditor)
+        }
+        return self._text_value(name, {n: cast("Any", e).get_value() for n, e in editors.items()})
+
     def _apply_texts(self, spec: FieldSpec) -> None:
         super()._apply_texts(spec)
-        editor = self._editors[spec.name]
-        inner = editor.editor if isinstance(editor, OptionalEditor) else editor
+        inner = inner_editor(self._editors[spec.name])
         if isinstance(inner, (HeaderRowEditor, SheetEditor)):
             inner.retranslate(self._tr)
         elif isinstance(inner, (ColumnChooser, ColumnsChooser, ColumnMapEditor, FileEdit)):

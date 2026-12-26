@@ -10,7 +10,8 @@ Two states (the owner's design, 2026-12-12):
   and starting one shows the reason. Selecting the dock's tab focuses the search field.
 - **edit** (a preview is open): the params form below. "← Operations" goes back: it
   discards the preview, after asking (`confirm_back`) if the form was changed since it
-  opened; Apply and Discard also return to browsing.
+  opened (as another operation or edit, New, Open and Close do:
+  `PreviewController.may_discard`); Apply and Discard also return to browsing.
 
 The form follows `AppState.preview` (design §3 "Edit params with live preview, then commit"):
 
@@ -65,7 +66,7 @@ from datacook.i18n import _
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from prettyqt.qt.QtCore import QAbstractAnimation
 
@@ -114,7 +115,8 @@ class ParamsPanel(QtWidgets.QWidget):
         self._initial: dict[str, object] | None = None
         """The form's raw value when it opened (or was loaded from outside): "changed"."""
         self.confirm_back: Callable[[], bool] = self._confirm_back
-        """Asked before "← Operations" discards a changed form (tests replace it)."""
+        """Asked before a changed form is dropped: "← Operations", another operation or edit,
+        New, Open and Close (tests replace it)."""
 
         self.browser = FilterTree()  # the groups come with `retranslate()`
         self.browser.setObjectName("ops-browser")
@@ -191,14 +193,17 @@ class ParamsPanel(QtWidgets.QWidget):
         app.bridge.nodes_added.connect(self._update_blockers)
         app.bridge.nodes_removed.connect(self._update_blockers)
         app.bridge.structure_reset.connect(self._update_blockers)
-        reader = self.read_params
+        reader, may_discard = self.read_params, self.may_discard
         app.preview.params_reader = reader
+        app.preview.confirm_discard = may_discard
 
-        def forget_reader() -> None:
+        def forget() -> None:
             if app.preview.params_reader is reader:
                 app.preview.params_reader = None
+            if app.preview.confirm_discard is may_discard:
+                app.preview.confirm_discard = None
 
-        self.destroyed.connect(forget_reader)
+        self.destroyed.connect(forget)
         self.retranslate()
         self._update_recent()
         self._on_preview_changed(app.state.preview)
@@ -245,11 +250,15 @@ class ParamsPanel(QtWidgets.QWidget):
         """Whether the form differs from what it showed when it opened."""
         return self.form is not None and self.form.get_raw_value() != self._initial
 
+    def may_discard(self) -> bool:
+        """Whether the form may be dropped: asks if it was changed."""
+        return not self.form_changed() or self.confirm_back()
+
     def back(self) -> bool:
         """Back to browsing ("← Operations"): discard, asking first if the form changed."""
         if self.app.state.preview is None:
             return True
-        if self.form_changed() and not self.confirm_back():
+        if not self.may_discard():
             return False
         self.cancel()
         self.browser.focus_search()
@@ -259,7 +268,7 @@ class ParamsPanel(QtWidgets.QWidget):
         box = QtWidgets.QMessageBox(self)
         box.setIcon(QtWidgets.QMessageBox.Icon.Question)
         box.setWindowTitle(str(_("Discard changes?")))
-        box.setText(str(_("Discard the options you set and go back to the operations?")))
+        box.setText(str(_("Discard the options you set? The step is not applied yet.")))
         discard = box.addButton(str(_("Discard")), QtWidgets.QMessageBox.ButtonRole.DestructiveRole)
         keep = box.addButton(str(_("Keep editing")), QtWidgets.QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(keep)
@@ -336,6 +345,18 @@ class ParamsPanel(QtWidgets.QWidget):
         if summary is None:
             return {}
         return {c.name: frames.kind_of_dtype(c.dtype) for c in summary.columns}
+
+    def _is_text_value(self, field: str, values: Mapping[str, object]) -> bool:
+        """Whether the value `field` is for text columns only: 10115 is text then."""
+        spec, op = self.app.state.preview, self.op
+        if spec is None or op is None or not spec.inputs:
+            return False
+        names = op.value_columns(field, values)
+        summary = self.app.session.summary(spec.inputs[0])
+        if names is None or summary is None:
+            return False
+        kinds = {c.value_kind for c in summary.columns if not names or c.name in names}
+        return kinds == {"text"}
 
     def retranslate(self, _language: object = None) -> None:
         self.apply_button.setText(str(_("Apply")))
@@ -429,6 +450,7 @@ class ParamsPanel(QtWidgets.QWidget):
             widget_factories=factories,
             translate=i18n.translate,
             defer_errors=spec.mode == "add",
+            text_value=self._is_text_value,
         )
         form.setObjectName("params-form")
         form.configure_layout(
