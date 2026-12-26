@@ -147,6 +147,18 @@ def test_upsample_interpolates_numbers_only(variant: str) -> None:
 
 
 @pytest.mark.parametrize("arrow", [True, False])
+def test_upsample_interpolates_by_elapsed_time(arrow: bool) -> None:
+    """The observation at 10.5 s falls between two points on the 5 s grid."""
+    times = pd.Timestamp("2024-01-01") + pd.to_timedelta([0, 10.5, 20], unit="s")
+    data = pd.DataFrame({"t": times, "x": [0, 21, 40]})
+    if arrow:
+        data = data.convert_dtypes(dtype_backend="pyarrow")
+    params = Upsample.Params(time_column="t", rule="5s", method="interpolate")
+    out = Upsample.apply(params, data)
+    assert out["x"].tolist() == pytest.approx([0, 10, 20, 30, 40])
+
+
+@pytest.mark.parametrize("arrow", [True, False])
 def test_dst_options(arrow: bool) -> None:
     """`ambiguous` / `nonexistent` on numpy datetimes and arrow timestamps (via numpy)."""
     naive = pd.Series(pd.to_datetime(["2024-10-27 02:30:00", "2024-03-31 02:30:00"]))

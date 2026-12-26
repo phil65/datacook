@@ -292,7 +292,7 @@ class Upsample(base.Op):
         resampler = indexed.resample(params.rule)
         if params.method != "interpolate":
             return getattr(resampler, params.method)().reset_index()
-        numbers = indexed.select_dtypes("number").resample(params.rule).interpolate()
+        numbers = indexed.select_dtypes("number").resample(params.rule).interpolate(method="time")
         return resampler.asfreq().assign(**numbers).reset_index()
 
     @classmethod
@@ -302,7 +302,7 @@ class Upsample(base.Op):
         indexed = f"{var}.set_index({column})"
         if params.method != "interpolate":
             return f"{output} = {indexed}.resample({rule}).{params.method}().reset_index()"
-        numbers = f'{indexed}.select_dtypes("number").resample({rule}).interpolate()'
+        numbers = f'{indexed}.select_dtypes("number").resample({rule}).interpolate(method="time")'
         return (
             f"{output} = (\n    {indexed}\n    .resample({rule})\n    .asfreq()\n"
             f"    .assign(**{numbers})\n    .reset_index()\n)"
