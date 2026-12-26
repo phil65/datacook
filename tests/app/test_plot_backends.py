@@ -195,6 +195,56 @@ def test_time_axis_labels() -> None:
     assert time_format(t, t, t + 3600) == "06:07:08"
 
 
+@pytest.mark.parametrize(
+    ("low", "high", "ticks"),
+    [
+        (0, 10, ["0", "2.5", "5", "10"]),
+        (123_400, 123_460, ["123400", "123410", "123460"]),
+        (1_000_000, 1_000_500, ["1000000", "1000100", "1000500"]),
+        (0, 2_000_000, ["0", "500000", "2000000"]),
+        (48.13, 48.142, ["48.13", "48.132", "48.1325"]),
+        (-0.004, 0.004, ["-0.002", "0", "0.0025"]),
+        (1_700_000_000, 1_700_000_005, ["1700000001", "1700000002.5"]),
+        (0, 5e12, ["0", "2.5e+12", "5e+12"]),
+        (0, 5e-6, ["0", "2.5e-06", "5e-06"]),
+        (2e18, 2.0001e18, ["2.00002e+18", "2.00004e+18"]),
+    ],
+)
+def test_number_axis_labels(low: float, high: float, ticks: list[str]) -> None:
+    """The labels have all digits of the ticks, also with the rounding errors of their sums."""
+    pytest.importorskip("fastplotlib")
+    from datacook.app.widgets.gpuplotview import number_format
+
+    error = (high - low) * 1e-12
+    assert [number_format(float(text) + error, low, high) for text in ticks] == ticks
+    assert [number_format(float(text) - error, low, high) for text in ticks] == ticks
+
+
+def test_number_axis_labels_without_a_span() -> None:
+    pytest.importorskip("fastplotlib")
+    from datacook.app.widgets.gpuplotview import number_format
+
+    assert number_format(12345.5, 12345.5, 12345.5) == "12345.5"
+    assert number_format(1.0, 0.0, float("inf")) == "1"
+
+
+def test_zoomed_number_axis_has_a_label_per_tick(canvas) -> None:
+    if not hasattr(canvas, "figure"):
+        pytest.skip("fastplotlib only")
+    table = pd.DataFrame({"v": np.arange(200_000) % 7 + 1e6})
+    kind = default_plots()["line"]
+    data = kind.prepare(kind.Params(y=["v"]), PlotSource(table), View(700, 400))
+    canvas.show_data(data, fit=True)
+    canvas.set_ranges((123_400, 123_460), (1e6, 1e6 + 6))
+    canvas.grab_image()
+    axis = canvas.subplot.axes.x
+    step = axis._calculate_tick_step()
+    labels = axis._get_ticks_dict(step)
+    assert len(labels) > 3
+    assert [float(text) for text in labels.values()] == pytest.approx(list(labels))
+    assert axis.min_tick_distance >= 6 * len("123400")  # they do not overlap
+
+
 # --- the dock ------------------------------------------------------------------------------
 
 

@@ -14,8 +14,9 @@ How the layers map to fastplotlib graphics (0.7 has no bar or box graphic):
 - `DensityLayer`, `GroupDensityLayer`, `MatrixLayer`: `ImageGraphic` (viridis, log scale
   for densities; RGBA for groups), scaled and offset onto the data ranges.
 - Category labels: explicit ticks of fastplotlib's rulers; a time x axis: a tick formatter
-  (UTC, like the naive timestamps it shows). Legend and colour bar are Qt widgets over /
-  next to the canvas (fastplotlib 0.7 has neither).
+  (UTC, like the naive timestamps it shows); number axes: another (`number_format`, digits
+  by the visible span). Legend and colour bar are Qt widgets over / next to the canvas
+  (fastplotlib 0.7 has neither).
 
 Positions are float32 on the GPU: every graphic is drawn relative to an origin (the lower
 data bound) and the rulers add it back (`Axes.offset`), else a time axis in epoch seconds
@@ -30,6 +31,7 @@ change; GPU-rendered text does not see the palette by itself.
 """
 
 from datetime import UTC, datetime
+import math
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import cmap as cmap_lib
@@ -65,6 +67,10 @@ top); `fit` keeps the data out of it. More when the labels need it (`_margins`).
 MIN_CANVAS = (100, 80)
 """Least canvas size in logical pixels (see `GpuPlotView.__init__`)."""
 
+TICK_DISTANCE = 40
+"""Least distance of ticks in logical pixels; more on the x axis if the labels are wide."""
+DIGIT_WIDTH = 7
+
 SETTLE_FRAMES = 2
 """Frames after new data (or new margins) that check the rulers' label margins: the labels
 of a frame are laid out while it is drawn, so their size is known in the frame after."""
@@ -95,6 +101,28 @@ def time_format(value: float, low: float, high: float) -> str:
     if span > MINUTE:
         return moment.strftime("%H:%M:%S")
     return moment.strftime("%H:%M:%S.%f")[:-3]
+
+
+def number_format(value: float, low: float, high: float) -> str:
+    """Tick label of a number, with the digits that tell ticks in the visible span apart.
+
+    `123410` and `48.132`, not `1.234e+05` and `48.13` for all of them (pygfx's "0.4g").
+    """
+    span, size = abs(high - low), max(abs(low), abs(high))
+    if not 0 < span < math.inf:
+        return f"{value:.6g}"
+    places = 3 - math.floor(math.log10(span))  # a thousandth of the span: finer than any tick
+    if abs(value) < 10.0**-places:
+        return "0"
+    digits = math.floor(math.log10(size)) + places  # after the first one
+    if size < 1e-4 or (size >= 1e7 and (digits <= 6 or size >= 1e15)):  # noqa: PLR2004
+        mantissa, exponent = f"{value:.{min(digits, 15)}e}".split("e")
+        return f"{_strip_zeros(mantissa)}e{exponent}"
+    return _strip_zeros(f"{value:.{min(max(places, 0), 15)}f}")
+
+
+def _strip_zeros(number: str) -> str:
+    return number.rstrip("0").rstrip(".") if "." in number else number
 
 
 class _ColorBar(QtWidgets.QWidget):
@@ -310,11 +338,24 @@ class GpuPlotView(QtWidgets.QWidget):
                 self._settle = max(self._settle, SETTLE_FRAMES - 1)
             if self._settle > 0:
                 self.canvas.request_draw()
+        self._space_labels()
         state = self._state()
         if state != self._camera_state:
             self._camera_state = state
             if not self._fitting and self._data is not None:
                 self._timer.start()
+
+    def _space_labels(self) -> None:
+        """Room for the labels of the x axis next to each other: they get longer in a zoom."""
+        axis = self.subplot.axes.x
+        if self._data is None or axis.ticks is not None or not callable(axis.tick_format):
+            return
+        (low, high), _y = self.visible_ranges()
+        if not 0 < high - low < math.inf:
+            return
+        step = 10.0 ** math.floor(math.log10((high - low) / 5))  # about that of the ticks
+        label = axis.tick_format(math.ceil(low / step) * step, low, high)
+        axis.min_tick_distance = max(TICK_DISTANCE, DIGIT_WIDTH * (len(label) + 1))
 
     def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:  # noqa: N802
         if watched is self.canvas and event.type() == QtCore.QEvent.Type.Resize:
@@ -383,8 +424,8 @@ class GpuPlotView(QtWidgets.QWidget):
         axes.offset = np.array([-ox, -oy, 0.0])
         axes.x.ticks = None
         axes.y.ticks = None
-        axes.x.tick_format = time_format if data.x_kind == "time" else "0.4g"
-        axes.y.tick_format = time_format if data.y_kind == "time" else "0.4g"
+        axes.x.tick_format = time_format if data.x_kind == "time" else number_format
+        axes.y.tick_format = time_format if data.y_kind == "time" else number_format
         axes.x.label.set_text(data.x_label)
         axes.y.label.set_text(data.y_label)
         if axes.grids:

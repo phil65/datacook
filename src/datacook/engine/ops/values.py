@@ -10,10 +10,12 @@ works on the copy: `ints_to_floats_code()`). Whole numbers keep integer columns 
 
 **Means of decimal columns.** Arrow gives the mean of a `decimal128(p, s)` column that same
 type, rounded to `s` places (1, 2, 2 with 0 places: 2). Ops that take means refuse such a
-column (`check_decimal_mean()`) and name the way out; sums and differences are exact.
+column (`check_decimal_mean()`) and name the way out; sums and differences are exact. Where
+pandas fails on decimals with an Arrow error, `naming_decimals()` says so.
 """
 
 import ast
+import contextlib
 from typing import TYPE_CHECKING, Any, Literal
 lazy import math
 
@@ -28,7 +30,7 @@ from datacook.i18n import N_, _
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Generator, Mapping, Sequence
 
     from datacook.engine.frames import Frame
 
@@ -48,20 +50,47 @@ ENOUGH_PLACES = 15
 """Decimal places from which a rounded mean is as good as that of 64-bit floats."""
 
 
+def _decimal_type(dtype: Any) -> Any:
+    """The Arrow type of a decimal column, else None."""
+    if isinstance(dtype, pd.ArrowDtype) and pa.types.is_decimal(dtype.pyarrow_dtype):
+        return dtype.pyarrow_dtype
+    return None
+
+
+CONVERT_FIRST = "Convert the column to double[pyarrow] first (Change data type)"
+
+
+@contextlib.contextmanager
+def naming_decimals(*inputs: Frame) -> Generator[None]:
+    """Replace an Arrow error by one that names the decimal columns of `inputs`, if any."""
+    try:
+        yield
+    except pa.ArrowException as e:
+        dtypes = [item for frame in inputs for item in frame.dtypes.items()]
+        names = dict.fromkeys(repr(name) for name, t in dtypes if _decimal_type(t) is not None)
+        if not names:
+            raise
+        msg = f"this does not work with decimal columns ({', '.join(names)}). {CONVERT_FIRST}"
+        raise base.OpError(msg) from e
+
+
 def check_decimal_mean(frame: Frame, column: str, func: str) -> None:
     """Refuse a mean (`func`: also what is computed from one) that would be rounded."""
     if func not in ("mean", "zscore", "share", "prod"):
         return
-    dtype = frame.dtypes.get(column)
-    if (
-        isinstance(dtype, pd.ArrowDtype)
-        and pa.types.is_decimal(kind := dtype.pyarrow_dtype)
-        and kind.scale < ENOUGH_PLACES
-    ):
+    kind = _decimal_type(frame.dtypes.get(column))
+    if kind is not None and kind.scale < ENOUGH_PLACES:
         msg = (
             f"{column!r} is {kind}: Arrow computes its {func} with too few decimal places"
-            f" ({kind.scale}). Convert the column to double[pyarrow] first (Change data type)"
+            f" ({kind.scale}). {CONVERT_FIRST}"
         )
+        raise base.OpError(msg)
+
+
+def check_decimal_median(frame: Frame, column: str) -> None:
+    """Refuse to fill a decimal column with its median, a float it cannot hold."""
+    if (kind := _decimal_type(frame.dtypes.get(column))) is not None:
+        msg = f"{column!r} is {kind}: it cannot hold its median, a float. {CONVERT_FIRST}"
         raise base.OpError(msg)
 
 
@@ -77,12 +106,38 @@ def ints_to_floats(frame: Frame, columns: FloatColumns) -> Frame:
     """
     if columns is None:
         return frame
-    part = frame if columns == "all" else frame[columns]
-    return base.assign_columns(frame, part.select_dtypes("integer").mul(1.0))
+    if columns == "all":
+        return set_by_position(frame, numbered(frame).select_dtypes("integer").mul(1.0))
+    base.check_unique(frame, columns)
+    return base.assign_columns(frame, frame[columns].select_dtypes("integer").mul(1.0))
 
 
-FLOATS_CODE = """{out} = {var}.copy(deep=False)
-for name, column in {part}.select_dtypes("integer").items():
+# Every column: by position, two of them may have the same name (joined tables).
+NUMBERED = "{var}.set_axis(range({var}.shape[1]), axis=1)"
+
+
+def numbered(frame: Frame) -> Frame:
+    """`frame` with its columns named by position (`NUMBERED`)."""
+    return frame.set_axis(range(frame.shape[1]), axis=1)
+
+
+def set_by_position(frame: Frame, results: Mapping[Any, pd.Series] | Frame) -> Frame:
+    """`frame` with the columns at the positions that `results` are named by replaced."""
+    out = frame.copy(deep=False)
+    for position, column in results.items():
+        out.isetitem(position, column)
+    return out
+
+
+ALL_FLOATS_LOOP = (
+    f"for i, column in {NUMBERED.format(var='{out}')}"
+    '.select_dtypes("integer").items():\n'
+    "    {out}.isetitem(i, column.mul(1.0))"
+)
+ALL_FLOATS_LOOP_BY_NAME = """for name, column in {out}.select_dtypes("integer").items():
+    {out}[name] = column.mul(1.0)"""
+"""What older versions wrote (the same, but wrong with repeated names); still recognised."""
+FLOATS_LOOP = """for name, column in {out}[{columns}].select_dtypes("integer").items():
     {out}[name] = column.mul(1.0)"""
 
 
@@ -90,12 +145,22 @@ def ints_to_floats_code(var: str, output: str, columns: FloatColumns, code: str)
     """`code` (the op's statement on `output`) after setting `output` to `ints_to_floats()`.
 
     A shallow copy and a loop, not `var.assign(**...)`: `assign` cannot take a column named
-    "self" (`base.SELF`), and with "all" any column may be named so.
+    "self" (`base.SELF`), and with "all" any column may be named so, or two alike.
     """
     if columns is None:
         return code
-    part = output if columns == "all" else f"{output}[{base.literal(columns)}]"
-    return f"{FLOATS_CODE.format(out=output, var=var, part=part)}\n{code}"
+    if columns == "all":
+        loop = ALL_FLOATS_LOOP.format(out=output)
+    else:
+        loop = FLOATS_LOOP.format(out=output, columns=base.literal(columns))
+    return f"{output} = {var}.copy(deep=False)\n{loop}\n{code}"
+
+
+def renew_loop(stmts: Sequence[ast.stmt], old: str, new: str) -> list[ast.stmt]:
+    """`stmts` with the second one as `new` if it is `old` (the code of older versions)."""
+    if len(stmts) < 2 or not base.same_block(stmts[1:2], old):  # noqa: PLR2004
+        return list(stmts)
+    return [stmts[0], *ast.parse(new).body, *stmts[2:]]
 
 
 def match_ints_to_floats(
@@ -150,6 +215,11 @@ def match_ints_to_floats_block(
     ):
         return None
     inputs = (var, *found.inputs[1:])
+    stmts = renew_loop(
+        stmts,
+        ALL_FLOATS_LOOP_BY_NAME.format(out=output),
+        ALL_FLOATS_LOOP.format(out=output),
+    )
     if not base.same_block(stmts, op.to_code(found.params, inputs, found.output)):
         return None
     return base.Match(found.params, inputs, found.output)

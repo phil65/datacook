@@ -405,6 +405,21 @@ def _exact_json(frame: Frame, options: dict[str, Any]) -> str:
     return re.sub(f'"{mark}([^"]*)"', r"\1", text)
 
 
+def _bins_as_text(frame: Frame) -> Frame:
+    """`frame` with the intervals of "Bin values" as text categories (`(1.0, 3.5]`), in order.
+
+    Arrow files cannot hold interval categories: Parquet fails, and Feather writes a file that
+    pandas and pyarrow cannot open.
+    """
+    out = frame.copy(deep=False)
+    for i, dtype in enumerate(frame.dtypes):
+        if isinstance(dtype, pd.CategoricalDtype) and isinstance(
+            dtype.categories.dtype, pd.IntervalDtype
+        ):
+            out.isetitem(i, frame.iloc[:, i].cat.rename_categories(str))
+    return out
+
+
 class WriteParquet(_FrameWriter):
     id = "parquet"
     title = _("Parquet file")
@@ -445,7 +460,7 @@ class WriteParquet(_FrameWriter):
 
     @classmethod
     def write(cls, session: Session, node_id: str, path: str | pathlib.Path, params: Any) -> None:
-        frame = session.materialize(node_id)
+        frame = _bins_as_text(session.materialize(node_id))
         kwargs = params.model_dump()
         if kwargs.get("engine") is None:
             kwargs.pop("engine", None)
@@ -471,7 +486,7 @@ class WriteFeather(_FrameWriter):
 
     @classmethod
     def write(cls, session: Session, node_id: str, path: str | pathlib.Path, params: Any) -> None:
-        frame = session.materialize(node_id)
+        frame = _bins_as_text(session.materialize(node_id))
         kwargs = {k: v for k, v in params.model_dump().items() if v is not None}
         with files.replacing(path) as target:
             frame.to_feather(target, **kwargs)

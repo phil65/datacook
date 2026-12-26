@@ -413,6 +413,7 @@ class DuplicateColumns(base.Op):
     @classmethod
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
         frame = inputs[0]
+        base.check_unique(frame, params.columns)
         return base.assign_columns(frame, frame[params.columns].add_suffix(params.suffix))
 
     @classmethod

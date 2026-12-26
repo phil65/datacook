@@ -142,8 +142,10 @@ GOLDEN = {
     "filter_missing_columns": 'df = df[df[["x", "s"]].isna().all(axis=1)]',
     "nan_to_missing": (
         "df = df.copy(deep=False)\n"
-        'for name, column in df.select_dtypes(["inexact", "object"], exclude="str").items():\n'
-        "    df[name] = column.mask(column != column)"
+        "for i, column in df.set_axis(range(df.shape[1]), axis=1).select_dtypes(\n"
+        '    ["inexact", "object"], exclude="str"\n'
+        ").items():\n"
+        "    df.isetitem(i, column.mask(column != column))"
     ),
     "nan_to_missing_columns": 'df = df.assign(**df[["x"]].mask(lambda d: d != d))',
     "cat_add_categories": 'df = df.assign(c=df["c"].cat.add_categories(["z"]))',
@@ -232,7 +234,11 @@ GOLDEN = {
         "    numeric_only=True,\n"
         ').rename_axis("column").reset_index(name="variance")'
     ),
-    "cov": 'df = df[["x", "i"]].cov(numeric_only=True).reset_index(names="column")',
+    "cov": (
+        'df = df[["x", "i"]].loc[:, lambda d: [t.kind not in "mM" for t in d.dtypes]].cov(\n'
+        "    numeric_only=True,\n"
+        ').reset_index(names="column")'
+    ),
     "corr": 'df = df.corr(numeric_only=True).reset_index(names="column")',
     "corr_spearman": (
         'df = df[["k", "x"]].corr(\n'
@@ -249,9 +255,13 @@ GOLDEN = {
     ),
     "mode": "df = df.mode()",
     "mode_columns": 'df = df[["k", "s"]].mode(dropna=False)',
-    "value_counts": 'df = df.value_counts(subset=["s"]).reset_index()',
+    "value_counts": 'df = df.value_counts(subset=["s"]).loc[lambda n: n > 0].reset_index()',
     "value_counts_shares": (
-        'df = df.value_counts(subset=["k", "s"], normalize=True, dropna=False).reset_index()'
+        "df = df.value_counts(\n"
+        '    subset=["k", "s"],\n'
+        "    normalize=True,\n"
+        "    dropna=False,\n"
+        ").loc[lambda n: n > 0].reset_index()"
     ),
     "rank": 'df = df.assign(x_rank=df["x"].rank(), i_rank=df["i"].rank())',
     "rank_replace": 'df = df.assign(k=df["k"].rank(method="dense", ascending=False, pct=True))',
@@ -328,9 +338,10 @@ GOLDEN = {
         ")"
     ),
     "group_corr_cov": (
-        'df = df.groupby(["s"]).cov(min_periods=2, ddof=0, numeric_only=True).reset_index(\n'
-        '    names=["s", "column"]\n'
-        ")"
+        "df = df.loc[\n"
+        '    :, lambda d: [t.kind not in "mM" or c in ["s"] for c, t in d.dtypes.items()]\n'
+        '].groupby(["s"]).cov(min_periods=2, ddof=0, numeric_only=True)'
+        '.reset_index(names=["s", "column"])'
     ),
     "group_corr_spearman": (
         'df = df.groupby(["k", "s"])[["x", "i"]].corr(\n'

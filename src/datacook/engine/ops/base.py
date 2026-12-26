@@ -28,7 +28,7 @@ lazy from datacook.engine import frames
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
     from datacook.engine.categories import Category
     from datacook.engine.frames import Backend, DtypeKind, Frame
@@ -709,7 +709,12 @@ def assign_columns(frame: Frame, values: Mapping[Any, Any] | Frame) -> Frame:
     new columns that are all series (or a frame) on the frame's index are added in one
     `pd.concat`: `assign` inserts them one by one, quadratic in their number and leaving a
     fragmented frame.
+
+    A frame with two columns of one name (`df[["n"]]` of a table that has two) is refused, as
+    `assign(**frame)` does: by name, both would get the values of the last one.
     """
+    if isinstance(values, pd.DataFrame):
+        check_unique(frame, values.columns)
     if _concat_new(frame, values):
         parts = [values] if isinstance(values, pd.DataFrame) else _named(values)
         return pd.concat([frame, *parts], axis=1)
@@ -717,6 +722,21 @@ def assign_columns(frame: Frame, values: Mapping[Any, Any] | Frame) -> Frame:
     for name, value in values.items():
         out[name] = value
     return out
+
+
+def check_unique(frame: Frame, names: Iterable[Any]) -> None:
+    """Refuse names that several columns of `frame` have (an op writes results by name)."""
+    columns = frame.columns
+    if columns.is_unique:
+        return
+    repeated = set(columns[columns.duplicated()])
+    for name in names:
+        if name in repeated:
+            msg = (
+                f"the table has several columns named {name!r}, and the results are written"
+                " back by name: give them different names where the tables are joined or read"
+            )
+            raise OpError(msg)
 
 
 def _named(values: Mapping[Any, Any]) -> list[pd.Series]:

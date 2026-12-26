@@ -140,6 +140,11 @@ class FillWithStatistic(base.Op):
 
     @classmethod
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
+        base.check_unique(inputs[0], params.columns)
+        for column in params.columns:
+            values.check_decimal_mean(inputs[0], column, params.statistic)
+            if params.statistic == "median":
+                values.check_decimal_median(inputs[0], column)
         floats = cls.float_columns(params)
         frame = values.ints_to_floats(inputs[0], floats)  # the statistic of the floats
         if params.statistic == "mode":
@@ -393,8 +398,15 @@ NAN_DTYPES = ["inexact", "object"]
 """`select_dtypes` of the columns that can hold NaN as a value (float, complex, object; not
 `str`, where NaN is the missing value and `object` would include it). In the others
 `d != d` is never True."""
-NAN_FOR_LOOP = """for name, column in {out}.select_dtypes({dtypes}, exclude="str").items():
-    {out}[name] = column.mask(column != column)"""
+NAN_LOOP = f"""for i, column in {values.NUMBERED.format(var="{out}")}.select_dtypes(
+    {base.literal(NAN_DTYPES)}, exclude="str"
+).items():
+    {{out}}.isetitem(i, column.mask(column != column))"""
+NAN_LOOP_BY_NAME = f"""for name, column in {{out}}.select_dtypes(
+    {base.literal(NAN_DTYPES)}, exclude="str"
+).items():
+    {{out}}[name] = column.mask(column != column)"""
+"""What older versions wrote (the same, but wrong with repeated names); still recognised."""
 
 
 class NanToMissing(base.Op):
@@ -421,18 +433,16 @@ class NanToMissing(base.Op):
     def apply(cls, params: Params, *inputs: Frame) -> Frame:
         frame = inputs[0]
         if params.columns is None:
-            values = {
-                name: column.mask(column != column)  # noqa: PLR0124
-                for name, column in frame.select_dtypes(NAN_DTYPES, exclude="str").items()
-            }
-            return base.assign_columns(frame, values)
+            columns = values.numbered(frame).select_dtypes(NAN_DTYPES, exclude="str")
+            masked = {i: column.mask(column != column) for i, column in columns.items()}  # noqa: PLR0124
+            return values.set_by_position(frame, masked)
         return base.assign_columns(frame, frame[params.columns].mask(_is_nan))
 
     @classmethod
     def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
         frame = inputs[0]
-        if params.columns is None:  # a loop: any column may be named "self"
-            loop = NAN_FOR_LOOP.format(out=output, dtypes=base.literal(NAN_DTYPES))
+        if params.columns is None:  # a loop: any column may be named "self", or two alike
+            loop = NAN_LOOP.format(out=output)
             return f"{output} = {frame}.copy(deep=False)\n{loop}"
         part = f"{frame}[{base.literal(params.columns)}].mask(lambda d: d != d)"
         if base.SELF in params.columns:
@@ -471,6 +481,8 @@ class NanToMissing(base.Op):
                 pass
             case _:
                 return None
+        old, new = NAN_LOOP_BY_NAME.format(out=output), NAN_LOOP.format(out=output)
+        stmts = values.renew_loop(stmts, old, new)
         if not base.same_block(stmts, cls.to_code(cls.Params(), [frame], output)):
             return None
         return base.Match(cls.Params(), (frame,), output)
