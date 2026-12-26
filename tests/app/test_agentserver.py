@@ -239,6 +239,36 @@ def test_agent_save_to_other_project_path_keeps_open_project_and_dirty_state(
         server.stop()
 
 
+def test_batch_stays_with_its_undo_step_if_the_app_fails_after_it(
+    window: MainWindow, qtbot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The steps and the entry of the undo history belong together."""
+    from datacook.app.agentserver import AppBackend
+
+    def fail(_self: AppBackend, _node_id: str) -> None:
+        raise ValueError("a dock failed")
+
+    monkeypatch.setattr(AppBackend, "follow", fail)
+    app = window.app
+    server = indicator(window).server
+    server.start()
+    try:
+
+        async def work(client: Client) -> bool:
+            steps = [{"op": "inline_data", "params": {"data": {"a": [1, 2]}}, "name": "raw"}]
+            result = await client.call_tool("batch", {"steps": steps}, raise_on_error=False)
+            return result.is_error
+
+        assert run_agent(qtbot, server, work)
+        qtbot.wait(50)
+        assert app.commands.undo_stack.count() == 1
+        assert [n.name for n in app.session.nodes()] == ["raw"]
+        app.commands.undo_stack.undo()
+        assert list(app.session.nodes()) == []
+    finally:
+        server.stop()
+
+
 @pytest.mark.parametrize("phase", ["adding", "computing", "committing"])
 def test_batch_timeout_never_leaves_duplicate_or_non_undoable_steps(
     window: MainWindow, qtbot, monkeypatch: pytest.MonkeyPatch, phase: str

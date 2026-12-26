@@ -1,5 +1,6 @@
 """Custom code op: arbitrary Python working on the variable `df`."""
 
+import ast
 import io
 from typing import TYPE_CHECKING, Any
 lazy import tokenize
@@ -11,10 +12,10 @@ lazy import pandas as pd
 from datacook.engine import categories
 from datacook.engine.ops import base
 from datacook.i18n import N_, _
+lazy from datacook.engine import parser
 
 
 if TYPE_CHECKING:
-    import ast
     from collections.abc import Mapping, Sequence
 
     from datacook.engine.frames import Frame
@@ -72,12 +73,64 @@ def dedent_body(text: str) -> str:
 def needs_function(code: str) -> bool:
     """Whether `code` cannot be written as plain statements on `df`.
 
-    The parser splits a script into steps at blank lines, and a step without a statement
-    (comments only) would vanish.
+    The parser splits a script into steps at blank lines, a step without a statement
+    (comments only) would vanish, and a result the parser does not see in `df` (`n = f(df)`,
+    where `f` changes `df`) would be lost.
     """
     inside = _string_lines(code)
     lines = [line for i, line in enumerate(code.split("\n"), 1) if i not in inside]
-    return any(not line.strip() for line in lines) or all(_is_comment(line) for line in lines)
+    return (
+        any(not line.strip() for line in lines)
+        or all(_is_comment(line) for line in lines)
+        or not parser.is_table_step(code)
+    )
+
+
+def _bound_names(code: str) -> set[str]:
+    """Module-level names bound by `code` (including `global` declarations inside functions)."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return set()
+    found: set[str] = set()
+
+    def visit_nested(node: ast.AST) -> None:
+        if isinstance(node, ast.Global):
+            found.update(node.names)
+        for child in ast.iter_child_nodes(node):
+            visit_nested(child)
+
+    def visit(node: ast.AST) -> None:
+        match node:
+            case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef():
+                found.add(node.name)
+                visit_nested(node)
+                return
+            case ast.Lambda():
+                return
+            case ast.ListComp() | ast.SetComp() | ast.DictComp() | ast.GeneratorExp():
+                for sub in ast.walk(node):
+                    if isinstance(sub, ast.NamedExpr):
+                        found.add(sub.target.id)
+                return
+            case ast.Import() if ast.unparse(node) in CustomCode.imports:
+                return  # the script has the same import
+            case ast.Import() | ast.ImportFrom():
+                for alias in node.names:
+                    found.add(alias.asname or alias.name.split(".")[0])
+                return
+            case ast.Name(ctx=ast.Store() | ast.Del()):
+                found.add(node.id)
+            case ast.ExceptHandler(name=str() as name) | ast.MatchAs(name=str() as name):
+                found.add(name)
+            case ast.MatchStar(name=str() as name) | ast.MatchMapping(rest=str() as name):
+                found.add(name)
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+
+    for stmt in tree.body:
+        visit(stmt)
+    return found
 
 
 class CustomCode(base.Op):
@@ -118,16 +171,30 @@ class CustomCode(base.Op):
         return params.code
 
     @classmethod
-    def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
-        code = params.code.strip("\n")
-        if inputs[0] == VAR == output and not needs_function(code):
-            return code
-        # other variables (branches), or code the parser would not read back as one step: a
-        # function on a shallow copy (as in `apply`), so in-place edits like `df["c"] = 1`
-        # cannot reach the input variable, which other steps may still read
+    def _function_code(cls, code: str, input_var: str, output: str) -> str:
+        # other variables (branches), helper names colliding with script variables, or code
+        # the parser would not read back as one step: a function on a shallow copy (as in
+        # `apply`), so local helpers and in-place edits cannot leak to other script variables
         body = indent_body(code)
-        call = f"{FUNCTION}({inputs[0]}.copy(deep=False))"
+        call = f"{FUNCTION}({input_var}.copy(deep=False))"
         return f"def {FUNCTION}({VAR}):\n{body}\n{INDENT}return {VAR}\n{output} = {call}"
+
+    @classmethod
+    def to_code(cls, params: Params, inputs: Sequence[str], output: str) -> str:
+        return cls.to_code_block(params, inputs, output, {"pd", "np"})
+
+    @classmethod
+    def to_code_block(
+        cls, params: Params, inputs: Sequence[str], output: str, used: set[str]
+    ) -> str:
+        code = params.code.strip("\n")
+        if (
+            inputs[0] == VAR == output
+            and not needs_function(code)
+            and not ((_bound_names(code) - {VAR}) & used)
+        ):
+            return code
+        return cls._function_code(code, inputs[0], output)
 
     @classmethod
     def from_code(cls, stmt: ast.stmt, bound: Mapping[str, Any]) -> base.Match | None:

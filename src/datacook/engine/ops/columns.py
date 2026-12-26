@@ -613,3 +613,12 @@ class CalculateColumns(base.CallOp):
     @classmethod
     def apply_kwargs(cls, params: Params) -> dict[str, Any]:
         return expressions.empty_scope()
+
+    @classmethod
+    def apply(cls, params: Params, *inputs: Frame) -> Frame:
+        try:
+            return super().apply(params, *inputs)
+        except NotImplementedError as e:
+            if (hint := expressions.arrow_mod_hint(e)) is not None:
+                raise base.OpError(hint) from e
+            raise

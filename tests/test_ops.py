@@ -80,8 +80,17 @@ GOLDEN = {
     ),
     "calculate_columns": 'df = df.eval("y = x * 2 + i\\nbig = y > 40")',
     "tail": "df = df.tail(2)",
-    "nlargest": 'df = df.nlargest(2, columns=["x"])',
-    "nsmallest": 'df = df.nsmallest(2, columns=["k", "i"], keep="all")',
+    "nlargest": (
+        'df = df.iloc[df[["x"]].reset_index(drop=True).rank(method="min")'
+        '.nlargest(2, columns=["x"]).index]'
+    ),
+    "nsmallest": (
+        'df = df.iloc[df[["k", "i"]].reset_index(drop=True).rank(method="min").nsmallest(\n'
+        "    2,\n"
+        '    columns=["k", "i"],\n'
+        '    keep="all",\n'
+        ").index]"
+    ),
     "slice_rows": "df = df.iloc[1:-1]",
     "slice_rows_step": "df = df.iloc[::2]",
     "filter_isin": 'df = df[df["s"].isin(["a", "b"])]',

@@ -27,6 +27,8 @@ The colour scale of numeric cells (`AppSettings.color_scale`, default off) is to
 View > "Colour numbers by value" and in the column header menu.
 """
 
+import csv
+import io
 from typing import TYPE_CHECKING, Any, cast
 
 from prettyqt import iconprovider
@@ -93,6 +95,7 @@ class SlotPage(QtWidgets.QWidget):
         self._prefetch_timer.setInterval(30)
         self._prefetch_timer.timeout.connect(self.prefetch)
         table = self.viewer.table_data
+        table.copy = lambda: _copy_selection(table)
         table.verticalScrollBar().valueChanged.connect(self._schedule_prefetch)
         table.horizontalScrollBar().valueChanged.connect(self._schedule_prefetch)
         slot.holder.changed.connect(self._schedule_prefetch)
@@ -713,6 +716,46 @@ def _icon(name: str) -> QtGui.QIcon:
 def _set_clipboard(text: str) -> None:
     if (clipboard := QtGui.QGuiApplication.clipboard()) is not None:
         clipboard.setText(text)
+
+
+def _copy_selection(table: Any) -> None:
+    """Copy only the selected rows and columns as Excel-tab CSV (quoting tabs / newlines).
+
+    A single cell is copied as it is, like "Copy value": it goes into text fields, too.
+    """
+    indexes = table.selectionModel().selection().indexes()
+    model = table.frame_model()
+    if not indexes or model.source is None:
+        return
+    selected = {(ix.row(), ix.column()) for ix in indexes}
+    rows = sorted({r for r, _c in selected})
+    cols = sorted({c for _r, c in selected})
+    runs: list[tuple[int, int]] = []
+    for r in rows:
+        if runs and r == runs[-1][1] + 1:
+            runs[-1] = (runs[-1][0], r)
+        else:
+            runs.append((r, r))
+    buf = io.StringIO()
+    writer = csv.writer(buf, dialect="excel-tab", lineterminator="\n")
+    for start, end in runs:
+        chunks = model.fetch_window(start, end + 1, cols)
+        for r in range(start, end + 1):
+            offset = r - start
+            row = [
+                ""
+                if (r, c) not in selected or chunk.values[offset] is None
+                else str(chunk.values[offset])
+                for c, chunk in zip(cols, chunks, strict=True)
+            ]
+            if len(selected) == 1:
+                _set_clipboard(row[0])
+                return
+            if row == [""]:  # csv writes `""` for it
+                buf.write("\n")
+            else:
+                writer.writerow(row)
+    _set_clipboard(buf.getvalue().removesuffix("\n"))
 
 
 def create(app: AppController, _window: MainWindow) -> QtWidgets.QWidget:

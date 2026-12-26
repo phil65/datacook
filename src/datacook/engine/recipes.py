@@ -28,16 +28,18 @@ column the input has; otherwise the columns the steps reading the input directly
 
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Protocol
+lazy import ast
 lazy import datetime as dt
 lazy import json
 lazy import pathlib
 lazy import re
+lazy import tokenize
 
 from datacook.i18n import _
 lazy import datacook
 lazy from datacook.engine import node as node_mod, trust
 lazy from datacook.engine.formats import FormatRegistry
-lazy from datacook.engine.ops import OpRecord, default_ops
+lazy from datacook.engine.ops import OpRecord, dates, default_ops, expressions, groups, rows
 lazy from datacook.engine.ops.base import column_refs, string_values
 
 
@@ -213,7 +215,7 @@ def from_dict(data: Any, registry: Registry[type[Op]] | None = None) -> Recipe:
 def loads(text: str, registry: Registry[type[Op]] | None = None) -> Recipe:
     try:
         data = json.loads(text)
-    except json.JSONDecodeError as e:
+    except (json.JSONDecodeError, RecursionError) as e:
         msg = _("Not a DataCook recipe: {error}")
         raise RecipeError(str(msg).format(error=e)) from e
     return from_dict(data, registry)
@@ -287,25 +289,182 @@ def from_nodes(
         name=name,
         steps=steps,
         description=description,
-        required_columns=_required(steps, input_columns) if external else (),
+        required_columns=_required(steps, input_columns, session.registry) if external else (),
     )
     recipe.validate(session.registry)
     return recipe
 
 
-def _required(steps: Sequence[RecipeStep], input_columns: Iterable[str] | None) -> tuple[str, ...]:
+_EXPR_CONSTANTS = frozenset({"inf", "Inf", "nan", "index", "columns"})
+"""Names in an expression that pandas knows without a column (also `ilevel_0`, ...)."""
+_OPAQUE_SCHEMA_OPS = frozenset({
+    "add_prefix",
+    "add_suffix",
+    "apply_model",
+    "corr",
+    "cov",
+    "crosstab",
+    "custom_code",
+    "describe",
+    "drop_missing_columns",
+    "group_corr",
+    "groupby_aggregate",
+    "pca",
+    "pivot",
+    "resample",
+    "select_dtypes",
+    "tolerance_bands",
+    "transpose",
+    "unpivot",
+    "value_counts",
+    "var",
+})
+"""Ops whose output columns cannot be inferred simply from `Params` alone."""
+
+
+def _expr_read_and_assigned(expression: str) -> tuple[list[str], set[str]]:
+    """`(columns_read_before_assignment, columns_assigned)` of a pandas query/eval string."""
+    from pandas.core.computation import parsing
+
+    reads: list[str] = []
+    assigned: set[str] = set()
+
+    def read(name: str) -> None:
+        known = name in _EXPR_CONSTANTS or name.startswith("ilevel_")
+        if not known and name not in assigned and name not in reads:
+            reads.append(name)
+
+    for line in expressions._lines(expression):
+        quoted = {
+            parsing.create_valid_python_identifier(text[1:-1]): text[1:-1]
+            for is_quoted, text in parsing._split_by_backtick(line)
+            if is_quoted
+        }
+        try:
+            tree = ast.parse(expressions._pandas_source(line))
+        except SyntaxError, tokenize.TokenError, ValueError:
+            return [], set()
+        for stmt in tree.body:
+            if isinstance(stmt, ast.Assign):
+                rhs_nodes = list(ast.walk(stmt.value))
+                called = {id(n.func) for n in rhs_nodes if isinstance(n, ast.Call)}
+                loaded = [n for n in rhs_nodes if isinstance(n, ast.Name) and id(n) not in called]
+                for node in sorted(loaded, key=lambda n: (n.lineno, n.col_offset)):
+                    name = quoted.get(node.id, node.id)
+                    read(name)
+                for target in stmt.targets:
+                    if isinstance(target, ast.Name):
+                        assigned.add(quoted.get(target.id, target.id))
+            else:
+                nodes = list(ast.walk(stmt))
+                called = {id(n.func) for n in nodes if isinstance(n, ast.Call)}
+                loaded = [n for n in nodes if isinstance(n, ast.Name) and id(n) not in called]
+                for node in sorted(loaded, key=lambda n: (n.lineno, n.col_offset)):
+                    name = quoted.get(node.id, node.id)
+                    read(name)
+    return reads, assigned
+
+
+def _step_columns(
+    step: RecipeStep, registry: Registry[type[Op]]
+) -> tuple[dict[int, list[str]], set[str]]:
+    """`(reads_by_input_slot, assigned_by_formula)` for `step`."""
+    refs: dict[int, list[str]] = {k: list(v) for k, v in column_refs(step.record.params).items()}
+    assigned: set[str] = set()
+    op = registry.get(step.record.op_id)
+    if op is not None and op.expression_param is not None:
+        expr_text = getattr(step.record.params, op.expression_param, None)
+        if isinstance(expr_text, str):
+            aggregates = getattr(op, "aggregates", None)
+            if callable(aggregates):
+                try:
+                    expr_reads = [
+                        col for col, _func in aggregates(step.record.params).values() if col
+                    ]
+                except Exception:  # noqa: BLE001 - invalid expression handled elsewhere
+                    expr_reads = []
+            else:
+                expr_reads, assigned = _expr_read_and_assigned(expr_text)
+            if expr_reads:
+                slot0 = refs.setdefault(0, [])
+                for col in expr_reads:
+                    if col not in slot0:
+                        slot0.append(col)
+    return refs, assigned
+
+
+def _next_origin(step: RecipeStep, parent: set[str] | None, assigned: set[str]) -> set[str] | None:
+    """Subset of recipe-input columns still originating from the input after `step`."""
+    op_id = step.record.op_id
+    params = step.record.params
+    index_made_columns = isinstance(params, rows.ResetIndex.Params) and not params.drop
+    if parent is None or op_id in _OPAQUE_SCHEMA_OPS or index_made_columns:
+        return None
+    cur = set(parent)
+    if op_id == "select_columns":
+        return cur & set(getattr(params, "columns", ()))
+    if op_id == "drop_columns":
+        return cur - set(getattr(params, "columns", ()))
+    if op_id == "rename_columns":
+        mapping: dict[str, str] = getattr(params, "columns", {})
+        return (cur - set(mapping.keys())) - set(mapping.values())
+    cur -= assigned
+    # Column-creating ops with explicit suffix or output column names
+    suffix = getattr(params, "suffix", None)
+    if isinstance(suffix, str) and suffix:
+        cols = getattr(params, "columns", None)
+        if cols is None and (col := getattr(params, "column", None)) is not None:
+            cols = [col]
+        if cols is not None:
+            cur -= {f"{c}{suffix}" for c in cols}
+        else:  # every column that fits
+            cur = {c for c in cur if not c.endswith(suffix)}
+    for attr in ("name", "output", "column_name", "new_column"):
+        out_name = getattr(params, attr, None)
+        if isinstance(out_name, str) and out_name:
+            cur.discard(out_name)
+    if isinstance(params, groups.GroupTransform.Params):
+        cur -= set(groups.GroupTransform.results(params).values())
+    if isinstance(params, dates.DatetimeParts.Params):
+        cur -= {f"{params.column}_{part}" for part in params.parts}
+    if op_id in {"str_split", "str_extract"}:
+        names = getattr(params, "names", None)
+        if not (isinstance(names, (list, tuple)) and names):
+            return None
+        cur -= set(names)
+    return cur
+
+
+def _required(
+    steps: Sequence[RecipeStep],
+    input_columns: Iterable[str] | None,
+    registry: Registry[type[Op]] | None = None,
+) -> tuple[str, ...]:
+    reg = registry if registry is not None else default_ops()
     found: dict[str, None] = {}
-    if input_columns is not None:
-        available = set(input_columns)
+    if input_columns is None:
         for step in steps:
-            for names in column_refs(step.record.params).values():
-                found.update(dict.fromkeys(c for c in names if c in available))
+            refs, _assigned = _step_columns(step, reg)
+            for i, ref in enumerate(step.inputs):
+                if ref == INPUT:
+                    found.update(dict.fromkeys(refs.get(i, ())))
         return tuple(found)
+    available = set(input_columns)
+    origins: list[set[str] | None] = []
     for step in steps:
-        refs = column_refs(step.record.params)
+        refs, assigned = _step_columns(step, reg)
         for i, ref in enumerate(step.inputs):
-            if ref == INPUT:
-                found.update(dict.fromkeys(refs.get(i, ())))
+            slot_origin = origins[ref] if isinstance(ref, int) else available
+            if slot_origin is not None:
+                found.update(dict.fromkeys(c for c in refs.get(i, ()) if c in slot_origin))
+        if len(step.inputs) == 0:
+            origins.append(set())
+        elif len(step.inputs) > 1:
+            origins.append(None)
+        else:
+            parent_ref = step.inputs[0]
+            parent_origin = origins[parent_ref] if isinstance(parent_ref, int) else available
+            origins.append(_next_origin(step, parent_origin, assigned))
     return tuple(found)
 
 

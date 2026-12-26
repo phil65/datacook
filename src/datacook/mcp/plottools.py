@@ -291,14 +291,13 @@ class PlotTools:
         }
         if data.note:
             out["note"] = data.note
-        time = data.x_kind == "time"
-        for axis, label, bounds in (
-            ("x", data.x_label, data.x_bounds),
-            ("y", data.y_label, data.y_bounds),
+        for axis, label, bounds, axis_kind in (
+            ("x", data.x_label, data.x_bounds, data.x_kind),
+            ("y", data.y_label, data.y_bounds, data.y_kind),
         ):
             entry: dict[str, Any] = {"label": label}
             if bounds is not None:
-                entry["range"] = [_when(v, time and axis == "x") for v in bounds]
+                entry["range"] = [_when(v, axis_kind == "time") for v in bounds]
             out[axis] = entry
         out["image"] = f"PNG, {width} x {height} pixels"
         image = ImageContent(

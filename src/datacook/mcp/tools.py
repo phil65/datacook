@@ -6,6 +6,7 @@ bounded (`MAX_*`): the data of a step comes as a window of rows, never as a whol
 Texts for the agent are English whatever language the app shows (`LazyText.msgid`).
 """
 
+import concurrent.futures
 from dataclasses import dataclass
 import difflib
 import json
@@ -711,7 +712,8 @@ class Tools:
 
         try:
             backend.call(commit)
-        except BaseException:
+        except TimeoutError, concurrent.futures.CancelledError:
+            # `commit` never ran. If it fails itself, the batch is on the undo stack already
             backend.post(revert)
             raise
         return planned

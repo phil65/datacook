@@ -642,3 +642,16 @@ def test_op_locals_come_back_next_to_custom_code_using_the_same_names(session: S
     session.add(code.CustomCode.record(code='name = "x"\ndf[name] = 1'), [ints])
     text = notebooks.to_marimo(cells_of(session))
     assert imported(notebooks.parse(text, session.registry)) == expected(session)
+
+
+def test_percent_marker_inside_multiline_string_is_ignored(session: Session) -> None:
+    """#133: `# %%` inside a triple-quoted string is not treated as a percent cell marker."""
+    a = session.add(sources.InlineData.record(data={"a": [1]}))
+    c = session.add(code.CustomCode.record(code='df["t"] = """\n# %% not a cell\n"""'), [a.id])
+    script = session.code()
+    assert notebooks.detect(script) == "script"
+    assert len(notebooks.read_percent(script)) == 1
+    with Session() as other:
+        steps = notebooks.add_steps(notebooks.parse(script, other.registry))
+        edits.apply_all(other, steps)
+        assert other.materialize(steps[-1].node_id)["t"][0] == session.materialize(c.id)["t"][0]

@@ -373,3 +373,42 @@ def test_merge_uses_the_chooser(qtbot, app: AppController, monkeypatch: pytest.M
     monkeypatch.setattr(TableChooser, "exec", lambda _self: QtWidgets.QDialog.DialogCode.Rejected)
     assert not actions.start(combine.Merge.id)
     assert not actions.start(combine.Concat.id)
+
+
+def test_undoing_first_step_with_dataview_focus_clears_current_and_redo_works(qtbot) -> None:
+    """#143: undoing the only step never leaves a deleted node id in state.current."""
+    from datacook.app.controllers import AppController
+    from datacook.app.settings import AppSettings
+    from datacook.app.slots import SlotState
+
+    app = AppController(settings=AppSettings(selection_debounce_ms=0))
+    modules = (
+        "datacook.app.docks.dataview",
+        "datacook.app.docks.tables",
+        "datacook.app.docks.nodetree",
+    )
+    window = MainWindow(app, modules=modules)
+    qtbot.addWidget(window)
+    window.show()
+    try:
+        nid = app.commands.add_node(sources.InlineData.record(data={"a": [1, 2, 3]}), name="data")
+        app.state.current = nid
+        qtbot.waitUntil(lambda: app.nodes.slot.state == SlotState.READY, timeout=5000)
+        table = window.widgets["dataview"].page.viewer.table_data  # ty: ignore[unresolved-attribute]
+        table.setFocus()
+        QtCore.QCoreApplication.processEvents()
+
+        app.commands.undo()
+        QtCore.QCoreApplication.processEvents()
+        assert app.state.current is None
+
+        app.commands.redo()
+        QtCore.QCoreApplication.processEvents()
+        assert app.state.current is None
+        # Clicking / selecting the restored step loads its table cleanly
+        app.state.current = nid
+        qtbot.waitUntil(lambda: app.nodes.slot.state == SlotState.READY, timeout=5000)
+        assert app.nodes.slot.holder.df is not None
+        assert len(app.nodes.slot.holder.df) == 3
+    finally:
+        window.close()

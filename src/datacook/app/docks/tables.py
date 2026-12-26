@@ -247,7 +247,7 @@ class TablesWidget(QtWidgets.QWidget):
     def _on_row_changed(self, current: QtCore.QModelIndex, _previous: object) -> None:
         if self._selecting or self.model.syncing:
             return
-        if (nid := self.model.node_id(current)) is not None:
+        if (nid := self.model.node_id(current)) is not None and nid in self.app.session:
             self.app.state.current = nid
 
     def select_current(self, *_args: object) -> None:

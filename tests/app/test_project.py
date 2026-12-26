@@ -114,6 +114,8 @@ def test_open_invalid_project_reports_error(
         '{"format": "wrong"}',
         "[]",
         "null",
+        "not json",
+        pytest.param("[" * 100_000 + "]" * 100_000, id="deep"),
         (
             '{"format": "datacook-project", "version": 1, "nodes": ['
             '{"id": "x", "op": "head", "params": {"n": 1}, "parents": ["missing"]}]}'

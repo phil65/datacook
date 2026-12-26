@@ -222,3 +222,14 @@ def is_condition(expression: str) -> bool:
 def empty_scope() -> dict[str, Any]:
     """`query` / `eval` keywords: no variables of the caller (only pandas' fixed globals)."""
     return {"local_dict": {}, "global_dict": {}}
+
+
+def arrow_mod_hint(error: NotImplementedError) -> str | None:
+    """Helpful message when pandas raises `NotImplementedError: mod not implemented.` on Arrow."""
+    if "mod" not in str(error).lower():
+        return None
+    return (
+        "modulo ('%' / .mod) is not implemented for Arrow columns in pandas: "
+        "cast the column first, e.g. x.astype('Int64') % 2 (or 'Float64' for decimals), "
+        "or use x - x // n * n"
+    )

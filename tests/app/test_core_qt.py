@@ -18,7 +18,7 @@ from datacook.app.settings import AppSettings
 from datacook.app.slots import SlotState
 from datacook.app.uimodules import DockSpec, load_modules
 from datacook.engine.events import Event, EventKind
-from datacook.engine.ops import rows, sources
+from datacook.engine.ops import missing, rows, sources
 from datacook.engine.restructure import StepError
 from tests.app.conftest import check_invariant, drain
 
@@ -230,6 +230,23 @@ def test_real_engine_select_preview_commit(qtbot, real_app: AppController) -> No
     assert len(frame) == 3
     assert app.pins.owned("current") == (new, sort)
     check_invariant(app)
+
+
+@pytest.mark.parametrize("typed", [False, 0.0])
+def test_editing_a_value_to_an_equal_one_of_another_type(
+    qtbot, real_app: AppController, typed: object
+) -> None:
+    """`0 == False == 0.0` in Python, but the step is another one."""
+    app = real_app
+    root = app.commands.add_node(sources.InlineData.record(data={"a": [1, None]}))
+    step = app.commands.add_node(missing.FillMissing.record(value={"a": 0}), [root])
+    app.preview.start_edit(step)
+    app.preview.set_params(missing.FillMissing.Params(value={"a": typed}))
+    app.preview.commit()
+    value = app.session[step].record.params.model_dump()["value"]["a"]
+    assert type(value) is type(typed)
+    app.commands.undo_stack.undo()
+    assert type(app.session[step].record.params.model_dump()["value"]["a"]) is int
 
 
 def test_frames_are_freed_off_the_gui_thread(qtbot, real_app: AppController) -> None:

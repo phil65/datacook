@@ -151,6 +151,12 @@ async def test_render_saved_and_unsaved(client: Client, agent: Agent, step: str)
     assert "less than or equal to 1200" in message
 
 
+async def test_range_of_a_time_y_axis_is_in_iso_times(client: Client, step: str) -> None:
+    params = {"x": "day", "y": "day"}
+    info, _image = await render(client, step=step, kind="scatter", params=params)
+    assert info["y"]["range"][0].startswith("2026-01-01T")
+
+
 async def test_render_errors(agent: Agent, backend: HeadlessBackend, step: str) -> None:
     assert "has no saved plots" in await agent.fail("render_plot", step=step)
     assert "not both" in await agent.fail(

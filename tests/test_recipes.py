@@ -9,8 +9,9 @@ import pytest
 from datacook.engine import EventKind, Session, recipes
 from datacook.engine.ops import columns, combine, rows, sources
 from datacook.engine.ops.base import column_refs
-from datacook.engine.recipes import INPUT, RecipeError, RecipeLibrary
+from datacook.engine.recipes import INPUT, RecipeError, RecipeLibrary, RecipeStep
 from datacook.engine.restructure import StepError
+from tests import op_cases, op_cases_text_time
 
 
 if TYPE_CHECKING:
@@ -278,3 +279,136 @@ def test_library(tmp_path: pathlib.Path, session: Session) -> None:
     assert merged not in [e.path for e in lib.entries()]
     imported = lib.import_file(renamed)
     assert recipes.load(imported).name == "Sort only"
+
+
+# --- regression tests (#129, #130, #134) -------------------------------------------------
+
+
+def test_required_columns_include_filter_formula_and_group_expressions(session: Session) -> None:
+    """#129: columns read in FilterRows, CalculateColumns, and FilterGroupsByExpression."""
+    from datacook.engine.ops import groups
+
+    # 1. FilterRows (with and without materialized input schema)
+    a = session.add(sources.InlineData.record(data={"amount": [1, 5], "g": ["x", "y"]}))
+    f = session.add(rows.FilterRows.record(expr="amount > 3"), [a.id])
+    unmaterialized = recipes.from_path(session, f.id, start=a.id, name="Large")
+    assert unmaterialized.required_columns == ("amount",)
+    session.materialize(a.id)
+    materialized = recipes.from_path(session, f.id, start=a.id, name="Large")
+    assert materialized.required_columns == ("amount",)
+    other = session.add(sources.InlineData.record(data={"z": [1, 2]}))
+    with pytest.raises(RecipeError, match="amount"):
+        recipes.apply(session, materialized, other.id)
+
+    # 2. CalculateColumns: reads 'price', assigns 'total' (must not require 'total')
+    b = session.add(sources.InlineData.record(data={"price": [10, 20]}))
+    session.materialize(b.id)
+    calc = session.add(
+        columns.CalculateColumns.record(expr="total = price * 2\nbig = total > 25"), [b.id]
+    )
+    r_calc = recipes.from_path(session, calc.id, start=b.id, name="Calc")
+    assert r_calc.required_columns == ("price",)
+
+    # 3. FilterGroupsByExpression: extracts underlying columns from aggregate names
+    gf = session.add(
+        groups.FilterGroupsByExpression.record(by=["g"], expr="size > 1 and amount_mean < 10"),
+        [a.id],
+    )
+    r_grp = recipes.from_path(session, gf.id, start=a.id, name="GroupFilter")
+    assert r_grp.required_columns == ("g", "amount")
+
+
+@pytest.mark.parametrize("case", [*op_cases.CASES, *op_cases_text_time.CASES])
+def test_no_created_column_is_required(session: Session, case: str) -> None:
+    """Whatever columns a step adds, the steps after it do not need them from the input."""
+    cases = {**op_cases.CASES, **op_cases_text_time.CASES}
+    op, kwargs = cases[case]
+    if op.n_inputs != 1 or op.variadic:
+        return
+    frame = op_cases_text_time.frame()
+    if case in op_cases.CASES:
+        frame = pd.DataFrame({"k": [1, 2, 3, 1], "x": [1.5, None, 3.0, 4.0], "i": [1, 2, 3, 4]})
+        frame = frame.assign(s=["a", "b", None, "d"]).convert_dtypes(dtype_backend="pyarrow")
+        frame["c"] = pd.Categorical(["a", "b", "a", "d"])
+    record = op.record(**kwargs)
+    made = [str(c) for c in op.apply(record.params, frame).columns if c not in frame.columns]
+    first = session.add(record, [_src(session)])
+    steps = [RecipeStep(first.record)]
+    if made:
+        steps.append(RecipeStep(columns.SelectColumns.record(columns=made), (0,)))
+    required = recipes._required(steps, [*map(str, frame.columns), *made])
+    assert not set(required) & set(made)
+
+
+def test_columns_of_the_old_index_are_not_required() -> None:
+    steps = [
+        RecipeStep(rows.ResetIndex.record()),
+        RecipeStep(rows.SortRows.record(by=["index"]), (0,)),
+    ]
+    assert recipes._required(steps, ["a", "index"]) == ()
+
+
+def test_ops_with_unknown_columns_exist(session: Session) -> None:
+    assert {op.id for op in session.registry} >= recipes._OPAQUE_SCHEMA_OPS
+
+
+@pytest.mark.parametrize("expr", ["index > 1", "ilevel_0 > 1", "a < Inf and index > 1"])
+def test_names_of_pandas_in_a_filter_are_not_required(session: Session, expr: str) -> None:
+    """The input was not computed yet, so its columns are not known."""
+    src = _src(session)
+    step = session.add(rows.FilterRows.record(expr=expr), [src])
+    recipe = recipes.from_path(session, step.id, start=src, name="Rows")
+    assert set(recipe.required_columns) <= {"a"}
+    added = recipes.apply(session, recipe, src)
+    assert len(session.materialize(added[-1].id)) == 1
+
+
+def test_required_columns_exclude_columns_created_or_replaced_by_recipe(session: Session) -> None:
+    """#130: columns created/replaced in the recipe are not required from the input."""
+    # Case 1: input already had 'total', recipe recomputes 'total = price * 2' and sorts by 'total'
+    a = session.add(sources.InlineData.record(data={"price": [2, 1], "total": [0, 0]}))
+    session.materialize(a.id)
+    calc = session.add(columns.CalculateColumns.record(expr="total = price * 2"), [a.id])
+    last = session.add(rows.SortRows.record(by=["total"]), [calc.id])
+    recipe = recipes.from_path(session, last.id, start=a.id, name="Totals")
+    assert recipe.required_columns == ("price",)
+    other = session.add(sources.InlineData.record(data={"price": [4, 3]}))
+    added = recipes.apply(session, recipe, other.id)
+    assert session.materialize(added[-1].id).to_dict("list") == {"price": [3, 4], "total": [6, 8]}
+
+    # Case 2: input had both 'old' and 'new'; recipe keeps 'old', renames to 'new', sorts by 'new'
+    b = session.add(sources.InlineData.record(data={"old": [2, 1], "new": [9, 9]}))
+    session.materialize(b.id)
+    sel = session.add(columns.SelectColumns.record(columns=["old"]), [b.id])
+    ren = session.add(columns.RenameColumns.record(columns={"old": "new"}), [sel.id])
+    srt = session.add(rows.SortRows.record(by=["new"]), [ren.id])
+    r2 = recipes.from_path(session, srt.id, start=b.id, name="RenameSort")
+    assert r2.required_columns == ("old",)
+    other2 = session.add(sources.InlineData.record(data={"old": [5, 2]}))
+    added2 = recipes.apply(session, r2, other2.id)
+    assert session.materialize(added2[-1].id).to_dict("list") == {"new": [2, 5]}
+
+
+def test_deeply_nested_recipe_and_project_files_do_not_crash_with_recursion_error(
+    tmp_path: pathlib.Path, session: Session
+) -> None:
+    """#134: deeply nested JSON becomes RecipeError / ProjectError instead of RecursionError."""
+    from datacook.engine import project
+
+    deep = "[" * 50_000 + "]" * 50_000
+    lib = RecipeLibrary(tmp_path / "recipes")
+    lib.folder.mkdir()
+    (lib.folder / f"deep{recipes.SUFFIX}").write_text(deep, encoding="utf-8")
+    good_src = _src(session)
+    good_step = session.add(rows.Head.record(n=1), [good_src]).id
+    lib.save(recipes.from_subtree(session, good_step, name="Good"))
+
+    entries = {e.path.stem: e for e in lib.entries()}
+    assert entries["deep"].recipe is None
+    assert entries["deep"].error
+    assert entries["Good"].recipe is not None
+
+    bad_proj = tmp_path / "deep.datacook"
+    bad_proj.write_text(deep, encoding="utf-8")
+    with pytest.raises(project.ProjectError):
+        project.load(Session(), bad_proj)
