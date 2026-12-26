@@ -412,8 +412,8 @@ GOLDEN = {
         '    df.set_index("naive")\n'
         '    .resample("30s")\n'
         "    .asfreq()\n"
-        '    .assign(**df.set_index("naive").select_dtypes("number").resample("30s").interpo'
-        "late())\n"
+        '    .assign(**df.set_index("naive").select_dtypes("number").resample("30s")'
+        '.interpolate(method="time"))\n'
         "    .reset_index()\n"
         ")"
     ),
