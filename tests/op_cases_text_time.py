@@ -102,6 +102,7 @@ CASES = {
         {"column": "s", "pat": r"(?P<number>\d+)", "prefix": ""},
     ),
     "str_split": (strings.Split, {"column": "s", "pat": ",", "n": 1}),
+    "str_split_literal": (strings.Split, {"column": "s", "pat": "a.c"}),
     "str_split_regex": (strings.Split, {"column": "s", "pat": r"\W+", "regex": True}),
     "str_split_whitespace": (strings.Split, {"column": "s", "prefix": "part_"}),
     # date / time
@@ -348,6 +349,9 @@ GOLDEN = {
     ),
     "str_extract_prefix": 'df = df.assign(**df["s"].str.extract("(?P<number>\\\\d+)", flags=32))',
     "str_split": 'df = df.assign(**df["s"].str.split(",", n=1, expand=True).add_prefix("s_"))',
+    "str_split_literal": (
+        'df = df.assign(**df["s"].str.split("a.c", regex=False, expand=True).add_prefix("s_"))'
+    ),
     "str_split_regex": (
         'df = df.assign(**df["s"].astype("string[python]" if isinstance(df["s"].dtype, '
         'pd.ArrowDtype) and pd.api.types.is_string_dtype(df["s"].dtype) else df["s"].dtype)'

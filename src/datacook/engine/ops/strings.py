@@ -558,8 +558,9 @@ class Split(_ExpandOp):
         kwargs: dict[str, Any] = {}
         if params.n != -1:
             kwargs["n"] = params.n
-        if params.regex:
-            kwargs["regex"] = True
+        # Without a flag pandas treats multi-character separators as regexes.
+        if params.regex or (params.pat is not None and len(params.pat) > 1):
+            kwargs["regex"] = params.regex
         kwargs["expand"] = True
         return args, kwargs
 

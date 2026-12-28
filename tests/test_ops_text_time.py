@@ -100,6 +100,21 @@ def test_extract_and_replace_keep_unicode_words() -> None:
     assert Replace.apply(replace, data)["s"].tolist() == ["X X", "X X", pd.NA]
 
 
+def test_split_literal_separator_with_regex_characters() -> None:
+    data = pd.DataFrame({"s": ["1abc2", "3a.c4", None]}).convert_dtypes(dtype_backend="pyarrow")
+    literal = Split.apply(Split.Params(column="s", pat="a.c"), data)
+    assert literal["s_0"].tolist() == ["1abc2", "3", pd.NA]
+    assert literal["s_1"].tolist() == [pd.NA, "4", pd.NA]
+    regex = Split.apply(Split.Params(column="s", pat="a.c", regex=True), data)
+    assert regex.iloc[0].tolist() == ["1abc2", "1", "2"]
+
+
+def test_split_with_implicit_regex_stays_custom_code() -> None:
+    # pandas reads a multi-character separator as a regex without an explicit flag.
+    code = 'df = df.assign(**df["s"].str.split("a.c", expand=True).add_prefix("s_"))'
+    assert parser.parse(code, default_ops(), ["df"]).records[0].op_id == "custom_code"
+
+
 def test_split_regex_keeps_unicode_words() -> None:
     data = pd.DataFrame({"s": ["Müller Hans", "straße", None]}).convert_dtypes(
         dtype_backend="pyarrow"
