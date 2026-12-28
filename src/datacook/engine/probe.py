@@ -677,6 +677,7 @@ def _detect_decimal(  # noqa: PLR0911
     euro_dot_thous_ints = 0
     euro_space_thous = 0
     dot_dec = 0
+    dot_zeros = 0
     us_comma_thous = 0
     underscore_thous = 0
     for row in data_rows:
@@ -704,6 +705,11 @@ def _detect_decimal(  # noqa: PLR0911
                 euro_dot_thous_ints += 1
             elif _DOT_DEC_RE.match(val):
                 dot_dec += 1
+                if re.fullmatch(r"[+-]?0\.0+", val):
+                    dot_zeros += 1
+    # A column of 0.0 should not outweigh explicit amounts such as 1.234,56.
+    if euro_dot_thous:
+        dot_dec -= dot_zeros
     if sep != "," and euro_dec > 0 and euro_dec > dot_dec:
         if euro_dot_thous > 0 or euro_dot_thous_ints > 0:
             return ",", "."
@@ -718,7 +724,7 @@ def _detect_decimal(  # noqa: PLR0911
 
 
 def _check_thousands(
-    rows: list[list[str]], header: int | str | None, decimal: str, thousands: str
+    rows: list[list[str]], header: int | str | None, decimal: str, thousands: str, *, partial: bool
 ) -> tuple[str | None, tuple[str, ...]]:
     """The thousands separator (None: do not use it) and the columns to read as text with it.
 
@@ -726,7 +732,8 @@ def _check_thousands(
     three digits: `01.02.2024` becomes 1022024. Columns with such cells are read as text, also
     those that hold other text (pandas infers the types of a large file part by part). This
     takes a unique column name. The separator is dropped if a column without one would become
-    numbers throughout, or if no column needs the separator.
+    numbers throughout, or if no column needs the separator. With only part of the file,
+    require evidence for the separator in the column itself.
     """
     sep, point = re.escape(thousands), re.escape(decimal)
     tail = rf"(?:{point}\d*)?(?:[eE][+-]?\d+)?"
@@ -734,8 +741,8 @@ def _check_thousands(
         rf"[+-]?(?:\d+{tail}|{point}\d+(?:[eE][+-]?\d+)?|inf|infinity)", re.IGNORECASE
     )
     group = r"\d{2,3}" if thousands == "," else r"\d{3}"  # also Indian lakhs: 12,34,567
-    # `0.00` is 0 with and without the separator, and so is `0.000,00`
-    zeros = rf"0{sep}00+|0(?:{sep}000)+{point}0*"
+    # `0.0` is 0 with and without the separator, and so is `0.000,00`.
+    zeros = rf"0{sep}0+|0(?:{sep}000)+{point}0*"
     grouped = re.compile(rf"[+-]?(?:[1-9]\d{{0,2}}(?:{sep}{group})*{sep}\d{{3}}{tail}|{zeros})")
     data = rows if header is None else rows[1:]
     names = [name or f"Unnamed: {i}" for i, name in enumerate(rows[0])]  # as pandas names them
@@ -747,11 +754,22 @@ def _check_thousands(
         cells = [cell for value in column if (cell := value.strip()) not in _NA_MARKERS]
         numbers = [cell for cell in cells if number.fullmatch(cell.replace(thousands, ""))]
         separated = [cell for cell in numbers if thousands in cell]
-        if all(grouped.fullmatch(cell) for cell in separated):
-            in_use = in_use or bool(separated)
+        if not separated:
+            continue
+        # A lone 1.000 among text or only 0.000 in the sample cannot establish the
+        # column's format. Otherwise pandas can turn a later 0.500 into 500.
+        ambiguous = partial and (
+            len(numbers) != len(cells)
+            or (
+                all(cell.lstrip("+-").startswith("0") for cell in separated)
+                and not any(decimal in cell for cell in numbers)
+            )
+        )
+        if not ambiguous and all(grouped.fullmatch(cell) for cell in separated):
+            in_use = True
         elif i < len(names) and names.count(names[i]) == 1:
             text.append(names[i])
-        elif len(numbers) == len(cells):
+        elif ambiguous or len(numbers) == len(cells):
             return None, ()
     return (thousands, tuple(text)) if in_use else (None, ())
 
@@ -863,7 +881,8 @@ def detect_csv(
     text = _decode_sample(raw, encoding)
     raw_lines = text.splitlines()
     # Drop the last line when the prefix likely truncated mid-line.
-    if len(raw_lines) > 2 and not text.endswith(("\n", "\r")):  # noqa: PLR2004
+    dropped_last = len(raw_lines) > 2 and not text.endswith(("\n", "\r"))  # noqa: PLR2004
+    if dropped_last:
         raw_lines = raw_lines[:-1]
     if not any(line.strip() for line in raw_lines):
         return CsvDetection(encoding=encoding, compression=compression)
@@ -963,7 +982,10 @@ def detect_csv(
     decimal, thousands = _detect_decimal(rows, sep, has_header=header is not None)
     text_columns: tuple[str, ...] = ()
     if thousands is not None:
-        thousands, text_columns = _check_thousands(rows, header, decimal, thousands)
+        partial = dropped_last or len(raw) >= SAMPLE_BYTES or len(active_lines) > SAMPLE_LINES
+        thousands, text_columns = _check_thousands(
+            rows, header, decimal, thousands, partial=partial
+        )
     return CsvDetection(
         encoding=encoding,
         sep=sep,

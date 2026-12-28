@@ -16,6 +16,7 @@ import pytest
 from datacook.engine.ops import OpError, default_ops, sources
 from datacook.engine.parser import parse
 from datacook.engine.probe import (
+    SAMPLE_LINES,
     detect_csv,
     detect_encoding,
     detect_excel,
@@ -383,6 +384,55 @@ def test_detect_csv_thousands_keeps_zero_amounts(tmp_path: pathlib.Path) -> None
     path.write_text("item;price\na;1.234,56\nb;0.00\nc;12,50\n", encoding="utf-8")
     detected = detect_csv(path)
     assert (detected.thousands, detected.text_columns) == (".", ())
+
+
+@pytest.mark.parametrize("zero", ["0.0", "-0.0"])
+def test_detect_csv_thousands_keeps_single_digit_zero_amounts(
+    tmp_path: pathlib.Path, zero: str
+) -> None:
+    path = tmp_path / "data.csv"
+    path.write_text(f"item;price\na;1.234,56\nb;{zero}\nc;12,50\n", encoding="utf-8")
+    params = sources.ReadCsv.Params(path=str(path), **detected_params(detect_csv(path)))
+    assert sources.ReadCsv.apply(params)["price"].tolist() == [1234.56, 0.0, 12.5]
+
+
+@pytest.mark.parametrize("value", ["0.000", "0.0", "0.00", "-"])
+def test_detect_csv_thousands_protects_small_numbers_after_sample(
+    tmp_path: pathlib.Path, value: str
+) -> None:
+    path = tmp_path / "data.csv"
+    first = "1.000" if value == "-" else value
+    text = (
+        f"weight;price\n{first};1.234,56\n"
+        + f"{value};1.234,56\n" * SAMPLE_LINES
+        + "0.500;2.345,67\n"
+    )
+    path.write_text(text, encoding="utf-8")
+    params = detected_params(detect_csv(path)) | {"na_values": ["-"]}
+    df = sources.ReadCsv.apply(sources.ReadCsv.Params(path=str(path), **params))
+    assert df["weight"].iloc[-1] == "0.500"
+    assert df["price"].iloc[-1] == 2345.67
+
+
+def test_detect_csv_thousands_keeps_zero_column_in_complete_sample(
+    tmp_path: pathlib.Path,
+) -> None:
+    path = tmp_path / "data.csv"
+    path.write_text("weight;price\n0.000;1.234,56\n0.0;2.345,67\n", encoding="utf-8")
+    params = sources.ReadCsv.Params(path=str(path), **detected_params(detect_csv(path)))
+    assert sources.ReadCsv.apply(params).to_dict("list") == {
+        "weight": [0, 0],
+        "price": [1234.56, 2345.67],
+    }
+
+
+def test_detect_csv_thousands_drops_ambiguous_separator_without_unique_name(
+    tmp_path: pathlib.Path,
+) -> None:
+    path = tmp_path / "data.csv"
+    text = "w;w;price\n" + "0.000;1;1.234,56\n" * SAMPLE_LINES + "0.500;1;2.345,67\n"
+    path.write_text(text, encoding="utf-8")
+    assert detect_csv(path).thousands is None
 
 
 def test_detect_csv_thousands_text_column_with_other_text(tmp_path: pathlib.Path) -> None:
