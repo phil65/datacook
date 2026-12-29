@@ -253,6 +253,18 @@ def test_rowwise_heads_on_arrow_columns(kind: str, op, params: dict) -> None:
         assert (_same_head(op, record.params, df, n) is not None) == (n > 0)
 
 
+@pytest.mark.parametrize("pat", [r"(?P<word>[a-z]+)-(?P<number>[0-9]+)", r"(?P<word>\w+)-(\d+)"])
+def test_extract_head(pat: str) -> None:
+    """The first chunk has no matches. The groups still determine all output columns."""
+    values = pd.array([None, "!", "Müller-1", "abc-42", None], dtype="large_string[pyarrow]")
+    df = pd.DataFrame({"s": values}, index=[1, 1, 2, 2, 3])
+    df = pd.concat([df.iloc[:2], df.iloc[2:]])
+    df.columns = pd.Index(["s"], dtype=object)  # a one-row assignment keeps this dtype
+    params = strings.Extract.Params(column="s", pat=pat)
+    for n in (0, 1, 2, 4, 10):
+        assert (_same_head(strings.Extract, params, df, n) is not None) == (n > 1)
+
+
 def test_rowwise_heads_skip_other_dtypes() -> None:
     """NumPy / NaN-semantics columns: the result dtype can depend on later rows."""
     df = _numpy_frame()
@@ -262,6 +274,7 @@ def test_rowwise_heads_skip_other_dtypes() -> None:
         (dates.DatetimeParts, {"column": "t", "parts": ["year"]}),  # float64 with NaT
     ):
         assert op.apply_head(op.record(**params).params, 5, df) is None
+    assert strings.Extract.apply_head(strings.Extract.Params(column="s", pat="(.)"), 5, df) is None
     # why: the dtype would differ (int64 on the head, float64 with the NaN of later rows)
     params = strings.Length.Params(columns=["s"])
     expected = strings.Length.apply(params, df).head(5)
@@ -311,10 +324,29 @@ def test_session_evaluate_head(session, record, monkeypatch: pytest.MonkeyPatch)
     pd.testing.assert_frame_equal(head, full.head(7), check_exact=True)
 
 
+def test_extract_preview_rows(session, monkeypatch: pytest.MonkeyPatch) -> None:
+    s, source = session
+    record = strings.Extract.record(column="u", pat=r"(?P<word>\w+)")
+    full = s.evaluate(record, [source])
+    seen: list[int] = []
+    apply = strings.Extract.apply
+
+    def spy(cls, params, frame):
+        seen.append(len(frame))
+        return apply(params, frame)
+
+    monkeypatch.setattr(strings.Extract, "apply", classmethod(spy))
+    head = s.evaluate(record, [source], head=7)
+    assert seen == [7]
+    pd.testing.assert_frame_equal(head, full.head(7), check_exact=True)
+
+
 def test_session_evaluate_head_errors_are_op_errors(session) -> None:
     s, source = session
     with pytest.raises(OpError):
         s.evaluate(rows.FilterRows.record(expr="nope > 1"), [source], head=5)
+    with pytest.raises(OpError, match="capture groups"):
+        s.evaluate(strings.Extract.record(column="s", pat="no group"), [source], head=5)
 
 
 def test_drop_duplicates_head_checks_a_prefix(monkeypatch: pytest.MonkeyPatch) -> None:

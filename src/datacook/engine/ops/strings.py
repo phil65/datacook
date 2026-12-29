@@ -511,6 +511,14 @@ class Extract(_ExpandOp):
         return [params.pat], _regex_kwargs(params.pat)
 
     @classmethod
+    def apply_head(cls, params: Params, n: int, *inputs: Frame) -> Frame | None:
+        # With just one row, assign_columns inserts instead of concatenating, which
+        # can give the column index a different dtype from the full result.
+        if n <= 1:
+            return None
+        return series.rowwise_head(cls, params, n, inputs[0], [params.column], "text")
+
+    @classmethod
     def names(cls, params: Params) -> list[str] | None:
         """One column per group: its name, else its number (from 0)."""
         try:
